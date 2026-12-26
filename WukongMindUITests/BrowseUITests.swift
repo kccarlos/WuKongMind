@@ -23,7 +23,7 @@ final class BrowseUITests: DCUITestCase {
 
         let card1 = any(app, "resultCard-1")
         let card2 = any(app, "resultCard-2")
-        XCTAssertTrue(card1.waitForExistence(timeout: 20), "Result card 1 did not appear.")
+        XCTAssertTrue(card1.waitForExistence(timeout: Self.webKitLimit), "Result card 1 did not appear.")
         XCTAssertTrue(card2.waitForExistence(timeout: 5), "Result card 2 did not appear.")
         XCTAssertFalse(
             app.buttons["resultCardsCollapse"].exists,

@@ -7,6 +7,8 @@ final class SavePDFUITests: DCUITestCase {
         try server.start()
         defer { server.stop() }
         let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-pdf-debug", "-dc-open", server.plainURL])
+        // Until the page's title is there, the file is named after the host.
+        XCTAssertTrue(app.webViews.staticTexts["Just a page."].firstMatch.waitForExistence(timeout: Self.webKitLimit), "The page did not show.")
         openForumMenu(in: app)
 
         let save = app.buttons["forumMenuSavePDF"]

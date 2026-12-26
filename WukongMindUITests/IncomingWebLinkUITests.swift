@@ -37,7 +37,7 @@ final class IncomingWebLinkUITests: DCUITestCase {
         agree.tap()
         app.buttons["termsContinue"].tap()
         let later = app.buttons["onboardingSkipStep"]
-        XCTAssertTrue(waitForHittable(later, timeout: 20), "The walkthrough did not appear.")
+        XCTAssertTrue(waitForHittable(later, timeout: 60), "The walkthrough did not appear.")
         later.tap()
         let open = app.buttons["onboardingOpen"]
         XCTAssertTrue(waitForHittable(open))

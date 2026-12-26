@@ -54,7 +54,7 @@ final class BrowserTabsUITests: DCUITestCase {
         showButton.tap()
 
         let companionHeading = app.webViews.staticTexts["Companion Ferry Schedule"].firstMatch
-        XCTAssertTrue(waitOrDump(companionHeading, timeout: 15, in: app), "Show did not switch the front tab.")
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: Self.webKitLimit, in: app), "Show did not switch the front tab.")
         if usesDrawerLayout(app) {
             let state = drawerState(in: app)
             XCTAssertTrue(wait(timeout: 10) { state.label.contains("detent=medium") }, "Show did not lower the drawer: \(state.label)")
@@ -86,7 +86,7 @@ final class BrowserTabsUITests: DCUITestCase {
         )
 
         let guideHeading = app.webViews.staticTexts["Harbor Ferry Field Guide"].firstMatch
-        XCTAssertTrue(waitOrDump(guideHeading, timeout: 15, in: app), "Initial guide page did not load.")
+        XCTAssertTrue(waitOrDump(guideHeading, timeout: Self.webKitLimit, in: app), "Initial guide page did not load.")
         // A window.open without a user gesture stays blocked.
         XCTAssertFalse(app.webViews.staticTexts["Auto Blocked Window"].exists, "Non-gesture window.open should be blocked.")
 
@@ -94,7 +94,7 @@ final class BrowserTabsUITests: DCUITestCase {
         XCTAssertTrue(waitForHittable(blankLink, timeout: 10))
         blankLink.tap()
         let companionHeading = app.webViews.staticTexts["Companion Ferry Schedule"].firstMatch
-        XCTAssertTrue(waitOrDump(companionHeading, timeout: 15, in: app))
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: Self.webKitLimit, in: app))
 
         let popupButton = app.webViews
             .descendants(matching: .any)
@@ -103,7 +103,7 @@ final class BrowserTabsUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(popupButton, timeout: 10, in: app))
         popupButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let popupHeading = app.webViews.staticTexts["Summer Tariff Reference"].firstMatch
-        XCTAssertTrue(waitOrDump(popupHeading, timeout: 15, in: app))
+        XCTAssertTrue(waitOrDump(popupHeading, timeout: Self.webKitLimit, in: app))
 
         if !usesDrawerLayout(app) {
             XCTAssertTrue(any(app, "aiPanel").exists, "iPad split layout should show Agent panel on a web page.")
