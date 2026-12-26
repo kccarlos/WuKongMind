@@ -50,9 +50,7 @@ async function play(task: Task, variant: Variant): Promise<FakeSession> {
   const path = `${fileBase(task.id, variant.id)}.jsonl`;
   try {
     const session = await playFakeInChrome(task, variant, variant.reference, path);
-    if (session.grade.outcome !== 'pass') {
-      printTimeline(task, variant, path, session.grade);
-    }
+    printTimeline(task, variant, path, session.grade);
     save(session.grade.outcome, session.grade.reasons, session.remarks);
     return session;
   } catch (error) {
