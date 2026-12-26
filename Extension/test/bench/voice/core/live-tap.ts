@@ -170,6 +170,9 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
         const sound = isObject(part.inlineData) ? part.inlineData : undefined;
         if (typeof sound?.data === 'string') {
           const length = secondsOf(String(sound.mimeType ?? ''), sound.data) * 1000;
+          if (turnOver) {
+            wordless = undefined; // what was left of the last turn's sound is not for this turn's words
+          }
           turnOver = false;
           const last = queue.at(-1)?.pieces.at(-1);
           if (last?.mute) {
@@ -191,6 +194,10 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
         }
       }
       const output = isObject(content.outputTranscription) ? content.outputTranscription : undefined;
+      // Words may still come for the sound of a turn that is over, but not once that sound has long been played.
+      if (turnOver && now - playedUntil > UNFINISHED_MS) {
+        wordless = undefined;
+      }
       if (typeof output?.text === 'string' && output.text) {
         const last = queue.at(-1);
         const piece: Piece = { text: output.text, at: wordless?.from ?? spokenFrom, ms: wordless?.ms ?? 0, mute: !wordless, heard: 0 };
@@ -206,6 +213,7 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
       }
       if (content.turnComplete === true) {
         turnOver = true;
+        follows = undefined;
         for (const piece of queue.flatMap(sentence => sentence.pieces)) {
           piece.mute = false; // no sound is coming for it
         }
