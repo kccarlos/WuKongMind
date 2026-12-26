@@ -21,7 +21,13 @@ export interface RelayReply {
   readonly tool_calls?: readonly RelayToolCall[];
   readonly error?: { readonly status: number; readonly type: string; readonly message: string };
   /** Real token usage (live replies); the relay reports fixed numbers otherwise. */
-  readonly usage?: { readonly input_tokens: number; readonly output_tokens: number };
+  readonly usage?: {
+    /** All input, whatever the cache did with it. */
+    readonly input_tokens: number;
+    readonly output_tokens: number;
+    readonly cache_read_input_tokens?: number;
+    readonly cache_creation_input_tokens?: number;
+  };
 }
 
 /** Where replies come from. `n` is 1-based; `request` is the parsed request body; `signal` aborts when the client leaves. */
@@ -253,7 +259,10 @@ export async function startRelayServer(dir: string, port = 0, source: ReplySourc
       await delay(POLL_MS / 5);
     }
     if (client.signal.aborted || settled === null) {
-      writeFileSync(join(dir, `aborted-${n}.txt`), `client closed after ${Date.now() - started} ms\n`);
+      // A client that leaves at the very end may leave after the folder has been cleared away.
+      if (existsSync(dir)) {
+        writeFileSync(join(dir, `aborted-${n}.txt`), `client closed after ${Date.now() - started} ms\n`);
+      }
       return;
     }
     const reply: RelayReply = settled;

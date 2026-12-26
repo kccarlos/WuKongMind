@@ -39,7 +39,7 @@ describe('replyFromMessage', () => {
     expect(reply).toEqual({
       text: 'Reading.',
       tool_calls: [{ name: 'read_page', arguments: { mode: 'text' } }],
-      usage: { input_tokens: 100, output_tokens: 7 }
+      usage: { input_tokens: 100, output_tokens: 7, cache_read_input_tokens: 90 }
     });
   });
 });
