@@ -1199,12 +1199,34 @@ export interface FormatThreadOptions {
   maxChars?: number;
 }
 
+/** Says that `thread.posts` is only part of the thread; names later pages only where the site's reader can fetch them. */
+function formatPartialThreadLine(thread: ThreadShape): string | undefined {
+  const first = thread.posts[0];
+  const last = thread.posts.at(-1);
+  if (!thread.hasMore || !first || !last) {
+    return undefined;
+  }
+  const total = thread.totalPosts !== undefined ? ` of ${thread.totalPosts}` : '';
+  const line = `Loaded posts #${first.number}\u2013#${last.number}${total}; this is not the whole thread.`;
+  if (thread.siteId !== 'discourse' && thread.siteId !== 'wordpress') {
+    return line;
+  }
+  const loadedPages = thread.page ?? Math.max(1, Math.floor(thread.posts.length / DEFAULT_THREAD_PAGE_SIZE));
+  const nextPage = loadedPages + 1;
+  const lastPage = Math.ceil((thread.totalPosts ?? 0) / DEFAULT_THREAD_PAGE_SIZE);
+  return `${line} Use page=${nextPage}${lastPage > nextPage ? `..${lastPage}` : ''} for later posts.`;
+}
+
 export function formatThreadShape(thread: ThreadShape, options: FormatThreadOptions = {}): string {
   const headerLines: string[] = [];
   if (thread.title.trim()) {
     headerLines.push(`Topic: ${thread.title.trim()}`);
   }
   headerLines.push(`URL: ${thread.url}`);
+  const partialLine = formatPartialThreadLine(thread);
+  if (partialLine) {
+    headerLines.push(partialLine);
+  }
 
   const trimmedQuery = options.query?.trim() ?? '';
   let selectedPosts: ThreadPost[];
