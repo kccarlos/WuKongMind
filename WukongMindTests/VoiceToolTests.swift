@@ -353,7 +353,7 @@ final class VoiceToolTests: XCTestCase {
         gemini.apiKey = "test-key"
         app.settings.setConfiguration(gemini, for: .gemini)
         app.discoveredModels[.gemini] = [DiscoveredModel(id: "text-only")]
-            + ["future-model", "refuses-setup", "refuses-notes", "server-error"].map { DiscoveredModel(id: $0, mayBeLive: true) }
+            + ["future-model", "refuses-setup", "refuses-notes", "not-served", "bad-key", "server-error"].map { DiscoveredModel(id: $0, mayBeLive: true) }
 
         let suite = "voice-model-check-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -370,6 +370,8 @@ final class VoiceToolTests: XCTestCase {
                         asked.append(model)
                         switch model {
                         case "refuses-setup": server.drop(LiveClose(code: LiveClose.invalidPayload, reason: "Thinking level must be specified"))
+                        case "not-served": server.drop(LiveClose(code: LiveClose.policyViolation, reason: "models/not-served is not found for API version v1beta"))
+                        case "bad-key": server.drop(LiveClose(code: LiveClose.invalidPayload, reason: "API key not valid. Please pass a valid API key."))
                         case "server-error": server.drop()
                         default: server.deliver(#"{"setupComplete":{}}"#)
                         }
@@ -390,20 +392,26 @@ final class VoiceToolTests: XCTestCase {
 
         XCTAssertEqual(offered(inUse: GeminiLive.model), [GeminiLive.model], "Nothing checked yet: the model in use")
         let complete = await app.checkVoiceModels(with: check())
-        XCTAssertFalse(complete, "One model couldn't be checked")
-        XCTAssertEqual(asked.sorted(), ["future-model", "refuses-notes", "refuses-setup", "server-error"])
+        XCTAssertEqual(complete, false, "Some models couldn't be checked")
+        XCTAssertEqual(asked.count, 6, "Every candidate, and no text model")
         XCTAssertEqual(offered(inUse: "future-model"), ["future-model"])
         XCTAssertEqual(offered(inUse: "retired"), ["retired", "future-model"])
 
         asked = []
         _ = await app.checkVoiceModels(with: check())
-        XCTAssertEqual(asked, ["server-error"], "Verdicts are kept; a failure is not one")
+        XCTAssertEqual(asked.sorted(), ["bad-key", "server-error"], "Verdicts are kept; trouble with the key or the server is not one")
         asked = []
         _ = await app.checkVoiceModels(again: true, with: check())
-        XCTAssertEqual(asked.sorted(), ["refuses-notes", "refuses-setup", "server-error"], "Refresh asks about the refused ones too")
+        XCTAssertEqual(asked.count, 6, "Refresh asks about every model again")
         asked = []
         _ = await app.checkVoiceModels(with: check(build: "2"))
-        XCTAssertEqual(asked.count, 4, "Another build may send another setup")
+        XCTAssertEqual(asked.count, 6, "Another build may send another setup")
+        asked = []
+        gemini.baseURL = "https://proxy.example/v1beta"
+        app.settings.setConfiguration(gemini, for: .gemini)
+        app.discoveredModels[.gemini] = [DiscoveredModel(id: "future-model", mayBeLive: true)]
+        _ = await app.checkVoiceModels(again: true, with: check())
+        XCTAssertEqual(asked, [], "A key for a proxy is not sent to Google")
     }
 
     func testProviderAvailabilityAndEndpointResolution() throws {

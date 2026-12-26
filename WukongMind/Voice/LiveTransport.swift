@@ -3,7 +3,7 @@ import Foundation
 /// How a live connection ended.
 struct LiveClose: Equatable, Error {
     /// The WebSocket close code (1000 normal, 1007 invalid payload such as a
-    /// refused setup, 1008 policy such as a bad key or an unknown or expired
+    /// refused setup or a bad key, 1008 policy such as an unknown or expired
     /// session, 1011 server error); nil when the socket failed without one.
     var code: Int?
     /// The server's reason (Google cuts it at 123 bytes).

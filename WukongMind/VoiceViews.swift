@@ -511,8 +511,8 @@ struct SettingsVoicePage: View {
             }
         }
         .formStyle(.grouped)
-        .task(id: app.settings.configuration(for: .gemini)) {
-            await loadModels(again: false)
+        .task(id: app.voiceProvider == .aiStudio ? app.settings.configuration(for: .gemini) : nil) {
+            if app.voiceProvider == .aiStudio { await loadModels(again: false) }
         }
     }
 
@@ -557,7 +557,7 @@ struct SettingsVoicePage: View {
         )
     }
 
-    /// Loads Google's list if there is none, and checks what is new in it; `again` loads the list anew and also asks about the refused ones.
+    /// Loads Google's list if there is none, and checks what is new in it; `again` loads and checks everything anew.
     private func loadModels(again: Bool) async {
         guard !app.settings.configuration(for: .gemini).apiKey.isEmpty else { return }
         modelLoads += 1
@@ -571,7 +571,8 @@ struct SettingsVoicePage: View {
             case .stale: return
             }
         }
-        modelsError = await app.checkVoiceModels(again: again)
+        guard let complete = await app.checkVoiceModels(again: again) else { return }
+        modelsError = complete
             ? nil
             : String(localized: "Some models couldn’t be checked. Try Refresh.", comment: "Settings › Voice: below the live voice model picker")
     }

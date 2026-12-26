@@ -56,27 +56,28 @@ final class VoiceModelCheck {
         return saved.verdicts
     }
 
-    /// Checks the candidates in `models` that have no verdict yet (with `again`, also the refused ones) and returns
-    /// every verdict. A model that couldn't be checked (no network, a limit) has none and is asked again next time.
+    /// Checks the candidates in `models` that have no verdict yet (with `again`, all of them) and returns every
+    /// verdict. A model that couldn't be checked (no network, a limit) has none and is asked again next time.
     func verdicts(for models: [DiscoveredModel], apiKey: String, again: Bool = false) async -> [String: Verdict] {
-        var verdicts = saved(apiKey: apiKey)
-        var waiting = models.filter { model in
-            model.mayBeLive == true && (verdicts[model.id] == nil || (again && verdicts[model.id] == .unsuited))
-        }.map(\.id)[...]
-        guard !waiting.isEmpty else { return verdicts }
+        let known = saved(apiKey: apiKey)
+        var waiting = models.filter { $0.mayBeLive == true && (again || known[$0.id] == nil) }.map(\.id)[...]
+        guard !waiting.isEmpty else { return known }
+        var found: [String: Verdict] = [:]
         await withTaskGroup(of: (String, Verdict?).self) { group in
             for id in waiting.prefix(Self.connectionsAtOnce) {
                 group.addTask { await (id, self.ask(id, apiKey: apiKey)) }
             }
             waiting = waiting.dropFirst(Self.connectionsAtOnce)
             for await (id, verdict) in group {
-                if let verdict { verdicts[id] = verdict }
+                if let verdict { found[id] = verdict }
                 if let next = waiting.popFirst() {
                     group.addTask { await (next, self.ask(next, apiKey: apiKey)) }
                 }
             }
         }
-        if let data = try? JSONEncoder().encode(Saved(context: context(apiKey), verdicts: verdicts)) {
+        // Another check may have saved since.
+        let verdicts = saved(apiKey: apiKey).merging(found) { $1 }
+        if !Task.isCancelled, let data = try? JSONEncoder().encode(Saved(context: context(apiKey), verdicts: verdicts)) {
             defaults?.set(data, forKey: Self.savedKey)
         }
         return verdicts
@@ -91,19 +92,34 @@ final class VoiceModelCheck {
         defer { connection.close() }
         do { try await connection.connect(GeminiLive.Endpoint.aiStudio.request(apiKey: apiKey)) } catch { return nil }
         connection.send(setup)
-        var accepted = false
+        var acceptedAt: Date?
         var timer = close(connection, after: Self.setupTimeout)
-        for await frame in connection.frames where !accepted && GeminiLive.decode(frame)?.setupComplete == true {
-            accepted = true
+        for await frame in connection.frames where acceptedAt == nil && GeminiLive.decode(frame)?.setupComplete == true {
+            acceptedAt = clock.now
             timer.cancel()
             connection.send(note)
             timer = close(connection, after: Self.noteTimeout)
         }
         timer.cancel()
-        switch connection.closeReason?.code {
-        case LiveClose.invalidPayload: return .unsuited
-        case LiveClose.normalClosure where accepted: return .suitable
-        default: return nil
+        guard let close = connection.closeReason else { return nil }
+        if close.code == LiveClose.normalClosure, let acceptedAt {
+            // Much later: the app was suspended meanwhile, and a refusal may be unread.
+            return clock.now.timeIntervalSince(acceptedAt) < Self.noteTimeout * 2 ? .suitable : nil
+        }
+        return Self.refusesModel(close) ? .unsuited : nil
+    }
+
+    /// Google also closes with 1007 for a bad key ("API key not valid"), and with 1008 for a model it doesn't serve
+    /// this way ("… is not found …, or is not supported for bidiGenerateContent").
+    private static func refusesModel(_ close: LiveClose) -> Bool {
+        let reason = close.reason.lowercased()
+        switch close.code {
+        case LiveClose.invalidPayload:
+            return !["api key", "api_key", "location", "quota", "billing"].contains { reason.contains($0) }
+        case LiveClose.policyViolation:
+            return reason.contains("not found") || reason.contains("not supported")
+        default:
+            return false
         }
     }
 
