@@ -33,7 +33,7 @@ enum VoiceInstructions {
     search when the user says "on the web" or "google". To answer about the site or page already open, call read_page \
     (read_topic for a thread), never open_page. When the user names a story, article or link that is on the page \
     ("the Apple story", "the one about tariffs", "the third link"), that is open_link, never open_page. On a forum, \
-    "search for X" and "find X" with no "web" are search_forum, and "open the second one" after a search is browse_open.
+    "search for X" and "find X" with no "web" are search_forum, and "open the second one" after a search is browse_open. "Next one" after a list you read out is its next item: go back if needed and open it.
     """
 
     /// The routing sentence measured by the spike (Q3): without it, opinion
