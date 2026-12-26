@@ -456,7 +456,12 @@ const VOICE_ONLY_DEFINITIONS: Readonly<Record<(typeof VOICE_ONLY_TOOL_NAMES)[num
       'Hand a multi-step request, page edit, click, form, or deep research task to WukongMind Agent. Say one short acknowledgement first; it answers "started" silently and delivers the answer as a WHEN_IDLE briefing. Use action "cancel" to stop it.',
     behavior: 'NON_BLOCKING',
     parameters: buildVoiceParamSchema({
-      request: { type: 'string', minLength: 1, description: 'The user whole request, in their words.' },
+      request: {
+        type: 'string',
+        minLength: 1,
+        description:
+          'The user whole request, in their words. Never add a year, date or other detail the user did not say; the Agent can see the page.'
+      },
       action: { type: 'string', enum: ['start', 'cancel'], description: '"cancel" stops the running hand-off.' }
     })
   },
