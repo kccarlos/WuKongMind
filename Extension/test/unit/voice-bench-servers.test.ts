@@ -48,6 +48,13 @@ const nextMessage = (socket: WebSocket): Promise<unknown> =>
 const closed = (socket: WebSocket): Promise<{ code: number; reason: string }> =>
   new Promise(resolve => socket.addEventListener('close', ({ code, reason }) => resolve({ code, reason }), { once: true }));
 
+/** Refused at the door. Node 22 before 22.24 fires no "close" for that, only "error". */
+const refused = (socket: WebSocket): Promise<unknown> =>
+  new Promise((resolve, reject) => {
+    socket.addEventListener('error', resolve, { once: true });
+    socket.addEventListener('open', () => reject(new Error('it was let in')), { once: true });
+  });
+
 describe('voice bench: WebSocket server', () => {
   const echo = () =>
     serve(socket => ({
@@ -217,7 +224,25 @@ describe('voice bench: live endpoint', () => {
     expect(ofType(log.events, 'rate_limited').map(e => e.data)).toEqual([
       { service: 'voice', message: 'closed (1011): Resource has been exhausted (e.g. check quota).' }
     ]);
-    expect((await closed(new WebSocket(address))).code).toBe(1006);
+    await refused(new WebSocket(address));
+  });
+
+  it('notices when Google does not even open the line, and says so once', async () => {
+    const google = createServer();
+    google.on('upgrade', (_request, raw) => raw.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'));
+    await new Promise<void>(resolve => google.listen(0, '127.0.0.1', resolve));
+    cleanups.push(() => new Promise(resolve => google.close(resolve)));
+    const address = `ws://127.0.0.1:${(google.address() as AddressInfo).port}/`;
+    const {
+      log,
+      endpoint,
+      address: local
+    } = await live({ upstream: () => googleUpstream({ apiKey: 'FAKE-KEY', model: 'gemini-priced', address }) });
+    const product = new WebSocket(local);
+    const end = closed(product);
+    await endpoint.whenListening(3_000);
+    expect(await end).toMatchObject({ code: 1011 });
+    expect(ofType(log.events, 'rate_limited').map(e => e.data)).toEqual([{ service: 'voice', message: 'closed (1006)' }]);
   });
 
   it('carries frames to Google and back, with the key only on that line and the model that is priced', async () => {

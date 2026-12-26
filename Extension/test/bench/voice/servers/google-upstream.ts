@@ -40,9 +40,21 @@ export function googleUpstream({ apiKey, model, address = GOOGLE }: GoogleOption
         }
         toProduct(frame);
       };
-      // An error is always followed by a close, and its own text may hold the address with the key.
-      ws.onerror = () => undefined;
-      ws.onclose = event => onClose(event.code, withoutKey(event.reason));
+      let over = false;
+      const end = (code: number, reason: string): void => {
+        if (!over) {
+          over = true;
+          onClose(code, reason);
+        }
+      };
+      ws.onclose = event => end(event.code, withoutKey(event.reason));
+      // Older versions of Node 22 say nothing but "error" when the connection is refused at the door; without this the run
+      // would wait for its time limit. The error's own text may hold the address with the key, so it is not passed on.
+      ws.onerror = () => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          setTimeout(() => end(1006, ''), 0);
+        }
+      };
     },
     receive(frame) {
       const setup = (frame as { setup?: object } | null)?.setup;
