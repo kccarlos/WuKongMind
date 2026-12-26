@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TaskService } from '@/background/task-service';
 import { ToolRegistry } from '@/background/tool-registry';
 import { registerAllM3Tools } from '@/background/tools';
+import type { ChromeTabsApiLike } from '@/background/tools/page-bridge-client';
 import { ALL_VOICE_TOOL_NAMES, registerM5VoiceExtensions, SHARED_VOICE_TOOL_NAMES } from '@/background/voice-bridge';
 import type { WatchScheduler } from '@/background/watch-scheduler';
 import { readPage } from '@/content/page-bridge-core';
@@ -86,6 +87,9 @@ function createBridgeTestHarness(options?: {
   sitesReadTopic?: (site: RecognizedSite, args: { topicId?: string; url?: string }) => Promise<ThreadShape>;
   pageBridgeReadPageContent?: string;
   loadedTabUrl?: string;
+  /** More of chrome.tabs, or other answers. */
+  tabs?: ChromeTabsApiLike;
+  scrollResult?: { moved: number; atEnd: boolean; pageScrolls?: false };
   resolvePageContext?: (tabId?: number) => Promise<PageContext>;
 }) {
   const config = options?.config ?? makeBaseConfig();
@@ -247,6 +251,7 @@ function createBridgeTestHarness(options?: {
   const broadcasts: unknown[] = [];
   const tabsCreated: Array<{ url: string }> = [];
   const pageReads: number[] = [];
+  const scrolls: unknown[] = [];
   const tabsUpdated: string[] = [];
 
   const ext = registerM5VoiceExtensions({
@@ -276,10 +281,15 @@ function createBridgeTestHarness(options?: {
                   pageReads.push(_tabId);
                   return { success: true, data: { content: options.pageBridgeReadPageContent } };
                 }
+                if (action === 'pageBridge.scroll') {
+                  scrolls.push((msg as { payload?: unknown }).payload);
+                  return { success: true, data: options.scrollResult ?? { moved: 600, atEnd: false } };
+                }
                 return { success: false, error: 'Unsupported test message' };
               }
             }
-          : {})
+          : {}),
+        ...options?.tabs
       }
     },
     db,
@@ -332,6 +342,7 @@ function createBridgeTestHarness(options?: {
     broadcasts,
     tabsCreated,
     pageReads,
+    scrolls,
     tabsUpdated,
     tasks,
     taskSettledResolvers,
@@ -372,6 +383,107 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       expect(registry.get(sharedName)?.surface).toBe('both');
     }
 
+    ext.dispose();
+  });
+
+  it('goes back and forward in the tab history, and says so when the tab did not move', async () => {
+    const pages = ['https://example.org/list', 'https://example.org/item', 'https://blocked.test/a'];
+    let at = 1;
+    const go = (step: number) => async (): Promise<void> => {
+      if (!pages[at + step]) {
+        throw new Error('Cannot navigate to next page in history.');
+      }
+      at += step;
+    };
+    const { registry, taskService, ext } = createBridgeTestHarness({
+      tabs: { goBack: go(-1), goForward: go(1), get: async id => ({ id, title: `Page ${at}`, url: pages[at] }) }
+    });
+    const ctx = {
+      sessionId: 'sess-history',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      siteRules: { 'blocked.test': 'block' } as const,
+      taskService,
+      registry
+    };
+    const move = (action: string) => registry.dispatchVoice('browse_move', { action }, ctx);
+
+    expect(await move('back')).toMatchObject({ spokenResult: 'Went back to Page 0 on example.org.' });
+    expect(at).toBe(0);
+    expect(await move('back')).toMatchObject({ isError: true, spokenResult: 'This tab has no page to go back to.' });
+    expect(await move('forward')).toMatchObject({ spokenResult: 'Went forward to Page 1 on example.org.' });
+    expect(await move('forward')).toMatchObject({ isError: true, spokenResult: expect.stringMatching(/blocked\.test/) });
+
+    // Not under the Agent's feet.
+    at = 1;
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Fill in the form' }, ctx);
+    expect(await move('back')).toMatchObject({ isError: true, spokenResult: expect.stringContaining('still working on this page') });
+    expect(at).toBe(1);
+    ext.dispose();
+  });
+
+  it('does not claim to have gone back when the tab never leaves the page', async () => {
+    vi.useFakeTimers();
+    try {
+      const { registry, taskService, ext } = createBridgeTestHarness({
+        tabs: { goBack: async () => undefined, onUpdated: { addListener: () => undefined, removeListener: () => undefined } }
+      });
+      const ctx = {
+        sessionId: 's',
+        tabId: 42,
+        pageContext: makePageContext(),
+        signal: new AbortController().signal,
+        taskService,
+        registry
+      };
+      const moved = registry.dispatchVoice('browse_move', { action: 'back' }, ctx);
+      await vi.runAllTimersAsync();
+      expect(await moved).toMatchObject({ isError: true, spokenResult: 'The tab did not go back; it is still on the same page.' });
+      ext.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('really scrolls the page for top, bottom, down and up, and says when nothing moved', async () => {
+    const options = {
+      pageBridgeReadPageContent: '',
+      scrollResult: { moved: 600, atEnd: false } as { moved: number; atEnd: boolean; pageScrolls?: false }
+    };
+    const { registry, taskService, scrolls, ext } = createBridgeTestHarness(options);
+    const ctx = {
+      sessionId: 'sess-scroll',
+      tabId: 42,
+      pageContext: makePageContext({ title: 'News' }),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const move = (action: string) => registry.dispatchVoice('browse_move', { action }, ctx);
+
+    expect(await move('down')).toMatchObject({ spokenResult: 'Scrolled down on News.' });
+    await move('up');
+    options.scrollResult = { moved: 900, atEnd: true };
+    expect(await move('bottom')).toMatchObject({ spokenResult: 'Scrolled down on News, now at the bottom.' });
+    await move('top');
+    expect(scrolls).toEqual([
+      { direction: 'down', amount: 'page' },
+      { direction: 'up', amount: 'page' },
+      { direction: 'down', amount: 'to_end' },
+      { direction: 'up', amount: 'to_top' }
+    ]);
+    // In the topic the tab shows, reading aloud follows; on another page the old topic stays out of it.
+    await registry.dispatchVoice('browse_open', { topic_id: '101', at: 'top' }, ctx);
+    expect((await move('bottom')).spokenResult).toMatch(/now at the bottom\. Reading is now at the last loaded post, #\d+\./);
+    const elsewhere = { ...ctx, pageContext: makePageContext({ title: 'Shop', url: 'https://shop.test/', topicId: undefined }) };
+    expect(await registry.dispatchVoice('browse_move', { action: 'bottom' }, elsewhere)).toMatchObject({
+      spokenResult: 'Scrolled down on Shop, now at the bottom.'
+    });
+    options.scrollResult = { moved: 0, atEnd: true };
+    expect(await move('down')).toMatchObject({ spokenResult: 'Nothing moved: already at the bottom of News.' });
+    options.scrollResult = { moved: 0, atEnd: true, pageScrolls: false };
+    expect(await move('down')).toMatchObject({ isError: true, spokenResult: 'Nothing moved: News does not scroll as a whole.' });
     ext.dispose();
   });
 
@@ -1033,7 +1145,7 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     // 3. browse_move page-level move echoes pageContext.title -> scrubbed.
     const movedPage = await registry.dispatchVoice('browse_move', { action: 'down' }, ctx);
     expect(movedPage.isError).toBeFalsy();
-    expect(movedPage.spokenResult).toContain('Moved down on');
+    expect(movedPage.spokenResult).toContain('Scrolled down on');
     expect(movedPage.spokenResult).toContain(`sid=${REDACTED_COOKIE_MARKER}`);
     expect(movedPage.spokenResult).toContain(REDACTED_API_KEY_MARKER);
     expect(movedPage.spokenResult).not.toContain('forum-title-cookie-555');
@@ -1060,7 +1172,7 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     };
     const localMove = await registry.dispatchVoice('browse_move', { action: 'down' }, localCtx);
     expect(localMove.isError).toBeFalsy();
-    expect(localMove.spokenResult).toContain('Moved down on Local Dev App');
+    expect(localMove.spokenResult).toContain('Scrolled down on Local Dev App');
     expect(localMove.spokenResult).toContain(`local_sid=${REDACTED_COOKIE_MARKER}`);
     expect(localMove.spokenResult).not.toContain('localhost-dev-cookie-777');
     expect(cookieHostsRequested.some(h => h.includes('localhost'))).toBe(true);

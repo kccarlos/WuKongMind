@@ -57,6 +57,7 @@ import type {
   ThreadPost,
   ThreadShape
 } from '@/shared/types';
+import type { ScrollResult } from '@/shared/types/messages';
 import type {
   VoiceDailyUsageData,
   VoiceProviderId,
@@ -116,6 +117,8 @@ const CANCEL_REPORT_RULE =
 const VOICE_THREAD_MAX_JSON_CHARS = 7_000;
 /** Several questions in a row must fit in the Agent's voice context, which drops the oldest lines first. */
 const HAND_OFF_QUESTION_MAX_CHARS = 500;
+/** Going back is quick, also from the cache; a page that reports nothing must not keep the user waiting. */
+const VOICE_HISTORY_TIMEOUT_MS = 10_000;
 const NOT_FORUM_MESSAGE = "This page isn't a forum. Use read_page for what is on it, or hand the request off.";
 const HAND_OFF_BUSY_MESSAGE = 'The Agent is still working on this page. Say never mind to stop it.';
 const TYPED_AGENT_BUSY_MESSAGE = "The Agent is busy with another request. Try again when it's done.";
@@ -502,7 +505,7 @@ const VOICE_ONLY_DEFINITIONS: Readonly<Record<(typeof VOICE_ONLY_TOOL_NAMES)[num
   browse_move: {
     name: 'browse_move',
     description:
-      'Move along history (back/forward), scroll (top/bottom/down/up), or step along the current forum list or posts (next/previous/post).',
+      'Go back or forward in the tab history, scroll the page (top/bottom/down/up), or step through the posts of the open forum topic (next/previous/post).',
     behavior: 'NON_BLOCKING',
     parameters: buildVoiceParamSchema(
       {
@@ -1417,6 +1420,81 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
     }
   };
 
+  const moveInTabHistory = async (action: 'back' | 'forward', voiceCtx: VoiceToolExecutionContext): Promise<VoiceToolOutput> => {
+    const failed = (spokenResult: string): VoiceToolOutput => ({ spokenResult, scheduling: 'WHEN_IDLE', isError: true });
+    const { tabId } = voiceCtx;
+    const tabs = resolveChromeToolsApi(api)?.tabs;
+    const method = action === 'back' ? 'goBack' : 'goForward';
+    if (!tabs?.get || !tabs[method] || tabId === undefined) {
+      return failed('No active browser tab is available to navigate.');
+    }
+    const before = (await tabs.get(tabId)).url;
+    // The tab still says "complete" for the old page, so only an event counts.
+    const loadWait = beginTabLoadWait(tabId, resolveChromeToolsApi(api), {
+      signal: voiceCtx.signal,
+      requireEvent: true,
+      timeoutMs: VOICE_HISTORY_TIMEOUT_MS
+    });
+    try {
+      try {
+        await tabs[method](tabId);
+      } catch (error: unknown) {
+        // Chrome: "Cannot navigate to next page in history."
+        if (/history/i.test(String(error))) {
+          return failed(`This tab has no page to go ${action} to.`);
+        }
+        throw error;
+      }
+      const { timedOut } = await loadWait.wait();
+      const tab = await tabs.get(tabId);
+      if (timedOut && tab.url === before) {
+        return failed(`The tab did not go ${action}; it is still on the same page.`);
+      }
+      const blocked = blockedSiteOf([tab.url ?? ''], voiceCtx.siteRules);
+      if (blocked !== undefined) {
+        return failed(siteBlockedReason(blocked));
+      }
+      const host = URL.parse(tab.url ?? '')?.host ?? '';
+      const config = await deps.configStore.loadConfig();
+      const text = `Went ${action} to ${(tab.title ?? '').replace(/https?:\/\/\S+/gi, '').trim() || host || 'the page'}${host ? ` on ${host}` : ''}.`;
+      return { spokenResult: await scrubVoiceOutput(text, tab.url, config.safety.agentShareCookieValues), scheduling: 'WHEN_IDLE' };
+    } finally {
+      loadWait.cancel();
+    }
+  };
+
+  const scrollVoiceTab = async (
+    action: 'top' | 'bottom' | 'down' | 'up',
+    voiceCtx: VoiceToolExecutionContext
+  ): Promise<VoiceToolOutput> => {
+    const blocked = blockedSiteOf([voiceCtx.pageContext.url], voiceCtx.siteRules);
+    if (blocked !== undefined || voiceCtx.tabId === undefined) {
+      const spokenResult = blocked === undefined ? 'No active browser tab is available to scroll.' : siteBlockedReason(blocked);
+      return { spokenResult, scheduling: 'WHEN_IDLE', isError: true };
+    }
+    const payload = {
+      direction: action === 'down' || action === 'bottom' ? 'down' : 'up',
+      amount: action === 'top' ? 'to_top' : action === 'bottom' ? 'to_end' : 'page'
+    } as const;
+    const result = await sendPageBridgeMessage<ScrollResult>(
+      voiceCtx.tabId,
+      { action: 'pageBridge.scroll', payload },
+      resolveChromeToolsApi(api),
+      voiceCtx.signal
+    );
+    const page = voiceCtx.pageContext.title || voiceCtx.pageContext.host || 'the page';
+    const end = payload.direction === 'down' ? 'bottom' : 'top';
+    if (result.moved > 0) {
+      return {
+        spokenResult: `Scrolled ${payload.direction} on ${page}${result.atEnd ? `, now at the ${end}` : ''}.`,
+        scheduling: 'WHEN_IDLE'
+      };
+    }
+    return result.pageScrolls === false
+      ? { spokenResult: `Nothing moved: ${page} does not scroll as a whole.`, scheduling: 'WHEN_IDLE', isError: true }
+      : { spokenResult: `Nothing moved: already at the ${end} of ${page}.`, scheduling: 'WHEN_IDLE' };
+  };
+
   // --- 3. Register all 8 Voice-Only Tools (group: 'voice_only', surface: 'voice', behavior: 'NON_BLOCKING') ---
   const makeVoiceOnlyHandler = (
     name: (typeof VOICE_ONLY_TOOL_NAMES)[number],
@@ -1760,24 +1838,34 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       }
 
       // Page-level navigation / scroll actions work on any page.
-      if (action === 'top' || action === 'bottom') {
-        const posts = getFilteredPosts(state);
-        if (posts.length > 0) {
-          state.cursorIndex = action === 'top' ? 0 : posts.length - 1;
-          const post = posts[state.cursorIndex];
-          if (post) {
-            return {
-              spokenResult: `Jumped to ${action === 'top' ? 'first' : 'last'} post #${post.number}.\n${formatBoundedPost(post)}`,
-              scheduling: 'WHEN_IDLE'
-            };
-          }
+      if (state.activeHandOffTaskId) {
+        return { spokenResult: HAND_OFF_BUSY_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
+      }
+      if (action === 'back' || action === 'forward') {
+        state.pendingLinks = undefined;
+        state.pendingLinksUrl = undefined;
+        return await moveInTabHistory(action, voiceCtx);
+      }
+      if (action === 'top' || action === 'bottom' || action === 'down' || action === 'up') {
+        const scrolled = await scrollVoiceTab(action, voiceCtx);
+        // In the topic that the tab shows, reading aloud goes on from there too.
+        const onTopic =
+          voiceCtx.pageContext.topicId === state.thread?.id
+          && URL.parse(state.thread?.url ?? '')?.host === URL.parse(voiceCtx.pageContext.url)?.host;
+        const posts = onTopic ? getFilteredPosts(state) : [];
+        const index = action === 'top' ? 0 : posts.length - 1;
+        const post = action === 'top' || action === 'bottom' ? posts[index] : undefined;
+        if (scrolled.isError || !post) {
+          return scrolled;
         }
+        state.cursorIndex = index;
+        return {
+          ...scrolled,
+          spokenResult: `${scrolled.spokenResult} Reading is now at the ${action === 'top' ? 'first' : 'last'} loaded post, #${post.number}.\n${formatBoundedPost(post)}`
+        };
       }
 
-      return {
-        spokenResult: `Moved ${action} on ${voiceCtx.pageContext.title || voiceCtx.pageContext.host || 'the page'}.`,
-        scheduling: 'WHEN_IDLE'
-      };
+      return { spokenResult: `Nothing moved: "${action}" is not a known move.`, scheduling: 'WHEN_IDLE', isError: true };
     }),
 
     makeVoiceOnlyHandler('browse_focus', async (args, voiceCtx) => {
