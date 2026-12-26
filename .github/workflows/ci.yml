@@ -25,11 +25,15 @@ jobs:
           DESTINATION: ${{ steps.sim.outputs.destination }}
         run: scripts/ci/build-for-testing.sh | tail -5
       - run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
-      - name: Two classes, then the download test
+      - name: Dictation, then the download test
         env:
           DESTINATION: ${{ steps.sim.outputs.destination }}
-        run: scripts/ci/diagnose.sh short DeveloperModeUITests DictationUITests DownloadsUITests
-      - name: Six more classes, then the download test
+        run: scripts/ci/diagnose.sh dict DictationUITests DownloadsUITests
+      - name: Developer mode, then the download test
         env:
           DESTINATION: ${{ steps.sim.outputs.destination }}
-        run: scripts/ci/diagnose.sh long AddressSuggestionsUITests AppLinkPromptUITests BookmarksUITests BrowseUITests ClearBrowsingDataUITests CrossSiteAskUITests DownloadsUITests
+        run: scripts/ci/diagnose.sh dev DeveloperModeUITests DownloadsUITests
+      - name: Dictation, find in page, then the download test
+        env:
+          DESTINATION: ${{ steps.sim.outputs.destination }}
+        run: scripts/ci/diagnose.sh dict2 DictationUITests DefaultPageContentUITests DownloadsUITests

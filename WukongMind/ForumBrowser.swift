@@ -1746,6 +1746,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
             let claimed = claimAgentDownload(
                 fileName: response.suggestedFilename ?? "a file", url: response.url?.absoluteString ?? ""
             )
+            diagDL("decision claimed \(claimed) header \((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? "-")")
             decisionHandler(claimed ? .download : .cancel)
         }
     }
