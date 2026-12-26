@@ -433,6 +433,7 @@
 		77201E5CDC8E3F7B6F6995200FDAD4EB /* discourse-meta-appinn-net-search-json-764510c031c3.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D5B5DB1E25E288FD6967F774FF15716 /* discourse-meta-appinn-net-search-json-764510c031c3.json */; };
 		779BF1F8E7DC408C79AAF9647F8A859C /* SiteRequestSequenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9414D5FC2997B6CC259F0A5970B7CB05 /* SiteRequestSequenceTests.swift */; };
 		779E864DE4EB4F729D21175933D8BDA3 /* SharedPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B870A37925CE8404FEEDECD6A666B8A5 /* SharedPage.swift */; };
+		779F11347B9DED3CF5A5D07B12A55956 /* VoiceModelCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACC1A58E48F3AACAC1BD392E0A73C511 /* VoiceModelCheck.swift */; };
 		7823409C178520FBCD633365432759F9 /* LearnedThreadReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B83ED88FBA8F49DDD8A5ABEAA29D17F /* LearnedThreadReader.swift */; };
 		792383BD58624252FCACAE6D65872481 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-5512100618b4.json in Resources */ = {isa = PBXBuildFile; fileRef = 43594C451C15F733D6E072A2EA223DA5 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-5512100618b4.json */; };
 		792DD5B8D932849E781FAAD2AF84914C /* PodcastSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = 711864C6BE6902DB103EDA4D7AD2F5C4 /* PodcastSpeech.swift */; };
@@ -1526,6 +1527,7 @@
 		ABEE06F596D411FD0EC565539022196F /* AppStateDigest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppStateDigest.swift; sourceTree = "<group>"; };
 		AC714EEA571654539F7CB9C460125A7A /* page-19.html */ = {isa = PBXFileReference; includeInIndex = 1; name = "page-19.html"; path = "Fixtures/CrawlForum/page-19.html"; sourceTree = "<group>"; };
 		ACAC28C3B187B699EBA94DEC3FC400E6 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-7ac401943a64.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-7ac401943a64.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-7ac401943a64.json"; sourceTree = "<group>"; };
+		ACC1A58E48F3AACAC1BD392E0A73C511 /* VoiceModelCheck.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = VoiceModelCheck.swift; path = Voice/VoiceModelCheck.swift; sourceTree = "<group>"; };
 		ACE3A3C63E9C3D10AE85AD285E9A04BE /* gate2-hackernews-hn-algolia-com-api-v1-items-50498135-68d5d7661e3d.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "gate2-hackernews-hn-algolia-com-api-v1-items-50498135-68d5d7661e3d.json"; path = "Fixtures/Comparison/gate2/hackernews/gate2-hackernews-hn-algolia-com-api-v1-items-50498135-68d5d7661e3d.json"; sourceTree = "<group>"; };
 		AE44B43B8223BC1EA8C2F6071902D7D5 /* BrowserTabsOverview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BrowserTabsOverview.swift; sourceTree = "<group>"; };
 		AE6E4D8DB3FEBE4EFD9E8C4EE3CC3F53 /* gate2-run-H4.summaries.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "gate2-run-H4.summaries.json"; path = "Fixtures/Comparison/gate2/runs/gate2-run-H4.summaries.json"; sourceTree = "<group>"; };
@@ -2213,6 +2215,7 @@
 				BF83176EE4C36CE85A55CE415337089E /* VoiceController.swift */,
 				62FBA0B25EEE7BD656B87D3522AE88F6 /* VoiceDebug.swift */,
 				AFF843AECB3DFE74608E16CC89C9846A /* VoiceInstructions.swift */,
+				ACC1A58E48F3AACAC1BD392E0A73C511 /* VoiceModelCheck.swift */,
 				22082467FB689389C215B12C255146F5 /* VoiceSession.swift */,
 				21EA39A15597B44D8695693EA0B90EE2 /* VoiceSettings.swift */,
 				0EC6BBCB98CCAB973C590CA89C1076D3 /* VoiceSite.swift */,
@@ -3892,6 +3895,7 @@
 				A7A63A993382B8D80F6563A992CB1694 /* VoiceController.swift in Sources */,
 				C26C86708491CCABB0452CC83CA4A2BC /* VoiceDebug.swift in Sources */,
 				EB57F6938F5A77F6B8C360B54DD2151E /* VoiceInstructions.swift in Sources */,
+				779F11347B9DED3CF5A5D07B12A55956 /* VoiceModelCheck.swift in Sources */,
 				C020450DD0F07C035F8BC5D6742DC36B /* VoiceSession.swift in Sources */,
 				879780B1B2FF5F30EFDB2192E80E84F7 /* VoiceSettings.swift in Sources */,
 				10968BF4FE4643C27BCE500964E38EFB /* VoiceSite.swift in Sources */,

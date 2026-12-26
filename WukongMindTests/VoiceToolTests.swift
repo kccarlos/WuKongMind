@@ -345,6 +345,67 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertEqual(try app.voiceConfiguration().get().model, GeminiLive.model)
     }
 
+    /// Settings › Voice offers a model because Google accepts the app's setup and a silent note for it, whatever it is
+    /// called, and asks about each model once.
+    func testVoiceModelsAreOfferedByWhatGoogleAccepts() async throws {
+        let app = makeApp()
+        var gemini = app.settings.configuration(for: .gemini)
+        gemini.apiKey = "test-key"
+        app.settings.setConfiguration(gemini, for: .gemini)
+        app.discoveredModels[.gemini] = [DiscoveredModel(id: "text-only")]
+            + ["future-model", "refuses-setup", "refuses-notes", "server-error"].map { DiscoveredModel(id: $0, mayBeLive: true) }
+
+        let suite = "voice-model-check-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var asked: [String] = []
+        func check(build: String = "1") -> VoiceModelCheck {
+            VoiceModelCheck(defaults: defaults, transport: {
+                let server = FakeLiveTransport()
+                var model = ""
+                server.onSend = { [unowned server] sent in
+                    switch sent {
+                    case .setup(let name, _):
+                        model = name.replacingOccurrences(of: "models/", with: "")
+                        asked.append(model)
+                        switch model {
+                        case "refuses-setup": server.drop(LiveClose(code: LiveClose.invalidPayload, reason: "Thinking level must be specified"))
+                        case "server-error": server.drop()
+                        default: server.deliver(#"{"setupComplete":{}}"#)
+                        }
+                    case .note where model == "refuses-notes":
+                        server.drop(LiveClose(code: LiveClose.invalidPayload, reason: "client_content turns are not supported"))
+                    case .note: break
+                    default: XCTFail("Only a setup and a silent note, nothing that is answered: \(sent)")
+                    }
+                }
+                return server
+            }, clock: NoteTimeoutClock(), build: build)
+        }
+        func offered(inUse: String) -> [String] {
+            VoiceModelCatalog.choices(
+                from: app.discoveredModels[.gemini] ?? [], verdicts: app.voiceModelVerdicts, inUse: inUse
+            ).map(\.id)
+        }
+
+        XCTAssertEqual(offered(inUse: GeminiLive.model), [GeminiLive.model], "Nothing checked yet: the model in use")
+        let complete = await app.checkVoiceModels(with: check())
+        XCTAssertFalse(complete, "One model couldn't be checked")
+        XCTAssertEqual(asked.sorted(), ["future-model", "refuses-notes", "refuses-setup", "server-error"])
+        XCTAssertEqual(offered(inUse: "future-model"), ["future-model"])
+        XCTAssertEqual(offered(inUse: "retired"), ["retired", "future-model"])
+
+        asked = []
+        _ = await app.checkVoiceModels(with: check())
+        XCTAssertEqual(asked, ["server-error"], "Verdicts are kept; a failure is not one")
+        asked = []
+        _ = await app.checkVoiceModels(again: true, with: check())
+        XCTAssertEqual(asked.sorted(), ["refuses-notes", "refuses-setup", "server-error"], "Refresh asks about the refused ones too")
+        asked = []
+        _ = await app.checkVoiceModels(with: check(build: "2"))
+        XCTAssertEqual(asked.count, 4, "Another build may send another setup")
+    }
+
     func testProviderAvailabilityAndEndpointResolution() throws {
         let app = makeApp()
         XCTAssertEqual(app.voiceConfiguration().failureValue, .disabled)
@@ -1176,5 +1237,13 @@ private final class LocalPageServer: @unchecked Sendable {
                 closeQueue.asyncAfter(deadline: .now() + .milliseconds(150)) { connection.cancel() }
             })
         }
+    }
+}
+
+/// The wait for a refused note is over at once; the wait for a setup answer lasts until it is cancelled.
+private final class NoteTimeoutClock: VoiceClock {
+    var now: Date { Date(timeIntervalSince1970: 1_800_000_000) }
+    func sleep(for seconds: TimeInterval) async throws {
+        if seconds == VoiceModelCheck.setupTimeout { try await Task.sleep(for: .seconds(3_600)) }
     }
 }

@@ -340,9 +340,9 @@ enum AssistantDebug {
         case .gemini:
             [
                 DiscoveredModel(id: provider.defaultModel),
-                DiscoveredModel(id: "gemini-live-1", displayName: "Gemini Live 1", supportsLive: true),
-                DiscoveredModel(id: "gemini-4-live", displayName: "Gemini 4 Live", supportsLive: true),
-                DiscoveredModel(id: GeminiLive.model, displayName: "Gemini 3.8 Live", supportsLive: true)
+                DiscoveredModel(id: "gemini-live-1", displayName: "Gemini Live 1", mayBeLive: true),
+                DiscoveredModel(id: "gemini-4-live", displayName: "Gemini 4 Live", mayBeLive: true),
+                DiscoveredModel(id: GeminiLive.model, displayName: "Gemini 3.8 Live", mayBeLive: true)
             ]
         default:
             [DiscoveredModel(id: provider.defaultModel)]
