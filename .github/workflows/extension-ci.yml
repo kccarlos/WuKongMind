@@ -175,22 +175,3 @@ jobs:
           path: Extension/test-results/
           retention-days: 7
           if-no-files-found: ignore
-
-  repeat:
-    name: TEMPORARY repeats and screenshots
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: Extension
-    steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v2
-        with:
-          working_directory: Extension
-      - run: pnpm install --frozen-lockfile
-      - name: Changed unit tests against the source of main (must fail)
-        run: |
-          git fetch -q --depth 1 origin 68ebdc0e795966f195cc126a29c319f02416296a
-          git checkout FETCH_HEAD -- src
-          pnpm exec vitest run --retry=0 test/unit/voice-key-hint.test.ts test/unit/voice-worklet-controller.test.ts test/unit/sidepanel-core-m6b.test.ts test/unit/sidepanel-views-and-bridge-m6b.test.ts
