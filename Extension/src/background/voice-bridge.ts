@@ -550,7 +550,7 @@ const VOICE_ONLY_DEFINITIONS: Readonly<Record<(typeof VOICE_ONLY_TOOL_NAMES)[num
         type: 'string',
         minLength: 1,
         description:
-          'The user whole request, in their words. Never add a year, date or other detail the user did not say; the Agent can see the page. Never add an action the user did not ask for: hand a question off as a question, not as doing something.'
+          'The user whole request, in their words. Never add a year, date or other detail the user did not say; the Agent can see the page. Never add an action the user did not ask for: hand a question off as a question, not as doing something. When the user corrects something already asked for (not X but Y), say both: undo X and do Y.'
       },
       action: { type: 'string', enum: ['start', 'cancel'], description: '"cancel" stops the running hand-off.' }
     })

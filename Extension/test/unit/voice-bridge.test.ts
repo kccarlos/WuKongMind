@@ -422,6 +422,10 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       'properties.request.description',
       expect.stringContaining('Never add an action the user did not ask for: hand a question off as a question')
     );
+    expect(parameters).toHaveProperty(
+      'properties.request.description',
+      expect.stringContaining('(not X but Y), say both: undo X and do Y.')
+    );
     ext.dispose();
   });
 
