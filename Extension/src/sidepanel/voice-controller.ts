@@ -449,6 +449,8 @@ export class VoiceController {
   private ttsSynthesisDone = false;
   private ttsPaused = false;
   private ttsStartedAt = 0;
+  /** What the user said in this turn; words that come once the model replies are the next turn's if they cut it off. */
+  private heard = { words: '', duringReply: '', replying: false, cutOff: false };
   private ttsRate = 1;
 
   private levels: VoiceLevelSnapshot = { input: 0, output: 0, rms: 0, dbfs: -120 };
@@ -587,6 +589,7 @@ export class VoiceController {
 
       const bootstrap = bootstrapRes.data;
       this.sessionId = bootstrap.sessionId;
+      this.heard = { words: '', duringReply: '', replying: false, cutOff: false };
       this.tabId = bootstrap.tabId ?? options?.tabId;
 
       // Extract API key immediately so any error during AudioContext / Worklet / WS init scrubs it reliably.
@@ -1113,6 +1116,7 @@ export class VoiceController {
         this.setState(event.state);
         break;
       case 'audio': {
+        this.noteModelReply();
         let maxPeak = 0;
         for (const chunkBase64 of event.chunksBase64) {
           const peak = this.playbackQueue?.enqueueBase64(chunkBase64, GEMINI_LIVE_PCM_OUTPUT_RATE) ?? 0;
@@ -1124,13 +1128,27 @@ export class VoiceController {
         break;
       }
       case 'interrupted': {
+        // The cut-off turn still sends its 'turnComplete', which must not drop the words that cut it off.
+        this.heard = {
+          words: this.heard.replying ? this.heard.duringReply : this.heard.words,
+          duringReply: '',
+          replying: false,
+          cutOff: true
+        };
         // Instant barge-in flush: immediately stop all queued 24kHz AudioBufferSourceNodes!
         this.playbackQueue?.flush();
         this.updateLevels({ output: 0 });
         this.pauseTtsForBargeIn();
         break;
       }
+      case 'turnComplete':
+        this.heard = { words: this.heard.cutOff ? this.heard.words : '', duringReply: '', replying: false, cutOff: false };
+        break;
+      case 'toolCall':
+        this.noteModelReply();
+        break;
       case 'inputTranscription':
+        this.heard[this.heard.replying ? 'duringReply' : 'words'] += event.transcription.text;
         // The model's turn is usually over while the player reads, so a cut-in often comes without 'interrupted'.
         if (event.transcription.text.trim() && this.now() - this.ttsStartedAt >= TTS_BARGE_IN_GRACE_MS) {
           this.pauseTtsForBargeIn();
@@ -1143,6 +1161,7 @@ export class VoiceController {
         });
         break;
       case 'outputTranscription':
+        this.noteModelReply();
         this.emit({
           type: 'transcript',
           speaker: 'assistant',
@@ -1172,6 +1191,11 @@ export class VoiceController {
     }
   }
 
+  private noteModelReply(): void {
+    this.heard.replying = true;
+    this.heard.cutOff = false;
+  }
+
   private async handleLiveToolCall(
     call: LiveFunctionCall,
     signal: AbortSignal
@@ -1185,6 +1209,7 @@ export class VoiceController {
       throw new DOMException('Voice tool call aborted.', 'AbortError');
     }
 
+    const heardWords = call.name === 'hand_off_to_agent' ? `${this.heard.words}${this.heard.duringReply}`.trim() : '';
     const res = await this.sendBackgroundMessage<VoiceToolDispatchResponse>({
       action: 'voiceDispatchTool',
       payload: {
@@ -1192,7 +1217,8 @@ export class VoiceController {
         callId: call.id,
         name: call.name,
         args: call.args,
-        tabId: this.tabId
+        tabId: this.tabId,
+        ...(heardWords ? { heardWords } : {})
       }
     });
 

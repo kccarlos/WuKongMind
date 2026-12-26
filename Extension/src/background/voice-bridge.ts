@@ -141,6 +141,12 @@ export interface VoiceLinkCandidate {
   readonly host: string;
 }
 
+interface HandOffRequest {
+  readonly request: string;
+  /** The user's own words for it, when a transcript came. */
+  readonly heardWords?: string;
+}
+
 export interface VoiceBrowseState {
   list?: ListShape;
   thread?: ThreadShape;
@@ -151,7 +157,7 @@ export interface VoiceBrowseState {
   pendingLinksUrl?: string;
   activeHandOffTaskId?: string;
   /** What the active hand-off has to do: its request, after the requests it took over unfinished. */
-  activeHandOffRequests?: readonly string[];
+  activeHandOffRequests?: readonly HandOffRequest[];
   budget: ToolExecutionBudget;
 }
 
@@ -1850,7 +1856,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         const doneSteps = (stopped?.steps ?? []).filter(step => !step.isError).map(step => `- ${step.toolName}: ${step.resultSummary}`);
         const report = [
           'Cancelled the running Agent task. It did not finish.',
-          `Request: ${activeRequests.join(' / ')}`,
+          `Request: ${activeRequests.map(({ request }) => request).join(' / ')}`,
           doneSteps.length > 0 ? `Steps done before it stopped:\n${doneSteps.join('\n')}` : 'No step had finished before it stopped.'
         ].join('\n');
         return {
@@ -1880,6 +1886,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         return { spokenResult: 'Say what you want the Agent to do.', scheduling: 'WHEN_IDLE', isError: true };
       }
 
+      const heardWords = voiceCtx.heardWords?.trim();
       // Check active tasks: replace a prior voice hand-off, NEVER interrupt a typed Agent run.
       const existingTasks = await deps.taskService.listTasks();
       const runningTyped = existingTasks.find(t => (t.status === 'running' || t.status === 'queued') && t.summary.origin !== 'voice');
@@ -1892,7 +1899,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         prevWatcher.abort();
         activeHandOffWatchers.delete(voiceCtx.sessionId);
       }
-      let unfinishedRequests: readonly string[] = [];
+      let unfinishedRequests: readonly HandOffRequest[] = [];
       if (state.activeHandOffTaskId) {
         const prevTaskId = state.activeHandOffTaskId;
         const prevRequests = state.activeHandOffRequests ?? [];
@@ -1925,12 +1932,24 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
           ? await scrubVoiceOutput(voiceCtx.pageContext.siteName, handOffHosts, config.safety.agentShareCookieValues)
           : undefined;
         const scrubbedSessionId = await scrubVoiceOutput(voiceCtx.sessionId, handOffHosts, config.safety.agentShareCookieValues);
-        const unfinishedLines: string[] = [];
-        for (const request of unfinishedRequests) {
-          const scrubbedRequest = await scrubVoiceOutput(request, handOffHosts, config.safety.agentShareCookieValues);
-          unfinishedLines.push(
-            `Previous request, stopped before it finished: '${scrubbedRequest}'. Also finish what is left of it, unless the new request changes or withdraws it.`
-          );
+        const requestLines: string[] = [];
+        const heardLine = async (words: string): Promise<string> =>
+          `The user's words as heard (may contain mishearings): '${await scrubVoiceOutput(words, handOffHosts, config.safety.agentShareCookieValues)}'`;
+        for (const [index, previous] of unfinishedRequests.entries()) {
+          const scrubbedRequest = await scrubVoiceOutput(previous.request, handOffHosts, config.safety.agentShareCookieValues);
+          // The voice model drops "never mind" from its requests. Unless the Agent can see all the user said since, it
+          // must not carry on: a lost remainder can be asked for again, a withdrawn change would be made against their will.
+          const saidSince = [...unfinishedRequests.slice(index + 1), { heardWords }];
+          const rule = saidSince.every(later => later.heardWords)
+            ? "Also finish what is left of it, unless the new request or the user's words change, withdraw or narrow it (never mind, only, instead)."
+            : 'For context only: do not carry on with it unless the new request asks for it.';
+          requestLines.push(`Previous request, stopped before it finished: '${scrubbedRequest}'. ${rule}`);
+          if (index > 0 && previous.heardWords) {
+            requestLines.push(await heardLine(previous.heardWords));
+          }
+        }
+        if (heardWords) {
+          requestLines.push(await heardLine(heardWords));
         }
         const scrubbedPageContext: PageContext = {
           ...voiceCtx.pageContext,
@@ -1946,7 +1965,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
           voiceContextLines: [
             `Voice hand-off from session ${scrubbedSessionId}`,
             ...(scrubbedTitle ? [`Current page: ${scrubbedTitle}`] : []),
-            ...unfinishedLines,
+            ...requestLines,
             VOICE_CHOICE_RULE
           ],
           ...(targetTabId !== undefined
@@ -1995,7 +2014,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       }
 
       state.activeHandOffTaskId = taskId;
-      state.activeHandOffRequests = [...unfinishedRequests, requestText];
+      state.activeHandOffRequests = [...unfinishedRequests, { request: requestText, heardWords }];
       const watcherController = new AbortController();
       activeHandOffWatchers.set(voiceCtx.sessionId, watcherController);
       void watchVoiceHandOffTask(
@@ -2229,6 +2248,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         sessionId,
         callId,
         tabId: payload.tabId,
+        heardWords: typeof payload.heardWords === 'string' ? payload.heardWords : undefined,
         pageContext,
         signal: controller.signal,
         taskService: deps.taskService,

@@ -774,6 +774,7 @@ describe('Speaking over read_aloud in a live voice session', () => {
   async function startSessionWithReader() {
     const clock = { now: 1_000_000 };
     const statuses: string[] = [];
+    const dispatched: unknown[] = [];
     let receive: (frame: unknown) => void = () => {};
     // As the Web Speech spec says: cancel() empties the queue but leaves the synthesis paused.
     const synthesis = {
@@ -806,8 +807,12 @@ describe('Speaking over read_aloud in a live voice session', () => {
       chrome: {
         runtime: {
           getURL: p => `chrome-extension://ext/${p}`,
-          sendMessage: async msg =>
-            (msg as { action?: string }).action === 'startVoice'
+          sendMessage: async msg => {
+            const { action, payload } = msg as { action?: string; payload?: unknown };
+            if (action === 'voiceDispatchTool') {
+              dispatched.push(payload);
+            }
+            return action === 'startVoice'
               ? {
                   success: true,
                   data: {
@@ -822,7 +827,8 @@ describe('Speaking over read_aloud in a live voice session', () => {
                     usage: { dateKey: '2026-12-01', usedSeconds: 0, dailyLimitSeconds: 1800, remainingSeconds: 1800, exceeded: false }
                   }
                 }
-              : { success: true, data: {} }
+              : { success: true, data: {} };
+          }
         }
       },
       queryMicPermission: async () => 'granted',
@@ -861,6 +867,8 @@ describe('Speaking over read_aloud in a live voice session', () => {
       controller,
       statuses,
       synthesis,
+      dispatched,
+      receive: (frame: unknown) => receive(frame),
       hear: (text: string) => receive({ serverContent: { inputTranscription: { text, finished: false } } }),
       interrupt: () => receive({ serverContent: { interrupted: true } }),
       read: (playbackId: string) =>
@@ -876,6 +884,39 @@ describe('Speaking over read_aloud in a live voice session', () => {
         })
     };
   }
+
+  it('sends a hand-off the words of this turn only, those that cut the reply off included', async () => {
+    const s = await startSessionWithReader();
+    const reply = () => s.receive({ serverContent: { outputTranscription: { text: 'Okay.' } } });
+    const turnComplete = () => s.receive({ serverContent: { turnComplete: true } });
+    const call = (name: string) => s.receive({ toolCall: { functionCalls: [{ id: `c${s.dispatched.length}`, name, args: {} }] } });
+
+    s.hear('Make it ');
+    s.hear('dark');
+    call('read_page');
+    call('hand_off_to_agent');
+    reply();
+    turnComplete();
+    // No transcript came for this turn: the last turn's words must not stand in for it.
+    call('hand_off_to_agent');
+    turnComplete();
+    // A cut-in: its first words come before the server reports it, and the cut-off turn still completes.
+    s.hear('Wait');
+    reply();
+    s.hear('Never mind. ');
+    s.interrupt();
+    turnComplete();
+    s.hear('Only bigger text');
+    call('hand_off_to_agent');
+
+    expect(s.dispatched.map(d => (d as { heardWords?: string }).heardWords)).toEqual([
+      undefined,
+      'Make it dark',
+      undefined,
+      'Never mind. Only bigger text'
+    ]);
+    await s.controller.dispose();
+  });
 
   it('pauses the reading once when the user is transcribed, and one resume continues it', async () => {
     const s = await startSessionWithReader();

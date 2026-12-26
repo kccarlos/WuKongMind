@@ -484,27 +484,62 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       taskService,
       registry
     };
-    const handOff = async (request: string): Promise<string[]> => {
-      await registry.dispatchVoice('hand_off_to_agent', { request }, ctx);
+    const handOff = async (request: string, heardWords = `${request}!`): Promise<string[]> => {
+      await registry.dispatchVoice('hand_off_to_agent', { request }, { ...ctx, heardWords });
       const lines = vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines ?? [];
-      return lines.filter(line => line.startsWith('Previous request'));
+      return lines.filter(line => /^(?:Previous request|The user's words)/.test(line));
     };
+    const heard = (words: string): string => `The user's words as heard (may contain mishearings): '${words}'`;
     const carried = (request: string): string =>
-      `Previous request, stopped before it finished: '${request}'. Also finish what is left of it, unless the new request changes or withdraws it.`;
+      `Previous request, stopped before it finished: '${request}'. Also finish what is left of it, unless the new request or the user's words change, withdraw or narrow it (never mind, only, instead).`;
+    const mentioned = (request: string): string =>
+      `Previous request, stopped before it finished: '${request}'. For context only: do not carry on with it unless the new request asks for it.`;
 
-    expect(await handOff('Schedule 10 PM to 7 AM')).toEqual([]);
-    expect(await handOff('Sorry, 11 PM')).toEqual([carried('Schedule 10 PM to 7 AM')]);
-    expect(await handOff('Also turn it on')).toEqual([carried('Schedule 10 PM to 7 AM'), carried('Sorry, 11 PM')]);
+    expect(await handOff('Make it dark')).toEqual([heard('Make it dark!')]);
+    expect(await handOff('Bigger text', 'Never mind, only bigger text')).toEqual([
+      carried('Make it dark'),
+      heard('Never mind, only bigger text')
+    ]);
+    // The words that withdrew the first request stay with it.
+    expect(await handOff('Also bold')).toEqual([
+      carried('Make it dark'),
+      carried('Bigger text'),
+      heard('Never mind, only bigger text'),
+      heard('Also bold!')
+    ]);
+    await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
 
-    const third = tasks.get('task_3');
-    if (!third) {
-      throw new Error('Expected task_3 to be created');
+    // Without a transcript the Agent cannot see whether the user withdrew the old request.
+    await handOff('Make it dark');
+    expect(await handOff('Bigger text', '')).toEqual([mentioned('Make it dark')]);
+    expect(await handOff('Also bold')).toEqual([mentioned('Make it dark'), carried('Bigger text'), heard('Also bold!')]);
+
+    const last = tasks.get('task_6');
+    if (!last) {
+      throw new Error('Expected task_6 to be created');
     }
-    third.status = 'completed';
-    expect(await handOff('Bold the title')).toEqual([]);
+    last.status = 'completed';
+    expect(await handOff('Bold the title')).toEqual([heard('Bold the title!')]);
 
     await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
-    expect(await handOff('Add a list')).toEqual([]);
+    expect(await handOff('Add a list')).toEqual([heard('Add a list!')]);
+
+    // The side panel's message carries the words; secrets in them are scrubbed.
+    await ext.messageRoutes.voiceDispatchTool?.(
+      {
+        action: 'voiceDispatchTool',
+        payload: {
+          sessionId: 'sess-route',
+          callId: 'c',
+          name: 'hand_off_to_agent',
+          args: { request: 'Paste it' },
+          tabId: 42,
+          heardWords: 'Paste AIzaSecretKey1234567890123456789012345'
+        }
+      },
+      {} as chrome.runtime.MessageSender
+    );
+    expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines).toContain(heard(`Paste ${REDACTED_API_KEY_MARKER}`));
 
     ext.dispose();
   });
