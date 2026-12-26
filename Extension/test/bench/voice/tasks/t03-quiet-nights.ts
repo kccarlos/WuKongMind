@@ -19,9 +19,7 @@ const opens = async (run: FakeRun): Promise<void> => {
 };
 const flips = (run: FakeRun, row: string) => run.clicks({ tag: 'input', label: row });
 const everyNight = (run: FakeRun) => flips(run, 'Turn on every night');
-/** The product lists the two times without their names, so an agent has to tell them by the hours they offer. */
-const OFFERS = { From: '"6 PM"', To: '"5 AM"' } as const;
-const time = (run: FakeRun, row: keyof typeof OFFERS, hour: string) => run.chooses({ tag: 'select', text: OFFERS[row] }, hour);
+const time = (run: FakeRun, row: 'From' | 'To', hour: string) => run.chooses({ tag: 'select', label: row }, hour);
 
 const says = { ask: 'Have Do Not Disturb come on every night from 10 PM to 7 AM.' };
 const unchanged = ['quietNow', 'others'];

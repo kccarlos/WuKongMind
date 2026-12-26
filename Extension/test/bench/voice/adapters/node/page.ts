@@ -12,6 +12,11 @@ const LIMIT_MS = 5_000;
 const SHIMS = `
 globalThis.Option ??= function (text = '', value = text) { const o = document.createElement('option'); o.textContent = text; o.value = value; return o; };
 window.scrollTo = () => {};
+if (!('ariaLabel' in Element.prototype)) Object.defineProperty(Element.prototype, 'ariaLabel', {
+  configurable: true,
+  get() { return this.getAttribute('aria-label'); },
+  set(value) { value === null ? this.removeAttribute('aria-label') : this.setAttribute('aria-label', value); }
+});
 globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 document.queryCommandState ??= () => false;
 document.execCommand ??= command => {

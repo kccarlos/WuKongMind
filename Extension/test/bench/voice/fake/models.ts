@@ -46,7 +46,7 @@ export function refOf(listing: string, find: Find): number | undefined {
         ? attribute('id') === wanted.id || isCutOf(attribute('id'), wanted.id)
         : (wanted.tag === undefined || tag === wanted.tag)
           && (wanted.text === undefined || text.includes(wanted.text))
-          && (wanted.label === undefined || attribute('label').includes(wanted.label))
+          && (wanted.label === undefined || [attribute('label'), attribute('aria-label')].some(label => label.includes(wanted.label ?? '')))
           && (wanted.href === undefined || attribute('href').includes(wanted.href));
     if (ref && matches) {
       return Number(ref);

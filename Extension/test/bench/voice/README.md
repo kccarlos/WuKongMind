@@ -4,9 +4,9 @@ Measures what happens when somebody **talks** to WukongMind: does the voice mode
 when something is unclear, hand the right words to the backend agent, and report honestly what was done. It does not
 measure how clever the backend model is.
 
-**State, December 2026.** 13 tasks, 35 variants. With scripted models every reference passes and all 143 near misses fail,
-in Node. Not done yet: a run in real Chromium (the bench workflow does it on a pull request), real speech, and any run
-with a real model. So there is **no score for WukongMind yet**.
+**State, December 2026.** 13 tasks, 35 variants. With scripted models every reference passes, in Node and in the real
+extension in Chromium (the bench workflow runs it on each pull request), and all 143 near misses fail in Node. Not done
+yet: real speech, and any run with a real model. So there is **no score for WukongMind yet**.
 
 Read this page first if you are new here. To find out why a run failed: [diagnose/GUIDE.md](diagnose/GUIDE.md).
 
@@ -112,11 +112,16 @@ run as a test case.
 Known from reading the code, not measured: `read_aloud` starts a player of its own. Cutting in silences the voice but not
 that player, and no voice tool stops it. `hacker-news/next` should show it.
 
+Seen in Chromium: in Auto the extension still asks before `run_js` code that clicks, submits or loads something. The bench
+does not press Allow, because somebody who only speaks would not either. A backend model that clicks with `run_js` instead
+of `click` therefore stops there; the report says that a card was waiting.
+
 ## Adding a task
 
 Copy `tasks/t02-milk-tea.ts`. A variant needs the words, the state at which the user speaks, the page at the end, what must
 not change, the rules, a reference that passes, and at least two near misses that look right and must fail for the reason you
-expect. `test/unit/voice-bench-tasks.test.ts` plays all of them. `inNoise(variant, ...)` makes the noisy twin.
+expect. Scripts act with the extension's own tools (`run.clicks`, `run.types`, `run.chooses`, ...), as a real model has to.
+`test/unit/voice-bench-tasks.test.ts` plays all of them. `inNoise(variant, ...)` makes the noisy twin.
 
 ## Another platform
 
