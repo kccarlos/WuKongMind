@@ -71,6 +71,9 @@ export async function createChromeAdapter(stage: Stage): Promise<ChromeAdapter> 
     fakeMediaStream: true,
     // A second lock besides the routes: no name outside this machine can be looked up.
     hostResolverRules: ['MAP * ~NOTFOUND', 'EXCLUDE 127.0.0.1'],
+    // The copy of Hacker News under its real address. The manifest only lets the extension into this machine and the model
+    // providers, so without this no page tool could read it.
+    extraHostPermissions: ['https://news.ycombinator.com/*'],
     extraArgs: ['--autoplay-policy=no-user-gesture-required']
   });
   const { context } = harness;
