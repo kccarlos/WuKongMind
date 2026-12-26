@@ -251,6 +251,19 @@ final class VoiceSessionTests: XCTestCase {
         if case .stopped = agent.runs.last?.state {} else { XCTFail("expected a stopped run, got \(String(describing: agent.runs.last?.state))") }
     }
 
+    /// Replaced before its request reached the model's history, the first request goes along with the new one.
+    func testAHandOffReplacedBeforeItStartedIsNotLost() async throws {
+        let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Both done."))])
+        let handOff = AgentHandOff(agent: Self.agentSession(client: client))
+        XCTAssertNil(handOff.start("Hide the sidebar"))
+        XCTAssertNil(handOff.start("Make the text bigger"))
+        let outcome = await handOff.outcome()
+        XCTAssertEqual(outcome, .answered("Both done."))
+        guard case .user(let turn)? = client.recordedRequests.first?.messages.last else { return XCTFail("no user turn") }
+        XCTAssertTrue(turn.contains("Previous request, stopped before it started: \"Hide the sidebar\"."), turn)
+        XCTAssertTrue(turn.hasSuffix("The user's message:\nMake the text bigger"), turn)
+    }
+
     /// Cancel says what was asked and which steps were done; with nothing running it cancels nothing.
     func testCancelReportsWhatTheAgentHadDone() async throws {
         let client = RecordedModelClient([

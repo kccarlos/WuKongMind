@@ -1718,7 +1718,7 @@ final class BrowserAgentSession {
     private var lastDisplayPrompt: String?
     private var lastModelPrompt: String?
     /// See `SavedAgentConversation.lastPromptUnsent`.
-    private var lastPromptUnsent = false
+    private(set) var lastPromptUnsent = false
     private var lastRepairTarget: ScriptRepairTarget?
     private var activeRepairState: ScriptRepairRunState?
     /// Counts a failed repair for each learned slot the run left `broken`; set per run, called once at its end.

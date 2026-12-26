@@ -137,8 +137,11 @@ final class AgentHandOff {
 
     /// Nil once a run has started, else why none did.
     func start(_ request: String) -> String? {
-        if isRunning, let previous = activeSession {
+        var unsent: String?
+        if let run, run.state.isRunning, let previous = activeSession {
             previous.stop()
+            // Stopped before its request reached the history: the new run would not know of it.
+            if previous.lastPromptUnsent { unsent = run.prompt }
             activeSession = nil
             runID = nil
         }
@@ -147,7 +150,9 @@ final class AgentHandOff {
             return "The Agent is busy with another request. Try again when it's done."
         }
         let before = target.runs.last?.id
-        target.send(request, origin: .voice)
+        target.send(request, context: nil, attachedBlock: unsent.map {
+            "Previous request, stopped before it started: \"\($0)\". Also do it, unless the new request changes or withdraws it."
+        }, origin: .voice)
         guard target.isRunning, let run = target.runs.last, run.id != before else {
             if let notice = target.runLimitNotice { return notice }
             if case .failed(let message) = target.runState { return message }
