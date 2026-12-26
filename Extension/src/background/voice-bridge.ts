@@ -108,6 +108,8 @@ const REPEATED_FAILURE_MESSAGE =
   'This same call keeps failing. Stop calling it: tell the user what did not work, or hand the request off to the Agent.';
 const VOICE_CHOICE_RULE =
   'If the page needs a choice the user did not make (size, sweetness, date), do not accept the preselected one: stop before adding or submitting and answer with that question. Do not ask about optional extras.';
+const MISHEARD_NAME_RULE =
+  "If a name in the user's words is not on the page but exactly one there sounds like it, use that one and name it in your answer. If several could fit, do not pick one: ask which.";
 const CANCEL_REPORT_RULE =
   'Tell the user in one sentence that it stopped, and what of the request was and was not done, going only by these steps.';
 /** Room for a thread's posts; the closing line and the frame's other fields must still fit in VOICE_SPOKEN_RESULT_LIMIT. */
@@ -1996,7 +1998,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
           }
         }
         if (heardWords) {
-          requestLines.push(await heardLine(heardWords));
+          requestLines.push(await heardLine(heardWords), MISHEARD_NAME_RULE);
         }
         const scrubbedPageContext: PageContext = {
           ...voiceCtx.pageContext,

@@ -549,6 +549,27 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  it('lets the Agent resolve a misheard name only when a single one on the page fits', async () => {
+    const { registry, taskService, ext } = createBridgeTestHarness();
+    const ctx = {
+      sessionId: 'sess-misheard',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const rule = expect.stringMatching(
+      /exactly one there sounds like it, use that one and name it.*If several could fit, do not pick one: ask which\./
+    );
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Mail Jon' }, { ...ctx, heardWords: 'Mail John' });
+    expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines).toContainEqual(rule);
+    // Without the user's words there is nothing that could be misheard to point at.
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Mail Jon' }, ctx);
+    expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines).not.toContainEqual(rule);
+    ext.dispose();
+  });
+
   it('carries a request through the questions the Agent finished with, and forgets it once an answer asks nothing', async () => {
     const { registry, taskService, tasks, taskSettledResolvers, voiceEvents, ext } = createBridgeTestHarness();
     const ctx = {
