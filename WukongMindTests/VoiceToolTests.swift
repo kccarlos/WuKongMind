@@ -691,6 +691,51 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertTrue(matches.result.hasSuffix("[Posts left out here.]\n\n"), "The weakest matches go")
     }
 
+    /// Every card a hand-off run waits at is visible to voice, and only the user's answer takes it away.
+    func testTheCardsAHandOffWaitsAtAreVisibleToVoice() async throws {
+        let app = makeApp()
+        app.settings.hasCompletedOnboarding = true
+        app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
+        var configuration = app.settings.configuration(for: .anthropic)
+        configuration.apiKey = "test"
+        app.settings.setConfiguration(configuration, for: .anthropic)
+        app.settings.setModel(ModelSelection(provider: .anthropic, model: "agent-model"), for: .browserAgent)
+        app.settings.agentSaveScriptsWithoutAsking = false
+        func call(_ name: String, _ arguments: [String: JSONValue]) -> Result<AgentModelTurnResponse, Error> {
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: name, name: name, arguments: arguments)]))
+        }
+        app.browserAgent.configureDebugModelClient(RecordedModelClient([
+            call("ask_user_step", ["instruction": "Enter the code"]),
+            call("script_save", ["name": "Wide", "match_rules": ["https://example.org/*"], "css": "body { max-width: none }"]),
+            .success(AgentModelTurnResponse(text: "Done."))
+        ]))
+        func waitingCard(other id: String?) async throws -> HandOffWaitingCard {
+            let deadline = Date().addingTimeInterval(20)
+            while Date() < deadline {
+                if let card = app.handOffWaitingCard, card.id != id { return card }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            return try XCTUnwrap(nil, "No card: \(String(describing: app.browserAgent.runs.last))")
+        }
+        XCTAssertNil(app.handOffWaitingCard)
+        XCTAssertNil(app.startHandOff("Make this page wide"))
+        let step = try await waitingCard(other: nil)
+        XCTAssertEqual(step.asks, "Enter the code")
+
+        app.browserAgent.setWaitingForConsent(.vertexAI)
+        XCTAssertEqual(app.handOffWaitingCard?.asks, "Permission to use \(AIProvider.vertexAI.displayName)")
+        app.browserAgent.setWaitingForConsent(nil)
+
+        let pending = try XCTUnwrap(app.agentConfirmations.pending.first)
+        app.agentConfirmations.resolve(pending.id, allow: true)
+        let review = try await waitingCard(other: step.id)
+        XCTAssertEqual(review.asks, "Review the script and choose whether to save it")
+        app.scriptImporter.dismissImport()
+        let outcome = await app.handOffOutcome()
+        XCTAssertEqual(outcome, .answered("Done."))
+        XCTAssertNil(app.handOffWaitingCard)
+    }
+
     /// The third identical failed call in a row says to stop; another call or a success starts the count again.
     func testTheSameCallFailingAgainAndAgainIsToldToStop() async {
         let navigator = FakeVoiceNavigator()

@@ -144,6 +144,28 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertTrue((answer["message"] as? String)?.contains("Say the exact date when the Agent worked one out") ?? false)
     }
 
+    /// A card the Agent waits at is said once; the next card is said again.
+    func testEachCardTheAgentWaitsAtIsSaidOnce() async throws {
+        navigator.holdsHandOff = true
+        let bridge = VoiceToolBridge(navigator: navigator)
+        bridge.progressInterval = .milliseconds(10)
+        var briefings: [VoiceBriefing] = []
+        bridge.onBriefing = { briefings.append($0) }
+        _ = await bridge.handle(.init(id: "h", name: "hand_off_to_agent", args: ["request": "Sign me in"]), eyesFree: false)
+        for (id, asks) in [("1", "Enter the code"), ("2", "Read 14 cookies?")] {
+            navigator.waitingCard = HandOffWaitingCard(id: id, asks: asks)
+            // The bridge looks at the same card several times.
+            let reads = navigator.waitingCardReads
+            try await waitUntil { self.navigator.waitingCardReads >= reads + 4 }
+        }
+        XCTAssertEqual(briefings.map { $0.facts["asked"] }, ["Enter the code", "Read 14 cookies?"])
+        XCTAssertEqual(briefings.map(\.scheduling), [.whenIdle, .whenIdle])
+        let message = try XCTUnwrap(briefings.first?.facts["message"]?.stringValue)
+        XCTAssertTrue(message.contains("You cannot press, approve, continue or answer the card"), message)
+        _ = navigator.cancelHandOff()
+        bridge.stop()
+    }
+
     func testANewHandOffReplacesTheOldAndCancelStopsIt() async throws {
         navigator.holdsHandOff = true
         let session = try await started()
