@@ -901,6 +901,58 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     }
   });
 
+  it('says once per card that a handed-off Agent waits for the user, and nothing aloud while it just runs', async () => {
+    vi.useFakeTimers();
+    try {
+      const { registry, taskService, tasks, voiceEvents, ext } = createBridgeTestHarness({ includeWaitForTaskSettled: false });
+      const ctx = {
+        sessionId: 'sess-card',
+        tabId: 42,
+        pageContext: makePageContext(),
+        signal: new AbortController().signal,
+        taskService,
+        registry
+      };
+      const spoken = () => voiceEvents.flatMap(e => (e.action === 'voiceBriefing' && e.scheduling !== 'SILENT' ? [e] : []));
+
+      await registry.dispatchVoice('hand_off_to_agent', { request: 'Log in and read my balance' }, ctx);
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(spoken()).toEqual([]);
+
+      const task = tasks.get('task_1');
+      if (!task) {
+        throw new Error('Expected task_1');
+      }
+      Object.assign(task, {
+        status: 'waiting_user_action',
+        pendingRequestId: 'card-1',
+        statusText: 'Your turn: Enter the code sid=super-secret-cookie-12345'
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(spoken()).toHaveLength(1);
+      expect(spoken()[0]).toMatchObject({
+        kind: 'agent progress',
+        scheduling: 'WHEN_IDLE',
+        payload: {
+          asked: `Your turn: Enter the code sid=${REDACTED_COOKIE_MARKER}`,
+          message: expect.stringContaining('on the screen themselves')
+        }
+      });
+
+      Object.assign(task, { status: 'running', pendingRequestId: undefined, statusText: 'Running…' });
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(spoken()).toHaveLength(1);
+
+      Object.assign(task, { status: 'waiting_user_action', pendingRequestId: 'card-2', statusText: 'Click "Send"?' });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(spoken().map(e => e.payload.asked)).toEqual([expect.any(String), 'Click "Send"?']);
+      expect(task.status).toBe('waiting_user_action');
+      ext.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('D10: scrubs open_page nav.error secrets and cross-host cookies across pageContext, args.url, and touchedUrls in shared voice tools', async () => {
     const cookieHostsRequested: string[][] = [];
     const cookiesByHost: Record<string, { name: string; value: string }> = {
