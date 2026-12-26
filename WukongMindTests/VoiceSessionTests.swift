@@ -141,6 +141,29 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(answer["answer"] as? String, "Lower the fan curve in the quiet profile Fan noise.", "Links and marks go")
         XCTAssertTrue((answer["message"] as? String)?.contains("about two sentences") ?? false)
         XCTAssertTrue((answer["message"] as? String)?.contains("in the panel") ?? false)
+        XCTAssertTrue((answer["message"] as? String)?.contains("Say the exact date when the Agent worked one out") ?? false)
+    }
+
+    /// A card the Agent waits at is said once; the next card is said again.
+    func testEachCardTheAgentWaitsAtIsSaidOnce() async throws {
+        navigator.holdsHandOff = true
+        let bridge = VoiceToolBridge(navigator: navigator)
+        bridge.progressInterval = .milliseconds(10)
+        var briefings: [VoiceBriefing] = []
+        bridge.onBriefing = { briefings.append($0) }
+        _ = await bridge.handle(.init(id: "h", name: "hand_off_to_agent", args: ["request": "Sign me in"]), eyesFree: false)
+        for (id, asks) in [("1", "Enter the code"), ("2", "Read 14 cookies?")] {
+            navigator.waitingCard = HandOffWaitingCard(id: id, asks: asks)
+            // The bridge looks at the same card several times.
+            let reads = navigator.waitingCardReads
+            try await waitUntil { self.navigator.waitingCardReads >= reads + 4 }
+        }
+        XCTAssertEqual(briefings.map { $0.facts["asked"] }, ["Enter the code", "Read 14 cookies?"])
+        XCTAssertEqual(briefings.map(\.scheduling), [.whenIdle, .whenIdle])
+        let message = try XCTUnwrap(briefings.first?.facts["message"]?.stringValue)
+        XCTAssertTrue(message.contains("You cannot press, approve, continue or answer the card"), message)
+        _ = navigator.cancelHandOff()
+        bridge.stop()
     }
 
     func testANewHandOffReplacesTheOldAndCancelStopsIt() async throws {
@@ -233,7 +256,7 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertLessThan(agent.voiceTurns[0].createdAt, agent.voiceTurns[1].createdAt)
         XCTAssertLessThan(agent.voiceTurns[1].createdAt, run.startedAt, "One reply, shown before the run it announced")
         guard case .user(let turn)? = client.recordedRequests.first?.messages.first else { return XCTFail("no user turn") }
-        XCTAssertTrue(turn.contains("(transcribed speech):\nUser: What do people think of soldered eMMC?\n\nThe user's message:"), turn)
+        XCTAssertTrue(turn.contains("(transcribed speech):\nUser: What do people think of soldered eMMC?\n\n"), turn)
         XCTAssertTrue(turn.hasSuffix("The user's message:\nWhat do people here think of soldered eMMC?"), turn)
 
         // Cancel: Stop on a running hand-off.
@@ -248,6 +271,94 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(try lastResponse()["status"] as? String, "cancelled")
         XCTAssertFalse(agent.isRunning)
         if case .stopped = agent.runs.last?.state {} else { XCTFail("expected a stopped run, got \(String(describing: agent.runs.last?.state))") }
+    }
+
+    /// Replaced before its request reached the model's history, the first request goes along with the new one, but
+    /// the Agent carries on with it only when it also sees the user's own words since, which may withdraw it.
+    func testAReplacedHandOffIsCarriedOnOnlyWithTheUsersWordsSince() async throws {
+        func secondTurn(heard: String?) async throws -> String {
+            let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Done."))])
+            let agent = Self.agentSession(client: client)
+            let handOff = AgentHandOff(agent: agent)
+            XCTAssertNil(handOff.start("Hide the sidebar"))
+            if let heard {
+                let started = try XCTUnwrap(agent.runs.last?.startedAt)
+                agent.appendVoiceTurn(.voiceUser, text: heard, at: started.addingTimeInterval(0.001))
+            }
+            XCTAssertNil(handOff.start("Make the text bigger"))
+            let outcome = await handOff.outcome()
+            XCTAssertEqual(outcome, .answered("Done."))
+            guard case .user(let turn)? = client.recordedRequests.first?.messages.last else {
+                XCTFail("no user turn")
+                return ""
+            }
+            XCTAssertTrue(turn.contains("Previous request, stopped before it started: \"Hide the sidebar\"."), turn)
+            XCTAssertTrue(turn.hasSuffix("The user's message:\nMake the text bigger"), turn)
+            return turn
+        }
+        let withWords = try await secondTurn(heard: "Never mind, only make the text bigger")
+        let words = try XCTUnwrap(withWords.range(of: "User: Never mind, only make the text bigger"), withWords)
+        let rule = try XCTUnwrap(withWords.range(of: "Also do it, unless the new request or the user's words above change, withdraw or narrow it"), withWords)
+        XCTAssertLessThan(words.lowerBound, rule.lowerBound)
+
+        let withoutWords = try await secondTurn(heard: nil)
+        XCTAssertTrue(withoutWords.contains("For context only: do not carry on with it"), withoutWords)
+        XCTAssertFalse(withoutWords.contains("Also do it"), withoutWords)
+    }
+
+    /// The Agent hears, with every spoken request, to ask for a choice the user did not make.
+    func testAHandOffAsksForAChoiceTheUserDidNotMake() async throws {
+        let turn = try await handedOffTurn("Add a milk tea to the cart")
+        XCTAssertTrue(turn.contains("do not accept the preselected one: stop before adding or submitting and answer with that question"), turn)
+    }
+
+    /// A misheard name is matched to the one on the page that sounds like it, or asked about.
+    func testAHandOffSaysHowToTakeAMisheardName() async throws {
+        let turn = try await handedOffTurn("Open the thread by Jon")
+        XCTAssertTrue(turn.contains("exactly one there sounds like it, use that one and name it in your answer. If several could fit, do not pick one: ask which."), turn)
+    }
+
+    /// The Agent's user turn for one handed-off request.
+    private func handedOffTurn(_ request: String) async throws -> String {
+        let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Done."))])
+        let handOff = AgentHandOff(agent: Self.agentSession(client: client))
+        XCTAssertNil(handOff.start(request))
+        _ = await handOff.outcome()
+        guard case .user(let turn)? = client.recordedRequests.first?.messages.last else {
+            XCTFail("no user turn")
+            return ""
+        }
+        XCTAssertTrue(turn.hasSuffix("The user's message:\n\(request)"), turn)
+        return turn
+    }
+
+    /// Cancel says what was asked and which steps were done; with nothing running it cancels nothing.
+    func testCancelReportsWhatTheAgentHadDone() async throws {
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: "c1", name: "read_page", arguments: [:])]))
+        ])
+        let (secondTurn, reached) = AsyncStream.makeStream(of: Void.self)
+        client.onRequest = { turn in
+            guard turn == 2 else { return }
+            reached.finish()
+            try await Task.sleep(for: .seconds(600)) // Until Stop cancels it.
+        }
+        let agent = Self.agentSession(client: client)
+        navigator.agentHandOff = AgentHandOff(agent: agent)
+        let bridge = VoiceToolBridge(navigator: navigator)
+        _ = await bridge.handle(.init(id: "h", name: "hand_off_to_agent", args: ["request": "Mute this thread"]), eyesFree: false)
+        for await _ in secondTurn {}
+        let cancel = GeminiLive.FunctionCall(id: "c", name: "hand_off_to_agent", args: ["action": "cancel"])
+        let stopped = await bridge.handle(cancel, eyesFree: false).response
+        XCTAssertEqual(stopped["status"], "cancelled")
+        let content = try XCTUnwrap(stopped["content"]?.stringValue)
+        XCTAssertTrue(content.hasPrefix("Request: Mute this thread\nSteps before it stopped:\n- read_page: "), content)
+        XCTAssertTrue(stopped["message"]?.stringValue?.contains("what it had and hadn't done") ?? false)
+
+        let nothing = await bridge.handle(cancel, eyesFree: false).response
+        XCTAssertEqual(nothing["status"], "unavailable")
+        XCTAssertEqual(nothing["shown"], "No hand-off is running, so nothing was cancelled.")
+        bridge.stop()
     }
 
     func testTheSessionDeclaresTheRegistrysVoiceToolsAndRefusesOthers() async throws {
@@ -878,6 +989,48 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(audio.flushes, 1)
         session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
         XCTAssertEqual(session.state, .listening)
+    }
+
+    // MARK: Talking over a reading
+
+    func testAnInterruptionPausesTheReading() async throws {
+        let session = try await started()
+        session.receive(frame(#"{"serverContent":{"interrupted":true}}"#))
+        XCTAssertEqual(navigator.readAloudPauses, 1)
+    }
+
+    func testTheUsersWordsPauseTheReadingButAnEmptyTranscriptionDoesNot() async throws {
+        let session = try await started()
+        session.receive(frame(#"{"serverContent":{"inputTranscription":{"text":" "}}}"#))
+        XCTAssertEqual(navigator.readAloudPauses, 0)
+        session.receive(frame(#"{"serverContent":{"inputTranscription":{"text":"wait"}}}"#))
+        XCTAssertEqual(navigator.readAloudPauses, 1)
+    }
+
+    func testTheLastWordsOfTheRequestDoNotPauseTheReadingTheyStarted() async throws {
+        let session = makeSession()
+        session.tools.registryBuilder = { _ in
+            ToolRegistry(tools: [AgentTool(
+                definition: AgentToolDefinition(name: "read_aloud", description: "", parameters: [
+                    ToolParameterSchema(name: "text", type: .string, description: "", minLength: 1)
+                ]),
+                summarizeArguments: { _ in "" },
+                execute: { _ in ToolExecutionOutput(content: "ok") },
+                surfaces: [.voice],
+                spokenResult: { _, _ in ["status": "started"] }
+            )])
+        }
+        await session.start()
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"call_a","name":"read_aloud","args":{"text":"Story"}}]}}"#))
+        try await waitUntil(for: "the reading to start") { session.debugToolEvents.last?.status == "started" }
+        let words = frame(#"{"serverContent":{"inputTranscription":{"text":" to me"}}}"#)
+        clock.advance(1.4)
+        session.receive(words)
+        XCTAssertEqual(navigator.readAloudPauses, 0)
+        clock.advance(0.2)
+        session.receive(words)
+        XCTAssertEqual(navigator.readAloudPauses, 1)
     }
 
     // MARK: Voice anywhere (fixed tool set and settled page notes)
