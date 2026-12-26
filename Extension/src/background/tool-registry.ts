@@ -446,6 +446,8 @@ export interface VoiceToolExecutionContext {
   readonly registry: ToolRegistry;
   /** The user's site rules; Block refuses voice tools on those sites. */
   readonly siteRules?: Readonly<Record<string, SiteRule>>;
+  /** What the user said in this turn, as transcribed; missing when no transcript came. */
+  readonly heardWords?: string;
 }
 
 export interface VoiceToolOutput {

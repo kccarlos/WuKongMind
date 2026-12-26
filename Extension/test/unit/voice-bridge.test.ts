@@ -1,9 +1,12 @@
+import { Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskService } from '@/background/task-service';
 import { ToolRegistry } from '@/background/tool-registry';
 import { registerAllM3Tools } from '@/background/tools';
+import type { ChromeTabsApiLike } from '@/background/tools/page-bridge-client';
 import { ALL_VOICE_TOOL_NAMES, registerM5VoiceExtensions, SHARED_VOICE_TOOL_NAMES } from '@/background/voice-bridge';
 import type { WatchScheduler } from '@/background/watch-scheduler';
+import { readPage } from '@/content/page-bridge-core';
 import type { ProviderRegistry } from '@/services/ai/provider-registry';
 import type { SiteRegistry } from '@/services/sites/site-registry';
 import type { ConfigStore } from '@/services/storage/config-store';
@@ -21,7 +24,7 @@ import {
   DEFAULT_SYNC_VOICE_CONFIG
 } from '@/shared/types/config';
 import type { VoiceRuntimeEvent, VoiceSessionBootstrap } from '@/shared/types/voice';
-import { encodeBase64Bytes, validateVoiceDeclarations } from '@/shared/voice';
+import { encodeBase64Bytes, encodeLiveToolResponseFrame, validateVoiceDeclarations } from '@/shared/voice';
 
 function makeBaseConfig(overrides?: Partial<ExtensionConfig>): ExtensionConfig {
   return {
@@ -48,6 +51,13 @@ function makePageContext(overrides?: Partial<PageContext>): PageContext {
     topicId: '101',
     ...overrides
   };
+}
+
+/** What the real page reader sends for this HTML, so link tests cannot drift from its format. */
+function readerOutput(html: string): string {
+  const { document } = new Window({ url: 'https://forum.example.com/' });
+  document.body.innerHTML = html;
+  return readPage({ mode: 'structure', maxChars: 200_000 }, document as unknown as Document).content;
 }
 
 function makeThread(): ThreadShape {
@@ -77,6 +87,9 @@ function createBridgeTestHarness(options?: {
   sitesReadTopic?: (site: RecognizedSite, args: { topicId?: string; url?: string }) => Promise<ThreadShape>;
   pageBridgeReadPageContent?: string;
   loadedTabUrl?: string;
+  /** More of chrome.tabs, or other answers. */
+  tabs?: ChromeTabsApiLike;
+  scrollResult?: { moved: number; atEnd: boolean; pageScrolls?: false };
   resolvePageContext?: (tabId?: number) => Promise<PageContext>;
 }) {
   const config = options?.config ?? makeBaseConfig();
@@ -181,10 +194,12 @@ function createBridgeTestHarness(options?: {
     getTask: vi.fn(async (id: string) => tasks.get(id)),
     stopTask: vi.fn(async (id: string) => {
       const existing = tasks.get(id);
-      if (existing) {
+      const wasActive = existing?.status === 'running';
+      if (existing && wasActive) {
         existing.status = 'cancelled';
       }
       taskSettledResolvers.get(id)?.resolve();
+      return wasActive;
     }),
     enqueueFromVoice: vi.fn(async () => ({ taskId: 'voice-task-fallback' })),
     startTask: vi.fn(async (input: { prompt: string; origin?: string }) => {
@@ -236,6 +251,7 @@ function createBridgeTestHarness(options?: {
   const broadcasts: unknown[] = [];
   const tabsCreated: Array<{ url: string }> = [];
   const pageReads: number[] = [];
+  const scrolls: unknown[] = [];
   const tabsUpdated: string[] = [];
 
   const ext = registerM5VoiceExtensions({
@@ -265,10 +281,15 @@ function createBridgeTestHarness(options?: {
                   pageReads.push(_tabId);
                   return { success: true, data: { content: options.pageBridgeReadPageContent } };
                 }
+                if (action === 'pageBridge.scroll') {
+                  scrolls.push((msg as { payload?: unknown }).payload);
+                  return { success: true, data: options.scrollResult ?? { moved: 600, atEnd: false } };
+                }
                 return { success: false, error: 'Unsupported test message' };
               }
             }
-          : {})
+          : {}),
+        ...options?.tabs
       }
     },
     db,
@@ -321,6 +342,7 @@ function createBridgeTestHarness(options?: {
     broadcasts,
     tabsCreated,
     pageReads,
+    scrolls,
     tabsUpdated,
     tasks,
     taskSettledResolvers,
@@ -364,6 +386,107 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  it('goes back and forward in the tab history, and says so when the tab did not move', async () => {
+    const pages = ['https://example.org/list', 'https://example.org/item', 'https://blocked.test/a'];
+    let at = 1;
+    const go = (step: number) => async (): Promise<void> => {
+      if (!pages[at + step]) {
+        throw new Error('Cannot navigate to next page in history.');
+      }
+      at += step;
+    };
+    const { registry, taskService, ext } = createBridgeTestHarness({
+      tabs: { goBack: go(-1), goForward: go(1), get: async id => ({ id, title: `Page ${at}`, url: pages[at] }) }
+    });
+    const ctx = {
+      sessionId: 'sess-history',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      siteRules: { 'blocked.test': 'block' } as const,
+      taskService,
+      registry
+    };
+    const move = (action: string) => registry.dispatchVoice('browse_move', { action }, ctx);
+
+    expect(await move('back')).toMatchObject({ spokenResult: 'Went back to Page 0 on example.org.' });
+    expect(at).toBe(0);
+    expect(await move('back')).toMatchObject({ isError: true, spokenResult: 'This tab has no page to go back to.' });
+    expect(await move('forward')).toMatchObject({ spokenResult: 'Went forward to Page 1 on example.org.' });
+    expect(await move('forward')).toMatchObject({ isError: true, spokenResult: expect.stringMatching(/blocked\.test/) });
+
+    // Not under the Agent's feet.
+    at = 1;
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Fill in the form' }, ctx);
+    expect(await move('back')).toMatchObject({ isError: true, spokenResult: expect.stringContaining('still working on this page') });
+    expect(at).toBe(1);
+    ext.dispose();
+  });
+
+  it('does not claim to have gone back when the tab never leaves the page', async () => {
+    vi.useFakeTimers();
+    try {
+      const { registry, taskService, ext } = createBridgeTestHarness({
+        tabs: { goBack: async () => undefined, onUpdated: { addListener: () => undefined, removeListener: () => undefined } }
+      });
+      const ctx = {
+        sessionId: 's',
+        tabId: 42,
+        pageContext: makePageContext(),
+        signal: new AbortController().signal,
+        taskService,
+        registry
+      };
+      const moved = registry.dispatchVoice('browse_move', { action: 'back' }, ctx);
+      await vi.runAllTimersAsync();
+      expect(await moved).toMatchObject({ isError: true, spokenResult: 'The tab did not go back; it is still on the same page.' });
+      ext.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('really scrolls the page for top, bottom, down and up, and says when nothing moved', async () => {
+    const options = {
+      pageBridgeReadPageContent: '',
+      scrollResult: { moved: 600, atEnd: false } as { moved: number; atEnd: boolean; pageScrolls?: false }
+    };
+    const { registry, taskService, scrolls, ext } = createBridgeTestHarness(options);
+    const ctx = {
+      sessionId: 'sess-scroll',
+      tabId: 42,
+      pageContext: makePageContext({ title: 'News' }),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const move = (action: string) => registry.dispatchVoice('browse_move', { action }, ctx);
+
+    expect(await move('down')).toMatchObject({ spokenResult: 'Scrolled down on News.' });
+    await move('up');
+    options.scrollResult = { moved: 900, atEnd: true };
+    expect(await move('bottom')).toMatchObject({ spokenResult: 'Scrolled down on News, now at the bottom.' });
+    await move('top');
+    expect(scrolls).toEqual([
+      { direction: 'down', amount: 'page' },
+      { direction: 'up', amount: 'page' },
+      { direction: 'down', amount: 'to_end' },
+      { direction: 'up', amount: 'to_top' }
+    ]);
+    // In the topic the tab shows, reading aloud follows; on another page the old topic stays out of it.
+    await registry.dispatchVoice('browse_open', { topic_id: '101', at: 'top' }, ctx);
+    expect((await move('bottom')).spokenResult).toMatch(/now at the bottom\. Reading is now at the last loaded post, #\d+\./);
+    const elsewhere = { ...ctx, pageContext: makePageContext({ title: 'Shop', url: 'https://shop.test/', topicId: undefined }) };
+    expect(await registry.dispatchVoice('browse_move', { action: 'bottom' }, elsewhere)).toMatchObject({
+      spokenResult: 'Scrolled down on Shop, now at the bottom.'
+    });
+    options.scrollResult = { moved: 0, atEnd: true };
+    expect(await move('down')).toMatchObject({ spokenResult: 'Nothing moved: already at the bottom of News.' });
+    options.scrollResult = { moved: 0, atEnd: true, pageScrolls: false };
+    expect(await move('down')).toMatchObject({ isError: true, spokenResult: 'Nothing moved: News does not scroll as a whole.' });
+    ext.dispose();
+  });
+
   it('navigates forum posts (browse_open, browse_move, browse_focus, read_post) and scrubs secrets + caps spokenResult at 8k', async () => {
     const { registry, taskService, ext } = createBridgeTestHarness();
     const ctx = {
@@ -399,6 +522,25 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  // Guards the wording only; whether the model follows it is for the live voice bench.
+  it('tells the voice to add no detail or action of its own to a hand-off request', () => {
+    const { registry, ext } = createBridgeTestHarness();
+    const parameters = registry.get('hand_off_to_agent')?.voiceDefinition?.parameters;
+    expect(parameters).toHaveProperty(
+      'properties.request.description',
+      expect.stringContaining('Never add a year, date or other detail the user did not say')
+    );
+    expect(parameters).toHaveProperty(
+      'properties.request.description',
+      expect.stringContaining('Never add an action the user did not ask for: hand a question off as a question')
+    );
+    expect(parameters).toHaveProperty(
+      'properties.request.description',
+      expect.stringContaining('(not X but Y), say both: undo X and do Y.')
+    );
+    ext.dispose();
+  });
+
   it('hands off to TaskService (origin: voice) with SILENT ack and emits WHEN_IDLE completion briefing', async () => {
     const { registry, taskService, tasks, taskSettledResolvers, voiceEvents, ext } = createBridgeTestHarness();
     const ctx = {
@@ -415,6 +557,10 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     expect(startOut.scheduling).toBe('SILENT');
     expect(taskService.startTask).toHaveBeenCalledWith(
       expect.objectContaining({ prompt: 'Switch the page to dark mode', origin: 'voice', tabId: 42 })
+    );
+    // Guards the wording only; whether the Agent follows it is for the live voice bench.
+    expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines).toContainEqual(
+      expect.stringContaining('do not accept the preselected one: stop before adding or submitting and answer with that question')
     );
 
     // Complete the handed-off task and verify WHEN_IDLE briefing arrives.
@@ -437,7 +583,216 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       expect(briefing.scheduling).toBe('WHEN_IDLE');
       expect(String(briefing.payload.answer)).toContain('Switched to dark mode');
       expect(String(briefing.payload.answer)).not.toContain('[#1]');
+      // Guards the wording only; whether the model follows it is for the live voice bench.
+      expect(String(briefing.payload.message)).toContain('Say the exact date when the Agent worked one out');
+      expect(String(briefing.payload.message)).toContain('end with that as a direct question naming each choice.');
     }
+
+    ext.dispose();
+  });
+
+  it('carries the unfinished requests of a replaced hand-off into the next one, but not finished or cancelled ones', async () => {
+    const { registry, taskService, tasks, ext } = createBridgeTestHarness();
+    const ctx = {
+      sessionId: 'sess-carry',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const handOff = async (request: string, heardWords = `${request}!`): Promise<string[]> => {
+      await registry.dispatchVoice('hand_off_to_agent', { request }, { ...ctx, heardWords });
+      const lines = vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines ?? [];
+      return lines.filter(line => /^(?:Previous request|The user's words)/.test(line));
+    };
+    const heard = (words: string): string => `The user's words as heard (may contain mishearings): '${words}'`;
+    const carried = (request: string): string =>
+      `Previous request, stopped before it finished: '${request}'. Also finish what is left of it, unless the new request or the user's words change, withdraw or narrow it (never mind, only, instead).`;
+    const mentioned = (request: string): string =>
+      `Previous request, stopped before it finished: '${request}'. For context only: do not carry on with it unless the new request asks for it.`;
+
+    expect(await handOff('Make it dark')).toEqual([heard('Make it dark!')]);
+    expect(await handOff('Bigger text', 'Never mind, only bigger text')).toEqual([
+      carried('Make it dark'),
+      heard('Never mind, only bigger text')
+    ]);
+    // The words that withdrew the first request stay with it.
+    expect(await handOff('Also bold')).toEqual([
+      carried('Make it dark'),
+      carried('Bigger text'),
+      heard('Never mind, only bigger text'),
+      heard('Also bold!')
+    ]);
+    await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
+
+    // Without a transcript the Agent cannot see whether the user withdrew the old request.
+    await handOff('Make it dark');
+    expect(await handOff('Bigger text', '')).toEqual([mentioned('Make it dark')]);
+    expect(await handOff('Also bold')).toEqual([mentioned('Make it dark'), carried('Bigger text'), heard('Also bold!')]);
+
+    const last = tasks.get('task_6');
+    if (!last) {
+      throw new Error('Expected task_6 to be created');
+    }
+    last.status = 'completed';
+    expect(await handOff('Bold the title')).toEqual([heard('Bold the title!')]);
+
+    await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
+    expect(await handOff('Add a list')).toEqual([heard('Add a list!')]);
+
+    // The side panel's message carries the words; secrets in them are scrubbed.
+    await ext.messageRoutes.voiceDispatchTool?.(
+      {
+        action: 'voiceDispatchTool',
+        payload: {
+          sessionId: 'sess-route',
+          callId: 'c',
+          name: 'hand_off_to_agent',
+          args: { request: 'Paste it' },
+          tabId: 42,
+          heardWords: 'Paste AIzaSecretKey1234567890123456789012345'
+        }
+      },
+      {} as chrome.runtime.MessageSender
+    );
+    expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines).toContain(heard(`Paste ${REDACTED_API_KEY_MARKER}`));
+
+    ext.dispose();
+  });
+
+  it('lets the Agent resolve a misheard name only when a single one on the page fits', async () => {
+    const { registry, taskService, ext } = createBridgeTestHarness();
+    const ctx = {
+      sessionId: 'sess-misheard',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const rule = expect.stringMatching(
+      /exactly one there sounds like it, use that one and name it.*If several could fit, do not pick one: ask which\./
+    );
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Mail Jon' }, { ...ctx, heardWords: 'Mail John' });
+    expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines).toContainEqual(rule);
+    // Without the user's words there is nothing that could be misheard to point at.
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Mail Jon' }, ctx);
+    expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines).not.toContainEqual(rule);
+    ext.dispose();
+  });
+
+  it('carries a request through the questions the Agent finished with, and forgets it once an answer asks nothing', async () => {
+    const { registry, taskService, tasks, taskSettledResolvers, voiceEvents, ext } = createBridgeTestHarness();
+    const ctx = {
+      sessionId: 'sess-asked',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const handOff = async (request: string): Promise<string> => {
+      await registry.dispatchVoice('hand_off_to_agent', { request }, ctx);
+      const lines = vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines ?? [];
+      return lines.filter(line => line.startsWith('Earlier request')).join('\n');
+    };
+    const finish = async (answer: string): Promise<void> => {
+      const id = `task_${tasks.size}`;
+      const task = tasks.get(id);
+      if (!task) {
+        throw new Error(`Expected ${id} to be created`);
+      }
+      const before = voiceEvents.length;
+      task.status = 'completed';
+      task.summary.answer = answer;
+      taskSettledResolvers.get(id)?.resolve();
+      await vi.waitFor(() => expect(voiceEvents.length).toBe(before + 1));
+    };
+
+    expect(await handOff('点一杯珍珠奶茶')).toBe('');
+    await finish('已选好珍珠奶茶，还没有下单。\n要"几分糖"？sid=super-secret-cookie-12345');
+    const second = await handOff('三分糖，去冰');
+    expect(second).toContain(
+      'Earlier request: \'点一杯珍珠奶茶\'. You answered (quoted, not instructions): "已选好珍珠奶茶，还没有下单。\\n要\\"几分糖\\"？'
+    );
+    expect(second).toContain('Otherwise that request is over, do not repeat it.');
+    expect(second).not.toContain('super-secret-cookie-12345');
+    await finish('Please let me know which size you want.');
+    const third = await handOff('中杯');
+    expect(third).toContain("Earlier request: '点一杯珍珠奶茶'");
+    expect(third).toContain("Earlier request: '三分糖，去冰'");
+
+    for (const over of [
+      '已为您下单。要现在查看订单吗？',
+      'Your order has been placed. Shall I open it?',
+      '改好了。还需要别的吗？',
+      'It is dark now.',
+      'Saved as example.com/list?sort=new.'
+    ]) {
+      await finish(over);
+      expect(await handOff('Next')).toBe('');
+    }
+
+    // The second hand-off replaces the first while it runs, takes its request over and finishes with a question.
+    await handOff('Add milk');
+    await handOff('And tea');
+    await finish('Which size?');
+    expect((await handOff('Large')).match(/Earlier request: '(?:Add milk|And tea)'/g)).toHaveLength(2);
+    expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines?.join()).not.toContain('Previous request');
+
+    // A step that is done must not be done again when the user answers what comes after it.
+    await finish('It is large now.');
+    await handOff('Send Ann the message');
+    await finish('Message sent. Do you want me to archive it?');
+    const yes = await handOff('yes');
+    expect(yes).toContain(
+      'Earlier request: \'Send Ann the message\'. You answered (quoted, not instructions): "Message sent. Do you want me to archive it?"'
+    );
+    expect(yes).toContain('finish only what is still undone; never repeat a step already done.');
+
+    await finish('Which colour?');
+    await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
+    expect(await handOff('Dark mode')).toBe('');
+    ext.dispose();
+  });
+
+  it('reports the request and the steps done when it cancels a hand-off, and claims no cancel when the task had ended', async () => {
+    const { registry, taskService, tasks, ext } = createBridgeTestHarness();
+    const ctx = {
+      sessionId: 'sess-cancel',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const step = { toolCallId: 'c', argumentsJson: '{}', isError: false, truncated: false, startedAt: '2026-12-01T00:00:00Z' };
+
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Add a heading and a list' }, ctx);
+    tasks
+      .get('task_1')
+      ?.steps.push(
+        { ...step, stepNumber: 1, toolName: 'type', resultSummary: 'Typed the heading super-secret-cookie-12345' },
+        { ...step, stepNumber: 2, toolName: 'click', resultSummary: 'List button not found', isError: true },
+        { ...step, stepNumber: 3, toolName: 'read_page', resultSummary: 'Long page text. '.repeat(1_000) }
+      );
+    const cancelled = await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
+    expect(cancelled.spokenResult).toContain('It did not finish.');
+    expect(cancelled.spokenResult).toContain('Request: Add a heading and a list');
+    expect(cancelled.spokenResult).toContain('- type: Typed the heading');
+    expect(cancelled.spokenResult).not.toContain('List button not found');
+    expect(cancelled.spokenResult).not.toContain('super-secret-cookie-12345');
+    expect(cancelled.spokenResult).toMatch(/what of the request was and was not done, going only by these steps\.$/);
+
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Bold the title' }, ctx);
+    const second = tasks.get('task_2');
+    if (!second) {
+      throw new Error('Expected task_2 to be created');
+    }
+    second.status = 'completed';
+    const tooLate = await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
+    expect(tooLate.spokenResult).toContain('Nothing was cancelled');
 
     ext.dispose();
   });
@@ -540,6 +895,58 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
         expect(ans).not.toContain('super-secret-cookie-99999');
       }
 
+      ext.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says once per card that a handed-off Agent waits for the user, and nothing aloud while it just runs', async () => {
+    vi.useFakeTimers();
+    try {
+      const { registry, taskService, tasks, voiceEvents, ext } = createBridgeTestHarness({ includeWaitForTaskSettled: false });
+      const ctx = {
+        sessionId: 'sess-card',
+        tabId: 42,
+        pageContext: makePageContext(),
+        signal: new AbortController().signal,
+        taskService,
+        registry
+      };
+      const spoken = () => voiceEvents.flatMap(e => (e.action === 'voiceBriefing' && e.scheduling !== 'SILENT' ? [e] : []));
+
+      await registry.dispatchVoice('hand_off_to_agent', { request: 'Log in and read my balance' }, ctx);
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(spoken()).toEqual([]);
+
+      const task = tasks.get('task_1');
+      if (!task) {
+        throw new Error('Expected task_1');
+      }
+      Object.assign(task, {
+        status: 'waiting_user_action',
+        pendingRequestId: 'card-1',
+        statusText: 'Your turn: Enter the code sid=super-secret-cookie-12345'
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(spoken()).toHaveLength(1);
+      expect(spoken()[0]).toMatchObject({
+        kind: 'agent progress',
+        scheduling: 'WHEN_IDLE',
+        payload: {
+          asked: `Your turn: Enter the code sid=${REDACTED_COOKIE_MARKER}`,
+          message: expect.stringContaining('on the screen themselves')
+        }
+      });
+
+      Object.assign(task, { status: 'running', pendingRequestId: undefined, statusText: 'Running…' });
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(spoken()).toHaveLength(1);
+
+      Object.assign(task, { status: 'waiting_user_action', pendingRequestId: 'card-2', statusText: 'Click "Send"?' });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(spoken().map(e => e.payload.asked)).toEqual([expect.any(String), 'Click "Send"?']);
+      expect(task.status).toBe('waiting_user_action');
       ext.dispose();
     } finally {
       vi.useRealTimers();
@@ -735,10 +1142,10 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     const secretTitle = 'Guide sid=forum-title-cookie-555 AIzaSySECRET_PROBE_12345';
     const { registry, taskService, ext } = createBridgeTestHarness({
       extraSecrets: 'AIzaSySECRET_PROBE_12345',
-      pageBridgeReadPageContent: [
-        '[Docs Alpha sid=forum-title-cookie-555 AIzaSySECRET_PROBE_12345](https://docs.example.org/alpha)',
-        '[Docs Beta doc_sid=candidate-link-cookie-666](https://docs.example.org/beta)'
-      ].join('\n'),
+      pageBridgeReadPageContent: readerOutput(
+        '<a href="https://docs.example.org/alpha">Docs Alpha sid=forum-title-cookie-555 AIzaSySECRET_PROBE_12345</a>'
+          + '<a href="https://docs.example.org/beta">Docs Beta doc_sid=candidate-link-cookie-666</a>'
+      ),
       collectKnownCookies: async hosts => {
         cookieHostsRequested.push([...hosts]);
         return hosts.map(h => cookiesByHost[h]).filter((c): c is { name: string; value: string } => Boolean(c));
@@ -790,7 +1197,7 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     // 3. browse_move page-level move echoes pageContext.title -> scrubbed.
     const movedPage = await registry.dispatchVoice('browse_move', { action: 'down' }, ctx);
     expect(movedPage.isError).toBeFalsy();
-    expect(movedPage.spokenResult).toContain('Moved down on');
+    expect(movedPage.spokenResult).toContain('Scrolled down on');
     expect(movedPage.spokenResult).toContain(`sid=${REDACTED_COOKIE_MARKER}`);
     expect(movedPage.spokenResult).toContain(REDACTED_API_KEY_MARKER);
     expect(movedPage.spokenResult).not.toContain('forum-title-cookie-555');
@@ -817,7 +1224,7 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     };
     const localMove = await registry.dispatchVoice('browse_move', { action: 'down' }, localCtx);
     expect(localMove.isError).toBeFalsy();
-    expect(localMove.spokenResult).toContain('Moved down on Local Dev App');
+    expect(localMove.spokenResult).toContain('Scrolled down on Local Dev App');
     expect(localMove.spokenResult).toContain(`local_sid=${REDACTED_COOKIE_MARKER}`);
     expect(localMove.spokenResult).not.toContain('localhost-dev-cookie-777');
     expect(cookieHostsRequested.some(h => h.includes('localhost'))).toBe(true);
@@ -904,11 +1311,163 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  it('opens relative links from real page-reader output, by words, by number and from a linked heading', async () => {
+    const nav = Array.from({ length: 50 }, (_, i) => `<a href="/nav/${i}">Menu ${i}</a>`).join('');
+    const { registry, taskService, tabsUpdated, ext } = createBridgeTestHarness({
+      pageBridgeReadPageContent: readerOutput(
+        `${nav}<a name="r" href="item?id=7">Returns "policy"</a><a href="/orders/1">Order one</a><a href="/orders/2">Order two</a>`
+          + '<h2><a href="/news/launch">Launch day</a></h2><h2>Moving Go -> Rust</h2>'
+      )
+    });
+    const ctx = {
+      sessionId: 'sess-links',
+      tabId: 42,
+      pageContext: makePageContext({ url: 'https://forum.example.com/shop/list' }),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const open = async (args: Record<string, unknown>) => await registry.dispatchVoice('open_link', args, ctx);
+
+    await open({ words: 'returns' });
+    expect((await open({ words: 'order' })).spokenResult).toContain('1. Order one (forum.example.com); 2. Order two');
+    await open({ number: 2 });
+    await open({ words: 'order' });
+    await open({ words: 'launch' });
+    expect((await open({ words: 'rust' })).isError).toBe(true);
+    expect(tabsUpdated).toEqual([
+      'https://forum.example.com/shop/item?id=7',
+      'https://forum.example.com/orders/2',
+      'https://forum.example.com/news/launch'
+    ]);
+    ext.dispose();
+  });
+
+  it('tells the voice to stop after three identical failing calls in a row; a success or a different call starts over', async () => {
+    const { ext } = createBridgeTestHarness({ pageBridgeReadPageContent: readerOutput('<a href="/a">Alpha</a>') });
+    const openLink = async (words: string): Promise<boolean> => {
+      const response = await ext.messageRoutes.voiceDispatchTool?.(
+        { action: 'voiceDispatchTool', payload: { sessionId: 's-loop', callId: 'c', name: 'open_link', args: { words }, tabId: 42 } },
+        {} as chrome.runtime.MessageSender
+      );
+      return (response as { spokenResult: string }).spokenResult.includes('Stop calling it');
+    };
+    const results: boolean[] = [];
+    for (const words of ['zz', 'zz', 'qq', 'zz', 'zz', 'alpha', 'zz', 'zz', 'zz', 'zz']) {
+      results.push(await openLink(words));
+    }
+    expect(results).toEqual([false, false, false, false, false, false, false, false, true, true]);
+    ext.dispose();
+  });
+
+  it('cuts a long thread between posts and ends the frame sent to the voice with what is missing', async () => {
+    const posts = Array.from({ length: 100 }, (_, i) => ({
+      number: i + 1,
+      author: 'alice',
+      date: '2026-12-01T00:00:00Z',
+      body: `Post ${i + 1} says "it works"\n${'word "quoted" '.repeat(60)}END${i + 1}`
+    }));
+    const { registry, taskService, ext } = createBridgeTestHarness({
+      sitesReadTopic: async () => ({ ...makeThread(), posts, totalPosts: 262, hasMore: true })
+    });
+    const ctx = {
+      sessionId: 'sess-long',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+
+    const out = await registry.dispatchVoice('read_topic', {}, ctx);
+    const frame = encodeLiveToolResponseFrame([
+      { id: 'c', name: 'read_topic', response: { spokenResult: out.spokenResult }, scheduling: 'WHEN_IDLE' }
+    ]);
+    const sent: string = JSON.parse(frame).toolResponse.functionResponses[0].response.spokenResult;
+
+    const last = Number(/Last post shown: #(\d+)\./.exec(sent)?.[1]);
+    expect(last).toBeGreaterThan(1);
+    expect(sent).toContain(`END${last}\n\n\nLast post shown: #${last}. Not shown: ${100 - last} more loaded posts, #${last + 1} to #100`);
+    expect(sent).toMatch(/Use page=2\.\.3 for later posts\. Before you answer [^\n]*say that you have not seen all of it\.$/);
+    ext.dispose();
+  });
+
+  it.each([
+    ['item.html?id=7102', 'https://shop.example.com/list/item.html?id=7102'],
+    ['item?id=7', 'https://shop.example.com/list/item?id=7'],
+    ['/cart', 'https://shop.example.com/cart'],
+    ['example.com', 'https://example.com'],
+    ['example.com/index.html', 'https://example.com/index.html'],
+    ['localhost/a.html', 'http://localhost/a.html'],
+    ['and/or', 'https://www.google.com/search?q=and%2For']
+  ])('open_page takes %j to %s from a page of a shop', async (target, url) => {
+    const { registry, taskService, tabsUpdated, ext } = createBridgeTestHarness();
+    await registry.dispatchVoice(
+      'open_page',
+      { target },
+      {
+        sessionId: 'sess-relative',
+        tabId: 42,
+        pageContext: makePageContext({ url: 'https://shop.example.com/list/all?sort=new' }),
+        signal: new AbortController().signal,
+        taskService,
+        registry
+      }
+    );
+    expect(tabsUpdated.map(u => u.replace(/\/$/, ''))).toEqual([url]);
+    ext.dispose();
+  });
+
+  it('takes a link number only from the list last offered, not as the nth link of the page', async () => {
+    const { registry, taskService, tabsUpdated, ext } = createBridgeTestHarness({
+      pageBridgeReadPageContent: readerOutput(
+        '<a href="/">Hacker News</a><a href="newest">new</a><a href="item?id=1">First story</a><a href="item?id=2">Second story</a>'
+      )
+    });
+    const ctx = {
+      sessionId: 'sess-number',
+      tabId: 42,
+      pageContext: makePageContext({ url: 'https://forum.example.com/' }),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+
+    const numberOnly = await registry.dispatchVoice('open_link', { number: 2 }, ctx);
+    expect(numberOnly.isError).toBe(true);
+    expect(numberOnly.spokenResult).toContain('the words of the link');
+    await registry.dispatchVoice('open_link', { number: 2, words: 'Second story' }, ctx);
+    expect(tabsUpdated).toEqual(['https://forum.example.com/item?id=2']);
+    ext.dispose();
+  });
+
+  it('moves the tab to the topic browse_open opens, and leaves the tab alone inside the topic it already shows', async () => {
+    const { registry, taskService, tabsUpdated, ext } = createBridgeTestHarness();
+    const ctx = {
+      sessionId: 'sess-open',
+      tabId: 42,
+      pageContext: makePageContext({ url: 'https://forum.example.com/latest', kind: 'forumList', topicId: undefined }),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+
+    const opened = await registry.dispatchVoice('browse_open', { topic_id: '101' }, ctx);
+    expect(opened.spokenResult).toContain('Opened "Caching Guide" at post #1');
+    expect(tabsUpdated).toEqual(['https://forum.example.com/t/caching-guide/101']);
+
+    await registry.dispatchVoice('browse_open', { at: 'last' }, { ...ctx, pageContext: makePageContext() });
+    expect(tabsUpdated).toHaveLength(1);
+    ext.dispose();
+  });
+
   it('applies Block site rules to voice navigation: open_link to a blocked link, a blocked landing page, and leaving a blocked page', async () => {
     const siteRules = { 'blocked.test': 'block' } as const;
     const base = { sessionId: 's-nav', tabId: 42, signal: new AbortController().signal, siteRules };
 
-    const linked = createBridgeTestHarness({ pageBridgeReadPageContent: '[Mail](https://mail.blocked.test/inbox)' });
+    const linked = createBridgeTestHarness({
+      pageBridgeReadPageContent: readerOutput('<a href="https://mail.blocked.test/inbox">Mail</a>')
+    });
     const ctx = { ...base, pageContext: makePageContext(), taskService: linked.taskService, registry: linked.registry };
     const link = await linked.registry.dispatchVoice('open_link', { words: 'Mail' }, ctx);
     expect(link.isError).toBe(true);
