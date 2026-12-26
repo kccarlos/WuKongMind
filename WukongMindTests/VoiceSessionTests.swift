@@ -290,6 +290,12 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertTrue(turn.contains("do not accept the preselected one: stop before adding or submitting and answer with that question"), turn)
     }
 
+    /// A misheard name is matched to the one on the page that sounds like it, or asked about.
+    func testAHandOffSaysHowToTakeAMisheardName() async throws {
+        let turn = try await handedOffTurn("Open the thread by Jon")
+        XCTAssertTrue(turn.contains("exactly one there sounds like it, use that one and name it in your answer. If several could fit, do not pick one: ask which."), turn)
+    }
+
     /// The Agent's user turn for one handed-off request.
     private func handedOffTurn(_ request: String) async throws -> String {
         let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Done."))])

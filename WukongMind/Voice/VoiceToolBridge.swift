@@ -141,6 +141,12 @@ final class AgentHandOff {
     before adding or submitting and answer with that question. Do not ask about optional extras.
     """
 
+    /// The request comes from speech, so a name in it may be a similar-sounding word.
+    static let misheardNameRule = """
+    The request was spoken. If a name in it is not on the page but exactly one there sounds like it, use that one and name \
+    it in your answer. If several could fit, do not pick one: ask which.
+    """
+
     /// Nil once a run has started, else why none did.
     func start(_ request: String) -> String? {
         var unsent: BrowserAgentRun?
@@ -164,7 +170,7 @@ final class AgentHandOff {
                 ? "Also do it, unless the new request or the user's words above change, withdraw or narrow it (never mind, only, instead)."
                 : "For context only: do not carry on with it unless the new request asks for it.")
         }
-        target.send(request, context: nil, attachedBlock: [carriedOn, Self.choiceRule].compactMap(\.self).joined(separator: "\n\n"), origin: .voice)
+        target.send(request, context: nil, attachedBlock: [carriedOn, Self.choiceRule, Self.misheardNameRule].compactMap(\.self).joined(separator: "\n\n"), origin: .voice)
         guard target.isRunning, let run = target.runs.last, run.id != before else {
             if let notice = target.runLimitNotice { return notice }
             if case .failed(let message) = target.runState { return message }
