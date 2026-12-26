@@ -160,6 +160,7 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
         }
         queue = [];
         wordless = undefined;
+        follows = undefined; // or the next sound would be counted for words that nobody will hear
         log.emit('voice_interrupted', {});
         playedUntil = Math.min(playedUntil, now);
         tick();

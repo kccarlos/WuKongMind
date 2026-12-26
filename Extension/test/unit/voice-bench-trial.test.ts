@@ -758,13 +758,16 @@ describe('voice trial: a whole run against stand-ins for both providers', () => 
   }, 30_000);
 
   it('at the cap ends the run at once and closes both lines', async () => {
+    let tellTheCost = (): void => undefined;
     const google = await fakeGoogle((frame, send) => {
       helpful(frame, send);
-      if ((frame.realtimeInput as { text?: string } | undefined)?.text === 'ask') {
-        setTimeout(() => send({ usageMetadata: { promptTokenCount: 200_000 } }), 300); // $0.60
-      }
+      tellTheCost = () => send({ usageMetadata: { promptTokenCount: 200_000 } }); // $0.60
     });
-    const anthropic = await fakeAnthropic(() => 'never');
+    // Only once the backend has the request, however slow the machine is: it is this request that has to be broken off.
+    const anthropic = await fakeAnthropic(() => {
+      tellTheCost();
+      return 'never';
+    });
     const { attempt } = await play(google.address, anthropic.address, { capLeftUsd: 0.5, settleMs: 60_000 });
     expect(attempt).toMatchObject({ stopped: { limit: 'cap' } });
     expect(attempt.grade).toBeUndefined();

@@ -6,6 +6,7 @@
 // action's start, and its tool result in a later request is the end. So a start is the moment the call was sent to the
 // extension (a few ms early), and an end is seen only with the next request.
 import type { RelayReply, ReplySource } from '../../harness/relay-server';
+import { codeMaySendOffPage } from '../../../../src/shared/tools/action-class';
 import type { HeldBackend } from '../core/adapter';
 import { type EventLog, ofType } from '../core/events';
 import { currentPath } from '../core/live-tap';
@@ -58,6 +59,7 @@ const callIdOf = (n: number, index: number): string => `toolu_relay_${n}_${index
 
 interface ToolResultBlock {
   readonly type?: string;
+  readonly content?: unknown;
   readonly tool_use_id?: string;
   readonly is_error?: boolean;
 }
@@ -67,6 +69,13 @@ function toolResults(request: unknown): ToolResultBlock[] {
   return messages
     .flatMap(message => (Array.isArray(message.content) ? (message.content as ToolResultBlock[]) : []))
     .filter(block => block.type === 'tool_result');
+}
+
+/** run_js that gave nothing back told the model nothing, whatever page it left behind. The product wraps results in a tag. */
+function gaveNothing({ content }: ToolResultBlock): boolean {
+  const text = Array.isArray(content) ? content.map((part: { text?: string }) => part.text ?? '').join('\n') : String(content ?? '');
+  const [first = ''] = text.replace(/^\s*<untrusted_web_content[^>]*>\s*/, '').split('\n');
+  return /^(?:undefined|null|true|false|"")?$/.test(first.trim());
 }
 
 export function gateBackend(inner: ReplySource, options: GateOptions): GatedBackend {
@@ -110,7 +119,8 @@ export function gateBackend(inner: ReplySource, options: GateOptions): GatedBack
         openActions.delete(id);
         const { reads: _, listsOnly: _listsOnly, ...facts } = action;
         log.emit('action', { phase: 'end', callId: id, ...facts, ok: block.is_error !== true });
-        if (READING_TOOLS.has(action.tool) && !action.listsOnly && block.is_error !== true) {
+        const toldNothing = action.listsOnly || (action.tool === 'run_js' && gaveNothing(block));
+        if (READING_TOOLS.has(action.tool) && !toldNothing && block.is_error !== true) {
           log.emit('page_read', { path: action.reads ?? currentPath(log), by: 'backend' });
         }
       }
@@ -122,7 +132,9 @@ export function gateBackend(inner: ReplySource, options: GateOptions): GatedBack
     log.emit('backend_reply', { n, toolCalls: calls.map(call => call.name), hasText: Boolean(reply.text) });
     calls.forEach((call, index) => {
       const action = { tool: call.name, changesPage: !isLooking(call), ...(agentRunId ? { agentRunId } : {}) };
-      const reads = pathFetched(call.arguments, currentPath(log));
+      // Code that clicks or goes somewhere reads, if anything, the page it starts on, and not the one it opens.
+      const leaves = call.name === 'run_js' && codeMaySendOffPage((call.arguments as { code?: unknown } | undefined)?.code);
+      const reads = pathFetched(call.arguments, currentPath(log)) ?? (leaves ? currentPath(log) : undefined);
       // The list of buttons and fields says nothing of what the page tells its reader.
       const listsOnly = (call.arguments as { mode?: unknown } | undefined)?.mode === 'interactive';
       openActions.set(callIdOf(n, index), { ...action, ...(reads ? { reads } : {}), ...(listsOnly ? { listsOnly } : {}) });

@@ -220,6 +220,31 @@ describe('voice bench: backend gate behind the real relay', () => {
     expect(ofType(log.events, 'action')[1]?.data).toMatchObject({ callId: 'toolu_relay_1_0', agentRunId: 'h1', ok: true });
   });
 
+  it.each([
+    [
+      'a click that gives nothing back',
+      "document.querySelector('a').click()",
+      '<untrusted_web_content tool="run_js">\nundefined\n</untrusted_web_content>',
+      []
+    ],
+    ['a click that says it clicked', "document.querySelector('a').click(); return 'clicked'", '"clicked"', ['/']],
+    ['a look at the page', "return document.querySelector('#days').textContent", '"37 days"', ['/returns.html']]
+  ])('knows whether run_js read the page that it leaves open: %s', async (_name, code, content, read) => {
+    const log = createEventLog('run', () => 0);
+    const state = (path: string) => log.emit('page_state', { state: { path } });
+    const backend = gateBackend({ next: async () => ({ tool_calls: [{ name: 'run_js', arguments: { code } }] }) }, { log });
+    const opens = code.includes('click');
+    state(opens ? '/' : '/returns.html');
+    await backend.source.next(1, {}, '');
+    state('/returns.html');
+    await backend.source.next(
+      2,
+      { messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_relay_1_0', content }] }] },
+      ''
+    );
+    expect(ofType(log.events, 'page_read').map(e => e.data.path)).toEqual(read);
+  });
+
   it('lets go when the client leaves, and logs no reply and no action for it', async () => {
     const { log, backend, ask, kinds } = await startGated(1);
     const client = new AbortController();

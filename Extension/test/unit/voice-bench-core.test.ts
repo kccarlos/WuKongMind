@@ -219,6 +219,18 @@ describe('voice bench: live tap', () => {
     expect(ofType(log.events, 'sound').at(-1)).toMatchObject({ t: 1_250, data: { playing: false } });
   });
 
+  it('starts afresh after a cut, also when the words had come before their sound', () => {
+    const { shown, said } = listen(
+      [0, words('Unbelievable, really.')],
+      [0, sound(2_100)],
+      [500, cutIn],
+      [1_000, sound(2_200)],
+      [1_000, words(TEXT)]
+    );
+    expect(said.at(-1)).toEqual([1_000, TEXT]);
+    expect(shown.get(1_700)).toContain('Hello');
+  });
+
   it('logs nothing of a sentence of which no word was heard', () => {
     expect(listen([0, both('Hello.', 600)], [0, both('Unbelievable.', 1_300)], [700, cutIn]).said).toEqual([[0, 'Hello.']]);
   });
