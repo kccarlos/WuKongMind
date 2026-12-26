@@ -295,6 +295,10 @@ final class VoiceToolBridge {
     private(set) var declarations: [GeminiLive.FunctionDeclaration] = []
     private var handOffTask: Task<Void, Never>?
     private var handOffSequence = 0
+    /// The failing call being repeated, and how often in a row.
+    private var failedCall: (name: String, args: [String: JSONValue], count: Int)?
+    static let maxIdenticalFailedCalls = 3
+    static let repeatedFailureMessage = "This same call keeps failing. Stop calling it and tell the user what did not work."
 
     init(navigator: VoiceNavigator?) {
         self.navigator = navigator
@@ -310,6 +314,20 @@ final class VoiceToolBridge {
     }
 
     func handle(_ call: GeminiLive.FunctionCall, eyesFree: Bool) async -> VoiceToolOutcome {
+        var outcome = await perform(call, eyesFree: eyesFree)
+        guard let status = outcome.response["status"]?.stringValue, ["unavailable", "notFound", "failed"].contains(status) else {
+            failedCall = nil
+            return outcome
+        }
+        let repeated = failedCall.map { $0.name == call.name && $0.args == call.args } ?? false
+        failedCall = (call.name, call.args, repeated ? (failedCall?.count ?? 0) + 1 : 1)
+        if let count = failedCall?.count, count >= Self.maxIdenticalFailedCalls {
+            outcome.response["message"] = .string(Self.repeatedFailureMessage)
+        }
+        return outcome
+    }
+
+    private func perform(_ call: GeminiLive.FunctionCall, eyesFree: Bool) async -> VoiceToolOutcome {
         if let declaredNames, !declaredNames.contains(call.name) {
             return refusal("There is no tool called \(call.name).")
         }

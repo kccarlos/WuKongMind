@@ -691,6 +691,22 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertTrue(matches.result.hasSuffix("[Posts left out here.]\n\n"), "The weakest matches go")
     }
 
+    /// The third identical failed call in a row says to stop; another call or a success starts the count again.
+    func testTheSameCallFailingAgainAndAgainIsToldToStop() async {
+        let navigator = FakeVoiceNavigator()
+        navigator.openResults = ["a.example": .failed("Couldn't open a.example."), "b.example": .failed("Couldn't open b.example.")]
+        let bridge = VoiceToolBridge(navigator: navigator)
+        func toldToStop(_ target: String) async -> Bool {
+            let call = GeminiLive.FunctionCall(id: "o", name: "open_page", args: ["target": .string(target)])
+            return await bridge.handle(call, eyesFree: false).response["message"] == .string(VoiceToolBridge.repeatedFailureMessage)
+        }
+        var told: [Bool] = []
+        for target in ["a.example", "a.example", "b.example", "a.example", "a.example", "c.example", "a.example", "a.example", "a.example", "a.example"] {
+            told.append(await toldToStop(target))
+        }
+        XCTAssertEqual(told, Array(repeating: false, count: 8) + [true, true])
+    }
+
     func testTheHandOffRequestTakesNoUnsaidDetailAndCarriesACorrection() {
         let description = VoiceTool.handOffToAgent.declaration.parameters?.objectValue?["properties"]?
             .objectValue?["request"]?.objectValue?["description"]?.stringValue
