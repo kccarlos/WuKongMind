@@ -2,14 +2,14 @@
 // VoiceController and Live client, and a real local WebSocket, and is read back at the server.
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildGeminiLiveWebSocketUrl } from '@/shared/voice/live-protocol';
 import { VoiceController } from '@/sidepanel/voice-controller';
-import { detectTones, encodeWav, parseWav, resample, toneClip } from '../bench/voice/audio';
-import { fakeClock } from '../bench/voice/clock';
-import { createEventLog, ofType } from '../bench/voice/events';
-import { controlLiveServer } from '../bench/voice/live-server';
-import { createNodeMic, installScriptedMic, logMarks, type SpeechMark } from '../bench/voice/mic';
-import { runTrigger, trackPageState } from '../bench/voice/triggers';
-import { startMockAIServer } from '../e2e/fixtures/mock-ai-server';
+import { detectTones, encodeWav, parseWav, pcmSamples, resample, toneClip } from '../bench/voice/core/audio';
+import { installScriptedMic, createNodeMic, logMarks, type SpeechMark } from '../bench/voice/adapters/chrome/mic';
+import { fakeClock } from '../bench/voice/core/clock';
+import { createEventLog } from '../bench/voice/core/events';
+import { createLiveTap } from '../bench/voice/core/live-tap';
+import { type LiveUpstream, startLiveEndpoint } from '../bench/voice/servers/live-endpoint';
 
 // Waits end when the state is reached; the limit only decides when a broken run gives up, even on a busy machine.
 const PATIENT = { timeout: 20_000 };
@@ -70,16 +70,36 @@ describe('voice bench: audio path in Node', () => {
     }
   });
 
-  it('carries a clip to the Live server, then a second clip that a page state triggers', async () => {
+  it('carries clips from the microphone to the model behind the live endpoint, and answers back', async () => {
     const clock = fakeClock();
     const log = createEventLog('run', clock.now);
-    const ai = await startMockAIServer();
-    cleanups.push(() => ai.close());
-    const live = controlLiveServer(ai, log);
+    const heard: Int16Array[] = [];
+    let send: (frame: unknown) => void = () => undefined;
+    const model: LiveUpstream = {
+      connect: toProduct => {
+        send = toProduct;
+      },
+      receive: frame => {
+        const message = frame as { setup?: unknown; realtimeInput?: { audio?: { data: string } } };
+        if (message.setup) {
+          send({ setupComplete: {} });
+        }
+        if (message.realtimeInput?.audio) {
+          heard.push(pcmSamples(Buffer.from(message.realtimeInput.audio.data, 'base64')));
+        }
+      },
+      close: () => undefined
+    };
+    const endpoint = await startLiveEndpoint({ log, watchers: [createLiveTap({ log, clock })], upstream: () => model });
+    cleanups.push(() => endpoint.close());
+    const heardTones = (): string => detectTones(Int16Array.from(heard.flatMap(samples => [...samples])), 16_000);
+
+    const said: string[] = [];
     const mic = createNodeMic({ clock, onMark: logMarks(log) });
     const voice = new VoiceController({
       ...mic.deps,
       queryMicPermission: async () => 'granted',
+      onEvent: event => void (event.type === 'transcript' && said.push(event.text)),
       chrome: {
         runtime: {
           sendMessage: async message =>
@@ -89,8 +109,9 @@ describe('voice bench: audio path in Node', () => {
                   data: {
                     sessionId: 's1',
                     provider: 'aistudio',
-                    wsUrl: `${ai.wsOrigin}/ws/gemini-live?key=mock-key`,
-                    model: 'mock-live',
+                    // What the extension's background makes of the endpoint's base URL.
+                    wsUrl: buildGeminiLiveWebSocketUrl({ provider: 'aistudio', apiKey: 'made-up-key', baseUrl: endpoint.baseUrl }),
+                    model: 'fake-live',
                     settings: { idleTimeoutSeconds: 600 },
                     voiceDeclarations: [],
                     systemInstruction: '',
@@ -112,34 +133,14 @@ describe('voice bench: audio path in Node', () => {
 
     expect(await voice.startLiveSession()).toEqual({ ok: true, mode: 'live' });
     await mic.play('clip-1');
-    await vi.waitFor(() => expect(live.receivedTones()).toBe('ACEG'), PATIENT);
-    // The whole clip (4 x 180 ms at 16 kHz) and some silence after it, so no partial last frame is left behind.
-    await vi.waitFor(() => expect(live.receivedAudio().length).toBeGreaterThan(11_520 + 1_600), PATIENT);
+    await endpoint.whenListening(PATIENT.timeout);
+    await vi.waitFor(() => expect(heardTones()).toBe('ACEG'), PATIENT);
+    await mic.play('clip-2');
+    await vi.waitFor(() => expect(heardTones()).toBe('ACEGHFDB'), PATIENT);
 
-    let on = false;
-    let looks = 0;
-    const page = trackPageState(log, async () => {
-      looks += 1;
-      return { on };
-    });
-    const running = runTrigger({
-      trigger: { name: 'switch is on', clipId: 'clip-2', when: ({ state }) => state.on === true },
-      readState: page.read,
-      play: mic.play,
-      log,
-      sleep: clock.sleep,
-      runEnded: () => false
-    });
-    await vi.waitFor(() => expect(looks).toBeGreaterThan(3), PATIENT);
-    expect(ofType(log.events, 'trigger_fired')).toHaveLength(0);
-    on = true;
-    expect(await running).toBe('fired');
-    await vi.waitFor(() => expect(live.receivedTones()).toBe('ACEGHFDB'), PATIENT);
-
-    const order = log.events.map(e => (e.type === 'page_state' ? `on=${String(e.data.state.on)}` : e.type));
-    expect(order).toEqual(['speech_start', 'speech_end', 'on=false', 'on=true', 'trigger_fired', 'speech_start', 'speech_end']);
-    // The mock in manual mode stayed quiet: nothing but the setup answer went back.
-    expect(ai.wsFrames.filter(frame => frame.direction === 'out').map(frame => frame.parsed)).toEqual([{ setupComplete: {} }]);
+    send({ serverContent: { outputTranscription: { text: 'I heard you.' } } });
+    await vi.waitFor(() => expect(said).toEqual(['I heard you.']), PATIENT);
+    expect(log.events.map(e => e.type)).toEqual(['speech_start', 'speech_end', 'speech_start', 'speech_end']);
   }, 60_000);
 });
 

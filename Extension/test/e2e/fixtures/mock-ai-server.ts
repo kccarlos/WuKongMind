@@ -108,10 +108,6 @@ export interface MockAIServer {
   setModelsForKey(apiKey: string, modelIds: readonly string[] | null): void;
   enqueueVoiceResponse(response: ScriptedVoiceResponse): void;
   setDefaultVoiceResponse(response: ScriptedVoiceResponse): void;
-  /** Manual voice (off by default, off again after reset): the Live socket answers only the setup; the caller sends the rest. */
-  setVoiceManual(manual: boolean): void;
-  /** Sends one Live server message on the newest open voice connection; false when there is none. */
-  sendVoiceFrame(payload: unknown): boolean;
   setTtsFault(fault: TtsFaultConfig | null): void;
   reset(): void;
   close(): Promise<void>;
@@ -299,8 +295,6 @@ export async function startMockAIServer(): Promise<MockAIServer> {
   let modelsPublic = false;
   const modelsByKey = new Map<string, readonly string[]>();
   let ttsFault: TtsFaultConfig | null = null;
-  let voiceManual = false;
-  let sendOnNewestVoice: ((payload: unknown) => boolean) | null = null;
   let origin = '';
 
   const dequeueTurn = (): ScriptedTurn => turnQueue.shift() ?? defaultTurn;
@@ -937,9 +931,9 @@ export async function startMockAIServer(): Promise<MockAIServer> {
 
     let wsClosed = false;
 
-    const sendJsonFrame = (payload: unknown): boolean => {
+    const sendJsonFrame = (payload: unknown): void => {
       if (wsClosed || socket.destroyed || socket.writableEnded) {
-        return false;
+        return;
       }
       const raw = JSON.stringify(payload);
       wsFrames.push({
@@ -950,9 +944,7 @@ export async function startMockAIServer(): Promise<MockAIServer> {
         parsed: payload
       });
       socket.write(encodeWsFrame(0x1, Buffer.from(raw, 'utf8')));
-      return true;
     };
-    sendOnNewestVoice = sendJsonFrame;
 
     const closeWithCode = (code: number, reason: string): void => {
       if (wsClosed) {
@@ -1074,9 +1066,6 @@ export async function startMockAIServer(): Promise<MockAIServer> {
           closeWithCode(1007, 'Tool response exceeds 80k limit');
           return;
         }
-        if (voiceManual) {
-          return;
-        }
         const responses = Array.isArray(parsed.toolResponse.functionResponses) ? parsed.toolResponse.functionResponses : [];
         const allSilent = responses.length > 0 && responses.every(r => isRecord(r) && r.scheduling === 'SILENT');
         if (!allSilent) {
@@ -1085,10 +1074,6 @@ export async function startMockAIServer(): Promise<MockAIServer> {
             audioPcm24kBase64: DEFAULT_PCM_24K_BASE64
           });
         }
-        return;
-      }
-
-      if (voiceManual) {
         return;
       }
 
@@ -1270,12 +1255,6 @@ export async function startMockAIServer(): Promise<MockAIServer> {
     setDefaultVoiceResponse(response: ScriptedVoiceResponse): void {
       defaultVoiceResponse = response;
     },
-    setVoiceManual(manual: boolean): void {
-      voiceManual = manual;
-    },
-    sendVoiceFrame(payload: unknown): boolean {
-      return sendOnNewestVoice?.(payload) ?? false;
-    },
     setTtsFault(fault: TtsFaultConfig | null): void {
       ttsFault = fault ? { ...fault } : null;
     },
@@ -1294,8 +1273,6 @@ export async function startMockAIServer(): Promise<MockAIServer> {
       modelsPublic = false;
       modelsByKey.clear();
       ttsFault = null;
-      voiceManual = false;
-      sendOnNewestVoice = null;
     },
     async close(): Promise<void> {
       for (const socket of activeSockets) {

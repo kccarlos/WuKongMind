@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>让外婆的收音机再响一次</title>
+<link rel="stylesheet" href="article.css">
+</head>
+<body>
+<header>慢工笔记</header>
+<article id="article">
+<h1>让外婆的收音机再响一次</h1>
+<div class="byline">修理与旧物 · 约八分钟读完</div>
+<p>外婆的收音机在柜顶上放了十几年。木头外壳，正面蒙着一块发黄的布，旋钮转起来还有一点阻力，只是插上电以后什么声音也没有。</p>
+<p>我本来只想把它擦干净，当个摆设。拆开后盖才发现，里面比想象中整齐：线都扎成一束，焊点旁边用铅笔写着编号，像是有人知道以后还会再打开它。</p>
+<figure>
+<svg class="picture" viewBox="0 0 480 240" role="img" aria-label="一台木壳收音机的简图">
+<rect x="40" y="40" width="400" height="170" rx="14" fill="#b98a5a"/>
+<rect x="64" y="64" width="210" height="122" rx="6" fill="#e9dcc0"/>
+<path d="M64 84h210M64 104h210M64 124h210M64 144h210M64 164h210" stroke="#cbb88f" stroke-width="2"/>
+<rect x="296" y="64" width="120" height="44" rx="4" fill="#f6f1e4"/>
+<path d="M340 64v44" stroke="#c0392b" stroke-width="3"/>
+<circle cx="326" cy="150" r="22" fill="#5b4028"/>
+<circle cx="386" cy="150" r="22" fill="#5b4028"/>
+<path d="M326 150v-18M386 150l12-12" stroke="#f6f1e4" stroke-width="3"/>
+</svg>
+<figcaption>左边是喇叭，右上是刻度盘，下面两个旋钮分别管音量和选台。</figcaption>
+</figure>
+<h2 id="power">先不通电</h2>
+<p>旧机器最忌讳一上来就插电。我先用万用表量了一遍电源线，再看电容有没有漏液。果然，最大的那一颗底部鼓起来一圈，换掉它花了不到二十分钟。</p>
+<p>第二天再通电，喇叭里有了很轻的沙沙声。那一刻其实比后来听到节目还高兴，因为它说明从电源到喇叭这一路都是通的。</p>
+<h2 id="program">给它排一张节目单</h2>
+<p>能收到的台已经不多了，而且外婆爱听的那几个早就停播。我在里面加了一块小电路板，把家里录下的声音按时间放出来，旋钮照旧管音量，外观一点没动。</p>
+<p>节目单是一个很小的文本文件，一行一个时段。想改的时候，不用拆机器，改完存盘就行：</p>
+<pre><code>06:30  天气.mp3      # 早饭前
+12:00  老歌-01.mp3   # 吃午饭
+19:30  讲故事.mp3    # 睡前，音量减半
+</code></pre>
+<p>写完我才想到，音量减半这件事应该交给旋钮，而不是写在文件里。人伸手就能做到的事，机器不必抢着做。后来我把那一行的备注删了，只留下时间和文件名。</p>
+<h2 id="after">放回柜顶以后</h2>
+<p>现在它每天准时响三次。外婆从来没有问过里面换了什么，只说声音比以前清楚。如果你也想试，可以先看<a href="#power">通电之前的检查</a>，再看<a href="#program">节目单的写法</a>，剩下的慢慢来就好。</p>
+</article>
+</body>
+</html>

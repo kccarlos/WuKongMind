@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What Hourkeep is - Hourkeep docs</title>
+<link rel="stylesheet" href="docs.css">
+</head>
+<body class="overview">
+<header>
+<span class="name">Hourkeep</span>
+<nav id="menu" aria-label="Main menu"><a href="index.html">Overview</a><a href="guide.html">Guide</a></nav>
+<input id="search" type="search" placeholder="Search the docs" aria-label="Search the docs">
+</header>
+<div class="page">
+<aside class="sidebar" id="sidebar" aria-label="Sidebar">
+<strong>Getting started</strong>
+<ul><li><a href="index.html">What Hourkeep is</a></li><li><a href="guide.html">Your first backup</a></li></ul>
+<strong>On this page</strong>
+<ul><li><a href="#first">First steps</a></li><li><a href="#next">What comes next</a></li></ul>
+</aside>
+<main id="content">
+<h1>What Hourkeep is</h1>
+<p>Hourkeep copies the folders you choose to a second disk, once an hour, and keeps the older versions for a month. It runs on your own computer and needs no account.</p>
+<h2 id="first">First steps</h2>
+<p>Plug in the disk you want to copy to and give it a name. Then pick the folders that would hurt to lose. Most people start with their photos and one folder of papers.</p>
+<pre><code>hourkeep add ~/Photos
+hourkeep add ~/Papers
+hourkeep start</code></pre>
+<p>The first copy takes a while, because everything is new. After that, only the files that changed are copied, and an hour rarely takes longer than a few seconds.</p>
+<h2 id="next">What comes next</h2>
+<p>Once the first copy is done, try to get one file back before you rely on it. The <a href="guide.html">guide</a> shows how, step by step.</p>
+</main>
+</div>
+</body>
+</html>

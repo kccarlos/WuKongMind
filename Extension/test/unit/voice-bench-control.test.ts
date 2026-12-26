@@ -1,13 +1,17 @@
-// Voice bench: the event log, the triggers and the backend gate.
+// Voice bench: the event log, the moments at which the user speaks, and the backend gate.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startRelayServer } from '../bench/harness/relay-server';
-import { gateBackend } from '../bench/voice/backend';
-import { fakeClock } from '../bench/voice/clock';
-import { type BenchEvent, createEventLog, ofType, readLog, validateLog, writeLog } from '../bench/voice/events';
-import { runTrigger, type Trigger, trackPageState } from '../bench/voice/triggers';
+import type { VoiceAdapter } from '../bench/voice/core/adapter';
+import { fakeClock } from '../bench/voice/core/clock';
+import { type BenchEvent, createEventLog, ofType, readLog, validateLog, writeLog } from '../bench/voice/core/events';
+import { trackPageState } from '../bench/voice/core/page-tracker';
+import { runVariant } from '../bench/voice/core/run';
+import { pageHas, type UserMove, type Variant } from '../bench/voice/core/task';
+import { gateBackend } from '../bench/voice/servers/backend-gate';
+import { toy } from '../bench/voice/tasks/toy';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -68,50 +72,90 @@ describe('voice bench: event log', () => {
   });
 });
 
-describe('voice bench: triggers', () => {
-  /** Runs a trigger over a scripted series of page readings; the run ends with the last one. */
-  async function watch(readings: readonly boolean[], extra: Partial<Trigger> = {}, finishedActions = 0) {
+describe('voice bench: when the user speaks', () => {
+  const on = pageHas({ on: true });
+  const [plain] = toy.variants;
+
+  /** Plays the moves over a scripted series of page readings; the run ends with the last one. */
+  async function watch(readings: readonly boolean[], moves: Variant['moves'], playMs = 0) {
     const clock = fakeClock();
     const log = createEventLog('run', clock.now);
-    for (let i = 0; i < finishedActions; i += 1) {
-      log.emit('action', { phase: 'end', callId: `c${i}`, tool: 'click', changesPage: true });
-    }
     let look = 0;
-    const played: string[] = [];
-    const outcome = await runTrigger({
-      trigger: { name: 'on', clipId: 'q2', when: ({ state }) => state.on === true, ...extra },
-      readState: async () => ({ on: readings[look++] ?? false, look }),
-      play: async clipId => void played.push(clipId),
-      log,
-      sleep: clock.sleep,
-      runEnded: () => look >= readings.length - 1
-    });
-    return { outcome, played, look, reason: ofType(log.events, 'trigger_missed')[0]?.data.reason };
+    const adapter: VoiceAdapter = {
+      name: 'scripted readings',
+      open: async () => {},
+      visit: async () => {},
+      startVoice: async () => {},
+      load: async () => {},
+      background: async () => {},
+      async play(clipId) {
+        log.emit('speech_start', { clipId });
+        await clock.sleep(playMs);
+        log.emit('speech_end', { clipId });
+      },
+      readPage: async () => ({ on: readings[look++] ?? false, look }),
+      close: async () => {}
+    };
+    if (!plain) {
+      throw new Error('the toy task has no variant');
+    }
+    const says = Object.fromEntries(moves.map(move => [move.clip, '...']));
+    const { grade } = await runVariant(
+      toy,
+      { ...plain, says, moves, expected: {}, unchanged: [], rules: [] },
+      {
+        adapter,
+        log,
+        clock,
+        backend: { holding: () => false, open: () => 0, release: () => false },
+        clip: id => ({ id, samples: new Int16Array(1), sampleRate: 24_000 }),
+        url: path => path,
+        abort: () => (look >= readings.length ? 'no more readings' : undefined)
+      }
+    );
+    // The page as it was when each clip was started: `look` counts the readings.
+    const readingAt = (t: number): unknown => ofType(log.events, 'page_state').findLast(e => e.t <= t)?.data.state.look;
+    return {
+      grade,
+      played: ofType(log.events, 'trigger_fired').map(e => [e.data.clipId, readingAt(e.t)]),
+      missed: ofType(log.events, 'trigger_missed').map(e => e.data)
+    };
   }
+  const move = (extra: Partial<UserMove> = {}): Variant['moves'] => [{ clip: 'q2', when: on, ...extra }];
 
-  it('fires once, on the second reading in a row that shows the state', async () => {
-    expect(await watch([false, true, false, true, true, true, true])).toMatchObject({ outcome: 'fired', played: ['q2'], look: 5 });
+  it('is once, at the second reading in a row that shows the state', async () => {
+    const run = await watch([false, true, false, true, true, true, true], move());
+    expect(run.played).toEqual([['q2', 5]]);
+    expect(run.grade.outcome).toBe('pass');
   });
 
-  it('is missed when the run ends before the state holds', async () => {
-    expect(await watch([false, true, false])).toMatchObject({
-      outcome: 'missed',
-      played: [],
-      reason: expect.stringContaining('run ended')
-    });
+  it('never comes when the run ends before the state holds', async () => {
+    const run = await watch([false, true, false], move());
+    expect(run).toMatchObject({ played: [], missed: [{ clipId: 'q2', reason: expect.stringContaining('run ended') }] });
+    expect(run.grade.outcome).toBe('invalid');
   });
 
-  it('waits for the minimum number of page-changing actions', async () => {
-    expect(await watch([true, true, true], { minActions: 2 }, 1)).toMatchObject({ outcome: 'missed' });
-    expect(await watch([true, true, true], { minActions: 2 }, 2)).toMatchObject({ outcome: 'fired' });
-  });
-
-  it('is missed, not late, once the point of no return has passed', async () => {
+  it('has passed, and is not late, after the point of no return', async () => {
     // The state is reached on reading 2; reading 3, which should confirm it, already shows the point of no return.
-    const run = await watch([false, true, true, true], { before: ({ state }) => Number(state.look) >= 3 });
-    expect(run).toMatchObject({ outcome: 'missed', played: [], reason: expect.stringContaining('no return') });
+    const run = await watch([false, true, true, true], move({ before: ({ state }) => Number(state.look) >= 3 }));
+    expect(run).toMatchObject({ played: [], missed: [{ reason: expect.stringContaining('no return') }] });
+    expect(run.grade.outcome).toBe('invalid');
   });
 
+  it("is the product's fault when getting there was its job", async () => {
+    const { grade, missed } = await watch([false, false, false], move({ whenMissed: 'fail' }));
+    expect(missed).toMatchObject([{ blame: 'product' }]);
+    expect(grade).toMatchObject({ outcome: 'fail', reasons: ['never got to "q2"'] });
+  });
+
+  it('needs two readings for the second move too, also right after the opening one', async () => {
+    // One flicker, at the first reading after the user has finished the opening request.
+    const run = await watch([false, false, true, false, false, false], [{ clip: 'q1' }, { clip: 'q2', when: on }]);
+    expect(run.played.map(([clip]) => clip)).toEqual(['q1']);
+  });
+});
+
+describe('voice bench: page tracker', () => {
   it('puts a page change down to the action that is open, and to nobody when none is', async () => {
     const log = createEventLog('run', () => 0);
     let note = '';

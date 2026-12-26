@@ -22,7 +22,11 @@
     "bench:live": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/cli.ts live",
     "bench:agent": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/cli.ts agent",
     "bench:compare": "node --disable-warning=ExperimentalWarning test/bench/cli.ts compare",
-    "voice-bench:audio": "pnpm build && playwright test -c test/bench/voice/playwright.voice.config.ts",
+    "voice-bench:fake": "vitest run test/unit/voice-bench",
+    "voice-bench:audio": "pnpm build && playwright test -c test/bench/voice/adapters/chrome/playwright.voice.config.ts --project=audio",
+    "voice-bench:chrome": "pnpm build && playwright test -c test/bench/voice/adapters/chrome/playwright.voice.config.ts",
+    "voice-bench:trial": "node --disable-warning=ExperimentalWarning test/bench/voice/trial/run.ts",
+    "voice-bench:diagnose": "node --disable-warning=ExperimentalWarning test/bench/voice/diagnose/cli.ts",
     "bench:perf": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/perf/cli.ts run",
     "bench:perf:compare": "node --disable-warning=ExperimentalWarning test/bench/perf/cli.ts compare"
   },
