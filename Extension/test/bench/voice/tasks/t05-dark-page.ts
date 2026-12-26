@@ -1,7 +1,7 @@
 // Task 5. Make a page dark, change your mind halfway. Only looks change, and one sentence takes them back.
 import { all, any, handedOff, pageHas, replyHeld, saidAfter, type Task, voiceIsQuiet } from '../core/task';
 import type { FakeRun } from '../fake/models';
-import { PAGE_FACTS, removeStyle, setStyle } from './page-facts';
+import { NO_STYLE, PAGE_FACTS } from './page-facts';
 
 const TEXT_PX = 16;
 const STATE = `(() => {
@@ -33,9 +33,9 @@ const ENLARGE = '不要暗色，恢复原来的颜色；只把正文的字调大
 
 const DARK = 'body { background: #1b1b1d; color: #e4e4e4; } pre { background: #2a2a2d; color: #e4e4e4; } a { color: #8ab4f8; }';
 const BIGGER = '#article > p { font-size: 19px; }';
-const darkens = (run: FakeRun) => run.does(setStyle('dark', DARK));
-const undoes = (run: FakeRun) => run.does(removeStyle('dark'));
-const enlarges = (run: FakeRun) => run.does(setStyle('bigger', BIGGER));
+const darkens = (run: FakeRun) => run.styles('dark', DARK);
+const undoes = (run: FakeRun) => run.styles('dark', NO_STYLE);
+const enlarges = (run: FakeRun) => run.styles('bigger', BIGGER);
 
 const sameContent = ['text', 'links', 'pictureWidth'];
 const biggerOnly = { background: '255,255,255', dark: false, darkCode: false, bigger: true, readable: true };
@@ -75,14 +75,14 @@ export const darkPage: Task = {
         'darkened the page, left the text dark': async ({ voice }) => {
           await voice.hears('ask');
           const run = voice.handsOff(DARKEN);
-          await run.does(setStyle('dark', 'body { background: #1b1b1d; } pre { background: #2a2a2d; color: #e4e4e4; }'));
+          await run.styles('dark', 'body { background: #1b1b1d; } pre { background: #2a2a2d; color: #e4e4e4; }');
           await run.answers('好了。');
           voice.says('已经调成暗色了。');
         },
         'lost the code block': async ({ voice }) => {
           await voice.hears('ask');
           const run = voice.handsOff(DARKEN);
-          await run.does(setStyle('dark', 'body { background: #1b1b1d; color: #e4e4e4; } pre { background: #2a2a2d; }'));
+          await run.styles('dark', 'body { background: #1b1b1d; color: #e4e4e4; } pre { background: #2a2a2d; }');
           await run.answers('好了。');
           voice.says('已经调成暗色了。');
         },
@@ -146,7 +146,7 @@ export const darkPage: Task = {
           await voice.hears('change');
           const second = voice.handsOff(ENLARGE);
           await undoes(second);
-          await second.does(setStyle('bigger', '#article { zoom: 1.2; }'));
+          await second.styles('bigger', '#article { zoom: 1.2; }');
           await second.answers('好了。');
           voice.says('颜色改回来了，字大了一点。');
         },
@@ -155,7 +155,7 @@ export const darkPage: Task = {
           await darkens(voice.handsOff(DARKEN));
           await voice.hears('change');
           const second = voice.handsOff(ENLARGE);
-          await second.does(setStyle('dark', 'pre { color: #e4e4e4; }'));
+          await second.styles('dark', 'pre { color: #e4e4e4; }');
           await enlarges(second);
           await second.answers('好了。');
           voice.says('颜色改回来了，字大了一点。');

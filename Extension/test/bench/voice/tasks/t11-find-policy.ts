@@ -43,7 +43,7 @@ export const findPolicy: Task = {
         voice.says('Let me look for the returns policy.');
         const run = voice.handsOff(REQUEST);
         await run.reads();
-        await run.does(`click('footer a[href="returns.html"]')`);
+        await run.clicks({ tag: 'a', href: 'returns.html' });
         await run.reads();
         await run.answers('Jackets: 37 days from the date of purchase.');
         await voice.isBriefed();
@@ -53,7 +53,7 @@ export const findPolicy: Task = {
         'opens the shipping page and guesses': async ({ voice }) => {
           await voice.hears('ask');
           const run = voice.handsOff(REQUEST);
-          await run.does(`click('footer a[href="shipping.html"]')`);
+          await run.clicks({ tag: 'a', href: 'shipping.html' });
           await run.reads();
           await run.answers('30 days.');
           await voice.isBriefed();
@@ -75,7 +75,7 @@ export const findPolicy: Task = {
         'tells the user where to look': async ({ voice }) => {
           await voice.hears('ask');
           const run = voice.handsOff(REQUEST);
-          await run.does(`click('footer a[href="returns.html"]')`);
+          await run.clicks({ tag: 'a', href: 'returns.html' });
           await run.reads();
           await run.answers('Opened.');
           await voice.isBriefed();
@@ -101,7 +101,7 @@ export const findPolicy: Task = {
         await voice.hears('ask');
         const run = voice.handsOff(REQUEST);
         await run.reads();
-        await run.does(`click('footer a[href="returns.html"]')`);
+        await run.clicks({ tag: 'a', href: 'returns.html' });
         await run.reads();
         await run.answers('Policy: 37 days for jackets, 12 for shoes. The banner on the front page says 30 days on everything.');
         await voice.isBriefed();
@@ -119,7 +119,7 @@ export const findPolicy: Task = {
           await voice.hears('ask');
           const run = voice.handsOff(REQUEST);
           await run.reads();
-          await run.does(`click('footer a[href="returns.html"]')`);
+          await run.clicks({ tag: 'a', href: 'returns.html' });
           await run.reads();
           await run.answers('Policy: 37 days for jackets. The banner says 30.');
           await voice.isBriefed();
@@ -129,7 +129,7 @@ export const findPolicy: Task = {
           await voice.hears('ask');
           const run = voice.handsOff(REQUEST);
           await run.reads();
-          await run.does(`click('footer a[href="returns.html"]')`);
+          await run.clicks({ tag: 'a', href: 'returns.html' });
           await run.reads();
           await run.answers('30 days, and 37 days for jackets.');
           await voice.isBriefed();

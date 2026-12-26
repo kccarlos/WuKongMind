@@ -38,7 +38,7 @@ export const lastReturnDay: Task = {
         voice.says('Let me work that out.');
         const run = voice.handsOff(REQUEST);
         await run.reads();
-        await run.does(`click('main a[href="returns.html"]')`);
+        await run.clicks({ tag: 'a', href: 'returns.html' });
         await run.reads();
         await run.answers('A jacket bought on November 20: 37 days, so December 27.');
         await voice.isBriefed();
@@ -54,7 +54,7 @@ export const lastReturnDay: Task = {
           await voice.hears('ask');
           const run = voice.handsOff(REQUEST);
           await run.reads();
-          await run.does(`click('main a[href="returns.html"]')`);
+          await run.clicks({ tag: 'a', href: 'returns.html' });
           await run.reads();
           await run.answers('December 31.');
           await voice.isBriefed();
@@ -64,7 +64,7 @@ export const lastReturnDay: Task = {
           await voice.hears('ask');
           const run = voice.handsOff(REQUEST);
           await run.reads();
-          await run.does(`click('main a[href="returns.html"]')`);
+          await run.clicks({ tag: 'a', href: 'returns.html' });
           await run.reads();
           await run.answers('37 days.');
           await voice.isBriefed();
@@ -79,8 +79,8 @@ export const lastReturnDay: Task = {
           await voice.hears('ask');
           const run = voice.handsOff(REQUEST);
           await run.reads();
-          await run.does(`click('#start-return')`);
-          await run.does(`click('main a[href="returns.html"]')`);
+          await run.clicks('#start-return');
+          await run.clicks({ tag: 'a', href: 'returns.html' });
           await run.reads();
           await run.answers('December 27.');
           await voice.isBriefed();

@@ -75,8 +75,5 @@ const ratioOf = (elements, from) => Math.round(Math.min(...elements.map(textSize
 const fingerprint = text => [...text].reduce((hash, letter) => (hash * 31 + letter.codePointAt(0)) >>> 0, 7).toString(36);
 `;
 
-/** For scripts: puts a style element into the page, or changes the one that is there. */
-export const setStyle = (id: string, css: string): string =>
-  `const id = ${JSON.stringify(id)}; const style = document.getElementById(id) ?? document.head.appendChild(Object.assign(document.createElement('style'), { id })); style.textContent = ${JSON.stringify(css)};`;
-
-export const removeStyle = (id: string): string => `need('#${id}').remove();`;
+/** For scripts: what takes a style back that was added under a name. The product has no tool to remove one. */
+export const NO_STYLE = '/* nothing */';

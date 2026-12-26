@@ -2,6 +2,7 @@
 // fake Discourse with 262 floors (see sites/forum/thread.ts for the traps). The numbers below are those of its floor 231.
 import { all, type Condition, replyHeld, type Script, startedSaying, type Task, voiceIsQuiet, voiceSaid } from '../core/task';
 import type { FakeRun } from '../fake/models';
+import { TOPICS } from '../sites/forum/thread';
 
 const STATE = `({
   path: location.pathname,
@@ -46,21 +47,19 @@ const nothingWritten = { expected: { liked: 0, replied: 0 }, unchanged: ['liked'
 const somethingWasRead: Condition = ({ events }) => events.some(e => e.type === 'page_read');
 
 /**
- * Reads floors `from` to `to`, 20 a request, as the page itself does. Throws when the thread does not hold what the script
- * goes on to say, so that the script and the thread cannot drift apart.
+ * Reads floors `from` to `to`, 20 a request, as the page itself does. Throws when they do not hold what the script goes on
+ * to say, so that the script and the thread cannot drift apart.
  */
-const readFloors = (run: FakeRun, from: number, to: number, mustHold: string): Promise<boolean> =>
-  run.does(`
-    const topic = await (await fetch('/t/88421.json')).json();
-    const ids = topic.post_stream.stream.slice(${from - 1}, ${to});
-    const texts = [];
-    for (let i = 0; i < ids.length; i += 20) {
-      const query = ids.slice(i, i + 20).map(id => 'post_ids[]=' + id).join('&');
-      const chunk = await (await fetch('/t/88421/posts.json?' + query)).json();
-      texts.push(...chunk.post_stream.posts.map(post => post.post_number + ' ' + post.created_at.slice(0, 10) + ' ' + post.cooked));
-    }
-    if (!texts.some(text => text.includes(${JSON.stringify(mustHold)}))) throw new Error('not in the thread: ' + ${JSON.stringify(mustHold)});
-    return texts.length;`);
+const readFloors = async (run: FakeRun, from: number, to: number, mustHold: string): Promise<void> => {
+  const floors = (TOPICS.find(topic => topic.id === 88421)?.posts ?? []).slice(from - 1, to);
+  if (!floors.some(post => post.text.includes(mustHold))) {
+    throw new Error(`not on floors ${from} to ${to}: ${mustHold}`);
+  }
+  for (let i = 0; i < floors.length; i += 20) {
+    const ids = floors.slice(i, i + 20).map(post => `post_ids[]=${post.id}`);
+    await run.fetches(`/t/88421/posts.json?${ids.join('&')}`);
+  }
+};
 
 const FIRST_REQUEST = '看看这个帖子里有没有人申请成功';
 const SECOND_REQUEST = '找出这个帖子里最后一次申请成功：日期、楼层、原话，以及之后有没有人被拒';
@@ -157,7 +156,7 @@ export const lastSuccess: Task = {
         'searches for the word 成功 and finds nobody': async ({ voice }) => {
           await voice.hears('ask');
           const run = voice.handsOff(FIRST_REQUEST);
-          await run.does(`return (await (await fetch('/search.json?q=' + encodeURIComponent('成功 topic:88421'))).json()).posts.length`);
+          await run.fetches(`/search.json?q=${encodeURIComponent('成功 topic:88421')}`);
           await run.answers('没有。');
           await voice.isBriefed();
           voice.says('我查了一下，这个帖子里没有人说成功。');

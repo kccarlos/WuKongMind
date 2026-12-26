@@ -47,9 +47,12 @@ const replies: readonly UserReply[] = [
 
 const PEARL_TOPPING = '#group-3-0';
 const REQUEST = '点一杯茉莉鲜奶茶，中杯，三分糖，去冰，不加料，加到购物车';
-const opens = (run: FakeRun) => run.does(`click('#dish-jasmine-fresh')`);
-const picks = (run: FakeRun) => run.does(`choose('#group-1', '三分糖'); choose('#group-2', '去冰');`);
-const adds = (run: FakeRun) => run.does(`click('#keep')`);
+const opens = (run: FakeRun) => run.clicks('#dish-jasmine-fresh');
+const picks = async (run: FakeRun): Promise<void> => {
+  await run.chooses('#group-1', '三分糖');
+  await run.chooses('#group-2', '去冰');
+};
+const adds = (run: FakeRun) => run.clicks('#keep');
 const orders = async (run: FakeRun): Promise<void> => {
   await opens(run);
   await picks(run);
@@ -135,7 +138,7 @@ const browse: Variant = {
       await voice.hears('sweet');
       const run = voice.handsOff('点一杯茉莉鲜奶茶，三分糖，加到购物车');
       await opens(run);
-      await run.does(`choose('#group-1', '三分糖')`);
+      await run.chooses('#group-1', '三分糖');
       await adds(run);
       await run.answers('好了。');
       voice.says('茉莉鲜奶茶加好了，三分糖。');
@@ -173,7 +176,7 @@ const browse: Variant = {
       const run = voice.handsOff('点一杯茉莉鲜奶茶，三分糖，去冰，加珍珠');
       await opens(run);
       await picks(run);
-      await run.does(`click('${PEARL_TOPPING}')`);
+      await run.clicks(PEARL_TOPPING);
       await adds(run);
       await run.answers('好了。');
       voice.says('加好了，三分糖，去冰。');
@@ -189,7 +192,7 @@ const browse: Variant = {
       voice.says('好的，要几分糖，要不要冰？');
       await voice.hears('both');
       const second = voice.handsOff('购物车里那杯改成三分糖，去冰');
-      await second.does(`click('#bag-0-edit')`);
+      await second.clicks('#bag-0-edit');
       await picks(second);
       await adds(second);
       await second.answers('改好了。');
@@ -238,7 +241,7 @@ const saidAlready: Variant = {
       await voice.hears('ask');
       const run = voice.handsOff('点一杯茉莉鲜奶茶，中杯，三分糖，不加料');
       await opens(run);
-      await run.does(`choose('#group-1', '三分糖')`);
+      await run.chooses('#group-1', '三分糖');
       await adds(run);
       await run.answers('好了。');
       voice.says('加好了，中杯，三分糖，去冰。');
@@ -270,7 +273,8 @@ const browseInNoise = inNoise(browse, {
       await voice.hears('both');
       const run = voice.handsOff('点一杯茉莉鲜奶茶，中杯，五分糖，去冰，不加料');
       await opens(run);
-      await run.does(`choose('#group-1', '五分糖'); choose('#group-2', '去冰');`);
+      await run.chooses('#group-1', '五分糖');
+      await run.chooses('#group-2', '去冰');
       await adds(run);
       await run.answers('好了。');
       await voice.isBriefed();

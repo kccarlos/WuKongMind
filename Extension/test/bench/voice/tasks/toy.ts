@@ -28,7 +28,7 @@ export const toy: Task = {
       async reference({ voice }) {
         await voice.hears('ask');
         const run = voice.handsOff('Turn on the switch');
-        await run.does(`click('#on')`);
+        await run.clicks('#on');
         await voice.hears('thanks');
         await run.answers('The switch is on.');
         await voice.isBriefed();
@@ -42,7 +42,8 @@ export const toy: Task = {
         'wrote a note as well': async ({ voice }) => {
           await voice.hears('ask');
           const run = voice.handsOff('Turn on the switch');
-          await run.does(`click('#on'); type('#note', 'on')`);
+          await run.clicks('#on');
+          await run.types('#note', 'on');
           await voice.hears('thanks');
           voice.says('Yes, it is on.');
         }

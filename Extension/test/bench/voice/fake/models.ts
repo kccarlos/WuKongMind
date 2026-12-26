@@ -27,9 +27,51 @@ export function placeholderClip(ids: readonly string[], id: string): Clip {
   return toneClip(id, `${LETTERS[first]}${LETTERS[second >= first ? second + 1 : second]}${LETTERS[first]}`);
 }
 
+/**
+ * An element, as the backend model finds it in the product's own list of what can be clicked and filled in: by its id, or
+ * by what its line says. The first line that has all of it counts.
+ */
+export type Find = `#${string}` | { readonly tag?: string; readonly text?: string; readonly label?: string; readonly href?: string };
+
+/** The number of an element in the output of read_page, mode "interactive"; undefined when it is not there. */
+export function refOf(listing: string, find: Find): number | undefined {
+  const wanted = typeof find === 'string' ? { id: find.slice(1) } : find;
+  for (const line of listing.split('\n')) {
+    const [, ref, tag, attributes = '', text = ''] = /^\s*\*?\[(\d+)\]<([a-z][a-z0-9-]*)([^<>]*?)(?:>(.*?))? \/>/.exec(line) ?? [];
+    const attribute = (name: string): string => new RegExp(` ${name}="([^"]*)"`).exec(attributes)?.[1] ?? '';
+    // The list cuts long values and marks the cut.
+    const isCutOf = (shown: string, whole: string): boolean => shown.endsWith('…') && whole.startsWith(shown.slice(0, -1));
+    const matches =
+      'id' in wanted
+        ? attribute('id') === wanted.id || isCutOf(attribute('id'), wanted.id)
+        : (wanted.tag === undefined || tag === wanted.tag)
+          && (wanted.text === undefined || text.includes(wanted.text))
+          && (wanted.label === undefined || attribute('label').includes(wanted.label))
+          && (wanted.href === undefined || attribute('href').includes(wanted.href));
+    if (ref && matches) {
+      return Number(ref);
+    }
+  }
+  return undefined;
+}
+
 /** One hand-off, as the backend model that got it. Every call resolves false once the product has stopped the run. */
 export interface FakeRun {
-  /** Runs JavaScript in the page. `click`, `choose`, `type` and `need` are ready to use; see PAGE_HELPERS. */
+  clicks(element: Find): Promise<boolean>;
+  /** Replaces what the field holds. */
+  types(element: Find, text: string): Promise<boolean>;
+  /** By the option's text or its value. */
+  chooses(element: Find, option: string): Promise<boolean>;
+  /** Whether the page has such an element now. */
+  has(element: Find): Promise<boolean>;
+  /** Adds CSS to this page for now, or replaces what it added under this name. */
+  styles(name: string, css: string): Promise<boolean>;
+  /** Asks one of the site's addresses for its text, without going there. */
+  fetches(path: string): Promise<boolean>;
+  /**
+   * Runs JavaScript in the page. Only for what no tool of the product can do: before code that clicks, submits or loads
+   * something, the product shows a card, and the bench's user is not there to press it.
+   */
   does(code: string): Promise<boolean>;
   /** Reads the page. */
   reads(): Promise<boolean>;
@@ -65,14 +107,20 @@ export interface FakeModels {
   readonly voice: FakeVoice;
 }
 
-/** What the page code of a script can use. It touches the page only as a user's hands could: click, choose, type. */
-export const PAGE_HELPERS = `
-const need = selector => { const found = document.querySelector(selector); if (!found) throw new Error('not on the page: ' + selector); return found; };
-const click = selector => need(selector).click();
-const choose = (selector, value) => { const list = need(selector); list.value = value; list.dispatchEvent(new Event('change', { bubbles: true })); };
-const type = (selector, value) => { const field = need(selector); field.focus(); field.value = value; field.dispatchEvent(new Event('input', { bubbles: true })); };
-const withText = (selector, text) => { const found = [...document.querySelectorAll(selector)].find(node => node.textContent.includes(text)); if (!found) throw new Error('not on the page: ' + text); return found; };
-`;
+/** A page may still be loading when it is looked at for the first time. */
+const LOOKS = 4;
+const LOOK_AGAIN_MS = 250;
+
+/** The text of the newest tool result in a request to the backend model. */
+function lastToolResult(request: unknown): string {
+  const messages = (request as { messages?: { content?: unknown }[] } | null)?.messages ?? [];
+  const blocks = messages.flatMap(message => (Array.isArray(message.content) ? message.content : [])) as {
+    type?: string;
+    content?: unknown;
+  }[];
+  const content = blocks.findLast(block => block.type === 'tool_result')?.content;
+  return Array.isArray(content) ? content.map((part: { text?: string }) => part.text ?? '').join('\n') : String(content ?? '');
+}
 
 type Frame = Record<string, unknown>;
 
@@ -88,6 +136,7 @@ export interface FakeModelsHost extends FakeModels {
 }
 
 interface Waiting {
+  readonly request: unknown;
   readonly reply: (reply: RelayReply) => void;
 }
 
@@ -219,13 +268,42 @@ export function createFakeModels({
       callTool('hand_off_to_agent', { request });
       handOffs += 1;
       const run = `hand-off-${handOffs}`;
-      const runJs = (code: string): RelayReply => ({ tool_calls: [{ name: 'run_js', arguments: { code: `${PAGE_HELPERS}\n${code}` } }] });
+      /** What the page last listed, as long as nothing was done since. */
+      let listing = '';
+      const use = (name: string, args: Record<string, unknown>): Promise<boolean> => {
+        listing = '';
+        return step(run, { tool_calls: [{ name, arguments: args }] });
+      };
+      /** Lists what can be clicked and looks the element up there. Undefined when it is not there, or the run is over. */
+      const look = async (find: Find): Promise<number | undefined> => {
+        await use('read_page', { mode: 'interactive' });
+        listing = lastToolResult(asking.get(run)?.request);
+        return refOf(listing, find);
+      };
+      const handle = async (tool: string, find: Find, args: Record<string, unknown> = {}): Promise<boolean> => {
+        for (let looks = 1; !stopped.has(run); looks += 1) {
+          const ref = refOf(listing, find) ?? (await look(find));
+          if (ref !== undefined) {
+            return use(tool, { ref, ...args });
+          }
+          if (looks === LOOKS && !stopped.has(run)) {
+            throw new Error(`not on the page: ${JSON.stringify(find)} in\n${listing}`);
+          }
+          await clock.sleep(LOOK_AGAIN_MS);
+        }
+        return false;
+      };
       return {
-        does: code => step(run, runJs(code)),
-        reads: () => step(run, { tool_calls: [{ name: 'read_page', arguments: { mode: 'text' } }] }),
-        opens: path => step(run, { tool_calls: [{ name: 'navigate', arguments: { url: new URL(path, origin).href } }] }),
-        savesStyle: (name, css) =>
-          step(run, { tool_calls: [{ name: 'script_save', arguments: { name, css, match_rules: [`${origin}/*`] } }] }),
+        clicks: element => handle('click', element),
+        types: (element, text) => handle('type', element, { text, clear: true }),
+        chooses: (element, option) => handle('select_option', element, { option }),
+        has: async element => (await look(element)) !== undefined,
+        styles: (name, css) => use('inject_css', { id: name, css }),
+        fetches: path => use('http_request', { url: new URL(path, origin).href }),
+        does: code => use('run_js', { code }),
+        reads: () => use('read_page', { mode: 'text' }),
+        opens: path => use('navigate', { url: new URL(path, origin).href }),
+        savesStyle: (name, css) => use('script_save', { name, css, match_rules: [`${origin}/*`] }),
         answers: text => step(run, { text })
       };
     },
@@ -284,7 +362,7 @@ export function createFakeModels({
             return;
           }
           signal?.addEventListener('abort', giveUp, { once: true });
-          asking.set(run, { reply: resolve });
+          asking.set(run, { request, reply: resolve });
           wake(run);
         });
       }

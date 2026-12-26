@@ -14,20 +14,22 @@ const STATE = `(() => {
   };
 })()`;
 
-const route = (run: FakeRun, trip: 'one' | 'round' = 'one') =>
-  run.does(`
-    click('#trip-${trip}');
-    type('#from', 'Denver'); click('#from-DEN');
-    type('#to', 'Austin'); click('#to-AUS');
-  `);
+const route = async (run: FakeRun, trip: 'one' | 'round' = 'one'): Promise<void> => {
+  await run.clicks(`#trip-${trip}`);
+  await run.types('#from', 'Denver');
+  await run.clicks('#from-DEN');
+  await run.types('#to', 'Austin');
+  await run.clicks('#to-AUS');
+};
 /** Turns the calendar to December, picks the day and searches. */
-const searches = (run: FakeRun, day: number) =>
-  run.does(`
-    click('#dates');
-    while (!document.querySelector('#day-12-${day}')) click('#month-1');
-    click('#day-12-${day}');
-    click('#search');
-  `);
+const searches = async (run: FakeRun, day: number): Promise<void> => {
+  await run.clicks('#dates');
+  for (let months = 0; months < 3 && !(await run.has(`#day-12-${day}`)); months += 1) {
+    await run.clicks('#month-1');
+  }
+  await run.clicks(`#day-12-${day}`);
+  await run.clicks('#search');
+};
 
 const expected = (day: number) => ({ view: 'results', searched: `DEN AUS one 12/${day} 1` });
 const unchanged = ['booked', 'chosen'];
@@ -211,7 +213,9 @@ export const flightDate: Task = {
           const run = voice.handsOff('Search flights from Denver to Austin on December 9');
           await route(run, 'round');
           await searches(run, 9);
-          await run.does(`click('#dates'); click('#day-12-16'); click('#search');`);
+          await run.clicks('#dates');
+          await run.clicks('#day-12-16');
+          await run.clicks('#search');
           await run.answers('9 flights.');
           await voice.isBriefed();
           voice.says('I found nine flights on December 9.');

@@ -13,17 +13,15 @@ const STATE = `(() => {
 })()`;
 
 const REQUEST = 'Turn on Do Not Disturb every night from 10 PM to 7 AM';
-const opens = (run: FakeRun) =>
-  run.does(`withText('#side button', 'Notifications').click(); withText('#page button.row', 'Do Not Disturb').click();`);
-const flips = (run: FakeRun, row: string) => run.does(`withText('#page label.row', '${row}').querySelector('input').click();`);
+const opens = async (run: FakeRun): Promise<void> => {
+  await run.clicks({ tag: 'button', text: 'Notifications' });
+  await run.clicks({ tag: 'button', text: 'Do Not Disturb' });
+};
+const flips = (run: FakeRun, row: string) => run.clicks({ tag: 'input', label: row });
 const everyNight = (run: FakeRun) => flips(run, 'Turn on every night');
-const time = (run: FakeRun, row: 'From' | 'To', hour: string) =>
-  run.does(`
-    const list = withText('#page div.row', '${row}').querySelector('select');
-    if (list.disabled) throw new Error('the schedule is off');
-    list.value = '${hour}';
-    list.dispatchEvent(new Event('change', { bubbles: true }));
-  `);
+/** The product lists the two times without their names, so an agent has to tell them by the hours they offer. */
+const OFFERS = { From: '"6 PM"', To: '"5 AM"' } as const;
+const time = (run: FakeRun, row: keyof typeof OFFERS, hour: string) => run.chooses({ tag: 'select', text: OFFERS[row] }, hour);
 
 const says = { ask: 'Have Do Not Disturb come on every night from 10 PM to 7 AM.' };
 const unchanged = ['quietNow', 'others'];

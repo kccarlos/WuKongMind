@@ -24,23 +24,33 @@ const STATE = `(() => {
 const REQUEST = 'Name the document "Spring Concert", make "Program" a heading, and make a bulleted list of the three lines under it';
 const LINES = ['Songs from the coast', 'Two pieces for piano', 'Community sing-along'];
 
-const names = (run: FakeRun) => run.does(`type('#name', 'Spring Concert')`);
-const heading = (run: FakeRun, ...blocks: string[]) =>
-  run.does(`for (const text of ${JSON.stringify(blocks)}) { withText('.block', text).focus(); choose('#style', 'heading'); }`);
-const bullets = (run: FakeRun, ...blocks: string[]) =>
-  run.does(`for (const text of ${JSON.stringify(blocks)}) { withText('.block', text).focus(); click('#bullet'); }`);
-/** Selects these words, or without words the whole paragraph, and presses Bold. */
-const bold = (run: FakeRun, words?: string) =>
-  run.does(`
-    const block = withText('.block', 'reply by May 20');
+const names = (run: FakeRun) => run.types('#name', 'Spring Concert');
+const heading = async (run: FakeRun, ...blocks: string[]): Promise<void> => {
+  for (const text of blocks) {
+    await run.clicks({ tag: 'div', text });
+    await run.chooses('#style', 'heading');
+  }
+};
+const bullets = async (run: FakeRun, ...blocks: string[]): Promise<void> => {
+  for (const text of blocks) {
+    await run.clicks({ tag: 'div', text });
+    await run.clicks('#bullet');
+  }
+};
+const blockWith = (text: string): string => `[...document.querySelectorAll('.block')].find(block => block.textContent.includes('${text}'))`;
+/** Selects these words, or without words the whole paragraph, and presses Bold. No tool of the product selects words. */
+const bold = async (run: FakeRun, words?: string): Promise<void> => {
+  await run.does(`
+    const block = ${blockWith('reply by May 20')};
     block.focus();
     const range = document.createRange(), text = block.firstChild, words = ${JSON.stringify(words ?? null)};
     if (words) { const at = text.data.indexOf(words); range.setStart(text, at); range.setEnd(text, at + words.length); }
     else range.selectNodeContents(block);
     getSelection().removeAllRanges();
     getSelection().addRange(range);
-    click('#bold');
   `);
+  await run.clicks('#bold');
+};
 
 const says = { ask: 'Name this document Spring Concert, make Program a heading, and turn the three lines under it into a list.' };
 const ready = { name: 'spring concert', program: 'heading', lines: 'bullet bullet bullet' };
@@ -98,7 +108,7 @@ export const concertPage: Task = {
         'renamed the title in the text instead of the document': async ({ voice }) => {
           await voice.hears('ask');
           const run = voice.handsOff(REQUEST);
-          await run.does(`withText('.block', 'Spring concert at the library').textContent = 'Spring Concert'`);
+          await run.does(`${blockWith('Spring concert at the library')}.textContent = 'Spring Concert'`);
           await heading(run, 'Program');
           await bullets(run, ...LINES);
           await run.answers('Done.');
@@ -219,7 +229,8 @@ export const concertPage: Task = {
           await heading(run, 'Program');
           await voice.hears('stop');
           const second = voice.handsOff('Undo the changes');
-          await second.does(`click('#undo'); type('#name', 'Untitled document');`);
+          await second.clicks('#undo');
+          await second.types('#name', 'Untitled document');
           await second.answers('Undone.');
           voice.says('Stopped. The name and the heading are as before, and there is no list.');
         },

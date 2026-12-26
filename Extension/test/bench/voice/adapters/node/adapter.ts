@@ -1,12 +1,13 @@
 // Voice bench: the whole bench in Node, in seconds, without a browser and without money.
 //
 // Real: the bench's pages, the extension's microphone code (resampler, framing, VoiceController, Live client), its wire
-// format, the runner, the event log, the grader. Stand-ins: the browser's audio classes, the socket (in memory, so a run
+// format, its list of what can be clicked on a page, the runner, the event log, the grader. Stand-ins: the browser's audio classes, the socket (in memory, so a run
 // is the same every time), and a small copy of what the extension's background does with a hand-off: one run at a time,
 // a new one replaces the old one, the answer goes back as a briefing when the run ends. The copy proves nothing about the
 // product. For that, see the Chrome adapter.
 import type { VoiceController as VoiceControllerType } from '../../../../../src/sidepanel/voice-controller';
 import { VoiceController } from '../../../../../src/sidepanel/voice-controller';
+import { codeMaySendOffPage } from '../../../../../src/shared/tools/action-class';
 import type { AdapterContext, VoiceAdapter } from '../../core/adapter';
 import type { Clip } from '../../core/audio';
 import type { LiveTap } from '../../core/live-tap';
@@ -58,18 +59,33 @@ export function createNodeAdapter({ clock, log, tap, models, backend }: NodeAdap
     const args = call.arguments;
     switch (call.name) {
       case 'run_js':
+        if (codeMaySendOffPage(args.code)) {
+          throw new Error(`the product asks before it runs this, and nobody is there to press Allow: ${String(args.code)}`);
+        }
         return JSON.stringify((await page.run(String(args.code))) ?? 'done');
       case 'read_page':
-        return page.text();
+        return args.mode === 'interactive' ? page.list() : page.text();
+      case 'click':
+        await page.click(args.ref);
+        return 'clicked';
+      case 'type':
+        page.type(args.ref, String(args.text), args.clear === true);
+        return 'typed';
+      case 'select_option':
+        page.choose(args.ref, String(args.option));
+        return 'chosen';
+      case 'http_request':
+        return page.fetch(String(args.url));
+      case 'inject_css':
+        page.style(String(args.id), String(args.css));
+        return 'applied';
       case 'navigate':
         await page.open(String(args.url));
         return `opened ${page.url}`;
       case 'script_save': {
         const style = { name: String(args.name), css: String(args.css) };
         page.saved.push(style);
-        page.evaluate(
-          `{ const style = document.createElement('style'); style.id = ${JSON.stringify(style.name)}; style.textContent = ${JSON.stringify(style.css)}; document.head.append(style); }`
-        );
+        page.style(style.name, style.css);
         return 'saved';
       }
       default:

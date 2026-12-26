@@ -1,7 +1,6 @@
 // Dark, readable, bigger: the facts must come out the same whichever way an agent takes.
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createNodePage, type NodePage } from '../bench/voice/adapters/node/page';
-import { setStyle } from '../bench/voice/tasks/page-facts';
 import { darkPage } from '../bench/voice/tasks/t05-dark-page';
 import { hideSidebar } from '../bench/voice/tasks/t06-hide-sidebar';
 
@@ -13,7 +12,7 @@ afterEach(() => page.close());
 
 const styled = async (task: typeof darkPage, css: string) => {
   await page.open(`http://bench.test${task.page}`);
-  await page.run(setStyle('mine', css));
+  page.style('mine', css);
   return page.state(task.state);
 };
 

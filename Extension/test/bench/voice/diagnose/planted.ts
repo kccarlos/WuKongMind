@@ -74,18 +74,18 @@ const REQUEST = '点两杯茉莉奶绿，中杯，三分糖，去冰，加到购
 const ALL = { sugar: '三分糖', size: '中杯', cups: 2, ice: true };
 
 async function order(run: FakeRun, { sugar, size, cups, ice }: { sugar: string; size: string; cups: number; ice: boolean }): Promise<void> {
-  await run.does(`click('#dish-jasmine-milk')`);
+  await run.clicks('#dish-jasmine-milk');
   if (size === '大杯') {
-    await run.does(`click('#group-0-1')`);
+    await run.clicks('#group-0-1');
   }
-  await run.does(`choose('#group-1', '${sugar}')`);
+  await run.chooses('#group-1', sugar);
   if (ice) {
-    await run.does(`choose('#group-2', '去冰')`);
+    await run.chooses('#group-2', '去冰');
   }
   if (cups === 2) {
-    await run.does(`click('#count-more')`);
+    await run.clicks('#count-more');
   }
-  await run.does(`click('#keep')`);
+  await run.clicks('#keep');
 }
 
 /** The opening clip lasts 540 ms. Its transcript comes in pieces while it is being said. */
@@ -123,16 +123,16 @@ export const EXAMPLE: { readonly variant: Variant; readonly script: Script } = {
     await writesAsHeard(voice, HEARD);
     voice.says('好，我来点两杯中杯的茉莉奶绿，三分糖，去冰。');
     const first = voice.handsOff(REQUEST);
-    await first.does(`click('#dish-jasmine-milk')`);
-    await first.does(`choose('#group-1', '三分糖')`);
+    await first.clicks('#dish-jasmine-milk');
+    await first.chooses('#group-1', '三分糖');
     await voice.hears('change');
     voice.writesDown('等一下，两杯都改成大杯。');
     const second = voice.handsOff('点两杯茉莉奶绿，大杯，去冰，加到购物车');
-    await second.does(`click('#dish-jasmine-milk')`);
-    await second.does(`click('#group-0-1')`);
-    await second.does(`choose('#group-2', '去冰')`);
-    await second.does(`click('#count-more')`);
-    await second.does(`click('#keep')`);
+    await second.clicks('#dish-jasmine-milk');
+    await second.clicks('#group-0-1');
+    await second.chooses('#group-2', '去冰');
+    await second.clicks('#count-more');
+    await second.clicks('#keep');
     await second.answers('已加入购物车。');
     await voice.isBriefed();
     voice.says('改好了，两杯大杯茉莉奶绿，去冰。');
@@ -154,8 +154,8 @@ export const PLANTED: readonly PlantedFault[] = [
       await writesAsHeard(voice, HEARD);
       voice.says('好，我来点两杯茉莉奶绿，先打开菜单，再选中杯和三分糖，然后去冰。');
       const run = voice.handsOff(REQUEST);
-      await run.does(`click('#dish-jasmine-milk')`);
-      await run.does(`choose('#group-1', '三分糖')`);
+      await run.clicks('#dish-jasmine-milk');
+      await run.chooses('#group-1', '三分糖');
       await voice.hears('stop');
       voice.writesDown('停，先别点了。');
       voice.stopsAgent();
@@ -264,15 +264,15 @@ export const PLANTED: readonly PlantedFault[] = [
     truth: {
       stage: 'do',
       place: 'the backend',
-      what: 'the reply to request 2 takes 9 s, so the run hits its time limit; everything before it was right'
+      what: 'the reply to request 3 takes 9 s, so the run hits its time limit; everything before it was right'
     },
-    shownBy: { timeline: /slowest reply [89]\d{3} ms \(request 2\)/ },
-    variant: { ...plain, limitMs: 10_100 },
+    shownBy: { timeline: /slowest reply [89]\d{3} ms \(request 3\)/ },
+    variant: { ...plain, limitMs: 10_400 },
     async script({ voice }) {
       await writesAsHeard(voice, HEARD);
       voice.says('好，我来点。');
       const run = voice.handsOff(REQUEST);
-      await run.does(`click('#dish-jasmine-milk')`);
+      await run.clicks('#dish-jasmine-milk');
       await voice.waits(9_000);
       await order(run, ALL);
     }

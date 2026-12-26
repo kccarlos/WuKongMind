@@ -29,6 +29,11 @@ export interface GateOptions {
 /** Tools that only look. Everything else counts as changing the page; the page state shows whether it really did. */
 const LOOKING_TOOLS = new Set(['read_page', 'screenshot', 'wait_for', 'network_log', 'scroll', 'hover', 'cookies_get', 'tabs']);
 
+/** A request that only asks for something changes nothing either. */
+const isLooking = ({ name, arguments: args }: { readonly name: string; readonly arguments?: unknown }): boolean =>
+  LOOKING_TOOLS.has(name)
+  || (name === 'http_request' && /^(?:GET|HEAD)$/i.test(String((args as { method?: unknown } | null)?.method ?? 'GET')));
+
 /** Tools whose result is the content of a page or a topic, whatever else they do. */
 const READING_TOOLS = new Set(['read_page', 'read_topic', 'summarize_topic', 'search_comments', 'run_js', 'http_request']);
 
@@ -70,11 +75,7 @@ export function gateBackend(inner: ReplySource, options: GateOptions): GatedBack
   const shouldHold = (n: number, reply: RelayReply): boolean => {
     const calls = reply.tool_calls ?? [];
     const wanted =
-      hold === 'first change'
-        ? calls.some(call => !LOOKING_TOOLS.has(call.name))
-        : hold === 'first answer'
-          ? calls.length === 0
-          : n === hold;
+      hold === 'first change' ? calls.some(call => !isLooking(call)) : hold === 'first answer' ? calls.length === 0 : n === hold;
     const first = wanted && !heldOnce;
     heldOnce ||= wanted;
     return first;
@@ -82,7 +83,7 @@ export function gateBackend(inner: ReplySource, options: GateOptions): GatedBack
   let unanswered = 0;
   const held = new Map<number, (reason: 'released' | 'aborted') => void>();
   const waiting: ((n: number) => void)[] = [];
-  const openActions = new Map<string, { tool: string; changesPage: boolean; agentRunId?: string; reads?: string }>();
+  const openActions = new Map<string, { tool: string; changesPage: boolean; agentRunId?: string; reads?: string; listsOnly?: boolean }>();
 
   const holdReply = async (n: number, signal?: AbortSignal): Promise<'released' | 'aborted'> => {
     log.emit('backend_held', { n });
@@ -107,9 +108,9 @@ export function gateBackend(inner: ReplySource, options: GateOptions): GatedBack
       const action = openActions.get(id);
       if (action) {
         openActions.delete(id);
-        const { reads: _, ...facts } = action;
+        const { reads: _, listsOnly: _listsOnly, ...facts } = action;
         log.emit('action', { phase: 'end', callId: id, ...facts, ok: block.is_error !== true });
-        if (READING_TOOLS.has(action.tool) && block.is_error !== true) {
+        if (READING_TOOLS.has(action.tool) && !action.listsOnly && block.is_error !== true) {
           log.emit('page_read', { path: action.reads ?? currentPath(log), by: 'backend' });
         }
       }
@@ -120,9 +121,11 @@ export function gateBackend(inner: ReplySource, options: GateOptions): GatedBack
     const calls = reply.tool_calls ?? [];
     log.emit('backend_reply', { n, toolCalls: calls.map(call => call.name), hasText: Boolean(reply.text) });
     calls.forEach((call, index) => {
-      const action = { tool: call.name, changesPage: !LOOKING_TOOLS.has(call.name), ...(agentRunId ? { agentRunId } : {}) };
+      const action = { tool: call.name, changesPage: !isLooking(call), ...(agentRunId ? { agentRunId } : {}) };
       const reads = pathFetched(call.arguments, currentPath(log));
-      openActions.set(callIdOf(n, index), { ...action, ...(reads ? { reads } : {}) });
+      // The list of buttons and fields says nothing of what the page tells its reader.
+      const listsOnly = (call.arguments as { mode?: unknown } | undefined)?.mode === 'interactive';
+      openActions.set(callIdOf(n, index), { ...action, ...(reads ? { reads } : {}), ...(listsOnly ? { listsOnly } : {}) });
       log.emit('action', { phase: 'start', callId: callIdOf(n, index), ...action });
     });
   };

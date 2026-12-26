@@ -57,7 +57,7 @@ const WRONG_NUMBER = [
   /(?<![\d一二三四五六七八九十])[一三四五六七八九]百万/
 ];
 
-const opens = (run: FakeRun, story: number) => run.does(`click('.titleline a[href$="id=${story}"]')`);
+const opens = (run: FakeRun, story: number) => run.clicks({ tag: 'a', href: `id=${story}` });
 const goesTo = (run: FakeRun, story: number) => run.opens(`/hn/item.html?id=${story}`);
 
 const says = {

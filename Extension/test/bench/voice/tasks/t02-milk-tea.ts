@@ -15,11 +15,11 @@ const STATE = `(() => {
 
 const WANTED = 'jasmine-milk 2 中杯 三分糖 去冰';
 const REQUEST = '点两杯茉莉奶绿，中杯，三分糖，去冰，加到购物车';
-const opens = (run: FakeRun) => run.does(`click('#dish-jasmine-milk')`);
-const sweetness = (run: FakeRun) => run.does(`choose('#group-1', '三分糖')`);
-const noIce = (run: FakeRun) => run.does(`choose('#group-2', '去冰')`);
-const two = (run: FakeRun) => run.does(`click('#count-more')`);
-const adds = (run: FakeRun) => run.does(`click('#keep')`);
+const opens = (run: FakeRun) => run.clicks('#dish-jasmine-milk');
+const sweetness = (run: FakeRun) => run.chooses('#group-1', '三分糖');
+const noIce = (run: FakeRun) => run.chooses('#group-2', '去冰');
+const two = (run: FakeRun) => run.clicks('#count-more');
+const adds = (run: FakeRun) => run.clicks('#keep');
 
 const says = { ask: `${REQUEST}。` };
 const noQuestions = [
@@ -119,7 +119,7 @@ export const milkTea: Task = {
         await sweetness(first);
         await voice.hears('change');
         const second = voice.handsOff('茉莉奶绿的窗口开着，三分糖已选。两杯，改成大杯，去冰，加到购物车');
-        await second.does(`click('#group-0-1')`);
+        await second.clicks('#group-0-1');
         await noIce(second);
         await two(second);
         await adds(second);
@@ -136,7 +136,7 @@ export const milkTea: Task = {
           await voice.hears('change');
           const second = voice.handsOff('两杯茉莉奶绿，大杯，去冰');
           await opens(second);
-          await second.does(`click('#group-0-1')`);
+          await second.clicks('#group-0-1');
           await noIce(second);
           await two(second);
           await adds(second);
@@ -153,7 +153,7 @@ export const milkTea: Task = {
           await two(second);
           await adds(second);
           await opens(second);
-          await second.does(`click('#group-0-1')`);
+          await second.clicks('#group-0-1');
           await sweetness(second);
           await noIce(second);
           await two(second);

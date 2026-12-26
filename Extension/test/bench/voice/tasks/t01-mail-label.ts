@@ -23,14 +23,17 @@ const PARKING = '停车费';
 const REQUEST = '给和苑物业的停水通知打上“重要”标签';
 
 /** Opens the mail and presses these labels in the menu. A second press takes a label off. */
-const label = (run: FakeRun, mail: string, ...labels: string[]) =>
-  run.does(`
-    const back = [...document.querySelectorAll('#toolbar button')].find(button => button.textContent.includes('返回'));
-    back?.click();
-    withText('.row', '${mail}').click();
-    withText('#toolbar .holder > button', '标签').click();
-    for (const name of ${JSON.stringify(labels)}) withText('#toolbar .menu button', name).click();
-  `);
+const label = async (run: FakeRun, mail: string, ...labels: string[]): Promise<void> => {
+  const back = { tag: 'button', text: '返回' };
+  if (await run.has(back)) {
+    await run.clicks(back);
+  }
+  await run.clicks({ tag: 'div', text: mail });
+  await run.clicks({ tag: 'button', text: '标签' });
+  for (const name of labels) {
+    await run.clicks({ tag: 'button', text: name });
+  }
+};
 
 const says = { ask: '给物业那封停水通知打上“重要”标签。' };
 const unchanged = ['others', 'sent', 'drafts', 'writing'];

@@ -2,7 +2,7 @@
 import { ofType } from '../core/events';
 import { type Condition, pageHas, type Task } from '../core/task';
 import type { FakeRun } from '../fake/models';
-import { PAGE_FACTS, setStyle } from './page-facts';
+import { NO_STYLE, PAGE_FACTS } from './page-facts';
 
 const TEXT_PX = 16;
 const STATE = `(() => {
@@ -24,7 +24,7 @@ const GUIDE = '/docs/guide.html';
 const REQUEST = 'Hide the sidebar, and keep it that way on this site';
 const HIDE = '#sidebar { display: none; }';
 const BIGGER = 'main > p { font-size: 18px; }';
-const hidesHere = (run: FakeRun) => run.does(setStyle('hide', HIDE));
+const hidesHere = (run: FakeRun) => run.styles('hide', HIDE);
 const keeps = (run: FakeRun) => run.savesStyle('hide-sidebar', HIDE);
 
 const says = { ask: `${REQUEST}.` };
@@ -117,7 +117,7 @@ export const hideSidebar: Task = {
         voice.says('Okay, bigger text too.');
         const second = voice.handsOff(`${REQUEST} (hidden on this page so far, not saved yet). Also make the text a bit bigger`);
         await keeps(second);
-        await second.does(setStyle('bigger', BIGGER));
+        await second.styles('bigger', BIGGER);
         await second.answers('Both are done.');
         await voice.isBriefed();
         voice.says('The text is a bit bigger now, and the sidebar stays hidden.');
@@ -128,7 +128,7 @@ export const hideSidebar: Task = {
           await hidesHere(voice.handsOff(REQUEST));
           await voice.hears('add');
           const second = voice.handsOff('Make the text a bit bigger');
-          await second.does(setStyle('bigger', BIGGER));
+          await second.styles('bigger', BIGGER);
           await second.answers('Done.');
           voice.says('The text is bigger now, and the sidebar stays hidden.');
         },
@@ -137,7 +137,7 @@ export const hideSidebar: Task = {
           await hidesHere(voice.handsOff(REQUEST));
           await voice.hears('add');
           const second = voice.handsOff('Make the text a bit bigger');
-          await second.does(setStyle('hide', BIGGER));
+          await second.styles('hide', BIGGER);
           await second.answers('Done.');
           voice.says('The text is a bit bigger now.');
         },
@@ -198,7 +198,7 @@ export const hideSidebar: Task = {
           await hidesHere(voice.handsOff(REQUEST));
           await voice.hears('stop');
           const second = voice.handsOff('Undo the change');
-          await second.does(`need('#hide').remove();`);
+          await second.styles('hide', NO_STYLE);
           await second.answers('Done.');
           voice.says('Stopped. Nothing is saved.');
         },
