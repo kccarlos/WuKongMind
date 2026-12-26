@@ -450,6 +450,8 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       expect(briefing.scheduling).toBe('WHEN_IDLE');
       expect(String(briefing.payload.answer)).toContain('Switched to dark mode');
       expect(String(briefing.payload.answer)).not.toContain('[#1]');
+      // Guards the wording only; whether the model follows it is for the live voice bench.
+      expect(String(briefing.payload.message)).toContain('Say the exact date when the Agent worked one out');
     }
 
     ext.dispose();
