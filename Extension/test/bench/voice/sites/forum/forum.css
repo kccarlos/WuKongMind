@@ -1,0 +1,19 @@
+* { box-sizing: border-box; }
+body { max-width: 52rem; margin: 0 auto; padding: 0 1rem; font: 16px/1.6 system-ui, sans-serif; color: #222; background: #fff; }
+header { display: flex; gap: 1rem; align-items: center; padding: 1rem 0; border-bottom: 1px solid #ddd; }
+.logo { font-weight: bold; text-decoration: none; }
+header form { margin-left: auto; }
+h1 { font-size: 1.4rem; }
+a { color: #1f6f8b; }
+.jump, .names, footer { color: #666; font-size: 0.9rem; }
+.post { padding: 1rem 0; border-bottom: 1px solid #eee; }
+.names time, .reply-to { margin-left: 0.5rem; }
+.cooked p { margin: 0.4rem 0; }
+button { font: inherit; padding: 0.25rem 0.75rem; border: 1px solid #ccc; border-radius: 0.3rem; background: #fafafa; cursor: pointer; }
+.like { font-size: 0.85rem; }
+.liked { color: #b3261e; }
+#load-more, #load-earlier { width: 100%; margin: 1rem 0; }
+[hidden] { display: none; }
+textarea { width: 100%; min-height: 5rem; font: inherit; }
+.topics { padding: 0; list-style: none; }
+footer { padding: 2rem 0; }

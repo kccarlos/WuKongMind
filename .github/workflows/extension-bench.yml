@@ -36,7 +36,7 @@ jobs:
   replay:
     name: Bench replay vs baseline
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: Extension
@@ -69,6 +69,21 @@ jobs:
 
       - name: Compare with baseline
         run: pnpm bench:compare ../docs/wukongmind/bench/baseline-replay.json "$RUNNER_TEMP/replay.json" --fail-on-regression
+
+      # Free: both models are played by scripts, on this machine. Fails only when the bench itself breaks; a script that
+      # does not get through the real extension is listed in the job summary. See Extension/test/bench/voice/README.md.
+      - name: Voice bench with scripted models (real Chromium)
+        if: ${{ !cancelled() }}
+        run: pnpm voice-bench:chrome
+
+      - name: Upload voice bench event logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: extension-voice-bench-log-${{ github.sha }}
+          path: Extension/test-results/voice-bench/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Upload bench result
         if: always()

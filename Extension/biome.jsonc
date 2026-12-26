@@ -18,7 +18,8 @@
       "!public",
       "!playwright-report",
       "!test-results",
-      "!test/fixtures/your-step-cases.json"
+      "!test/fixtures/your-step-cases.json",
+      "!test/bench/voice/sites/sglive"
     ]
   },
   "assist": {

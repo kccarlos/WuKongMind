@@ -77,7 +77,10 @@ export function replyFromMessage(message: unknown): RelayReply {
     ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
     usage: {
       input_tokens: num(usage.input_tokens) + num(usage.cache_read_input_tokens) + num(usage.cache_creation_input_tokens),
-      output_tokens: num(usage.output_tokens)
+      output_tokens: num(usage.output_tokens),
+      // Parts of input_tokens above, for whoever has to price them.
+      ...(num(usage.cache_read_input_tokens) > 0 ? { cache_read_input_tokens: num(usage.cache_read_input_tokens) } : {}),
+      ...(num(usage.cache_creation_input_tokens) > 0 ? { cache_creation_input_tokens: num(usage.cache_creation_input_tokens) } : {})
     }
   };
 }
@@ -86,6 +89,8 @@ export interface LiveOptions {
   readonly apiKey: string;
   readonly model: string;
   readonly baseUrl?: string;
+  /** Breaks off requests that are under way. */
+  readonly signal?: AbortSignal;
 }
 
 /** Forwards each request to the Anthropic API (non-streaming) with the real key; the extension only ever sees the relay. */
@@ -98,7 +103,8 @@ export function liveSource(options: LiveOptions): ReplySource {
       const response = await fetch(`${base}/v1/messages`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': options.apiKey, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        ...(options.signal ? { signal: options.signal } : {})
       });
       const json: unknown = await response.json().catch(() => ({}));
       if (!response.ok) {
