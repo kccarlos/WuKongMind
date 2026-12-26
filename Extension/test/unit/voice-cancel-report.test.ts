@@ -17,7 +17,7 @@ import { createSiteRegistry } from '@/services/sites/site-registry';
 import { ConfigStore } from '@/services/storage/config-store';
 import { WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
-import type { AgentMode, AIRequest, AIStreamEvent, PageContext } from '@/shared/types';
+import type { AIRequest, AIStreamEvent, PageContext } from '@/shared/types';
 import { createFakeStorageHarness } from './_helpers/fake-storage';
 
 const TAB = 42;
@@ -69,7 +69,7 @@ describe('the report of a stopped hand-off', () => {
   });
 
   /** Each hand-off reads the page, clicks these buttons one after the other, and then the model thinks until it is stopped. */
-  async function setup(options: { clicks: readonly (readonly string[])[]; mode?: AgentMode; answerLost?: string }) {
+  async function setup(options: { clicks: readonly (readonly string[])[]; answerLost?: string }) {
     const thinking = options.clicks.map(() => Promise.withResolvers<void>());
     const answerLost = Promise.withResolvers<void>();
     const tab = { id: TAB, url: location.href, title: 'Newsletter', active: true };
@@ -95,7 +95,7 @@ describe('the report of a stopped hand-off', () => {
     const storage = createFakeStorageHarness();
     const configStore = new ConfigStore({ ...storage, debounceMs: 0 });
     await configStore.updateGeneral({ termsVersionAccepted: 1 });
-    await configStore.updateSafety({ agentMode: options.mode ?? 'auto' });
+    await configStore.updateSafety({ agentMode: 'auto' });
     await configStore.setProviderSecret('openai', { apiKey: 'sk-test-key-123456789012345678901234' });
     const db = new WukongDatabase({ dbName: `voice_cancel_${crypto.randomUUID()}` });
     cleanups.push(() => db.delete());
@@ -183,8 +183,7 @@ describe('the report of a stopped hand-off', () => {
       handOff: (request: string) => voice({ request }),
       cancel: () => voice({ action: 'cancel' }),
       thinking: (run: number) => thinking[run]?.promise,
-      answerLost: answerLost.promise,
-      taskService
+      answerLost: answerLost.promise
     };
   }
 
@@ -216,15 +215,5 @@ describe('the report of a stopped hand-off', () => {
     await t.handOff('In euros');
     await t.thinking(1);
     expect(await t.cancel()).toContain('- click: Click “Save choice”: Clicked');
-  });
-
-  it('says that a step waiting for permission was not done', async () => {
-    const t = await setup({ clicks: [['Save choice']], mode: 'ask' });
-    await t.handOff('Save it');
-    await vi.waitFor(async () => expect((await t.taskService.listTasks())[0]?.status).toBe('waiting_user_action'));
-    const report = await t.cancel();
-    expect(document.getElementById('out')?.textContent).toBe('');
-    expect(report).toContain('It was waiting for the user at a card ("Click “Save choice”"); the Agent had not done that.');
-    expect(report).not.toContain('may or may not have taken effect');
   });
 });

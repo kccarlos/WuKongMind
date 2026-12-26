@@ -2030,8 +2030,6 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         if (!activeId) {
           return { spokenResult: 'No handed-off Agent task is running right now.', scheduling: 'WHEN_IDLE' };
         }
-        const before = await deps.taskService.getTask(activeId);
-        const waitingAt = before?.status === 'waiting_user_action' ? before.statusText : undefined;
         if (!(await deps.taskService.stopTask(activeId))) {
           return {
             spokenResult: 'Nothing was cancelled: the Agent task had already ended. Its result is in the panel.',
@@ -2046,7 +2044,6 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         const report = [
           'Cancelled the running Agent task. It did not finish.',
           `Request: ${activeRequests.map(({ request }) => request).join(' / ')}`,
-          ...(waitingAt ? [`It was waiting for the user at a card (${JSON.stringify(waitingAt)}); the Agent had not done that.`] : []),
           ...(earlier.includes(undefined) ? ['What an earlier part of it did is not known.'] : []),
           ...stoppedWorkLines(worked)
         ].join('\n');
