@@ -79,10 +79,9 @@ describe('the report of a stopped hand-off', () => {
         get: async () => tab,
         query: async () => [tab],
         sendMessage: async (_tabId: number, message: unknown) => {
-          const before = document.getElementById('out')?.textContent;
           const answer = await handlePageBridgeMessage(message);
-          const clicked = document.getElementById('out')?.textContent?.slice(before?.length ?? 0).trim();
-          if (options.answerLost && clicked === options.answerLost) {
+          const isClick = (message as { action?: string }).action === 'pageBridge.click';
+          if (isClick && options.answerLost && document.getElementById('out')?.textContent?.endsWith(options.answerLost)) {
             answerLost.resolve();
             return new Promise<never>(() => undefined);
           }

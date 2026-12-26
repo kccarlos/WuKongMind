@@ -49,7 +49,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Biome check
-        run: pnpm exec biome format . ; pnpm exec biome ci --reporter=github .
+        run: pnpm exec biome ci --reporter=github .
 
       - name: TypeScript typecheck
         run: pnpm typecheck
@@ -101,23 +101,6 @@ jobs:
               process.exit(1);
             }
           '
-
-      - name: Ten runs of the changed tests
-        run: |
-          for i in 1 2 3 4 5 6 7 8 9 10; do
-            pnpm exec vitest run test/unit/voice-cancel-report.test.ts test/unit/voice-bridge.test.ts test/unit/ask-card-text.test.ts > run.log 2>&1 || { cat run.log; exit 1; }
-            echo "run $i"; tail -8 run.log
-          done
-
-      - name: The same tests without the fix
-        run: |
-          git fetch --depth 1 origin 68ebdc0e795966f195cc126a29c319f02416296a 2>/dev/null || git fetch --depth 50 origin main
-          git checkout FETCH_HEAD -- src
-          pnpm exec vitest run test/unit/voice-cancel-report.test.ts test/unit/voice-bridge.test.ts test/unit/ask-card-text.test.ts || true
-          git checkout HEAD -- src
-
-      - name: Voice bench, scripted models, Node
-        run: pnpm voice-bench:fake
 
       - name: Unit tests
         run: pnpm test:unit
