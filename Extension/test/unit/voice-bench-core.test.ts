@@ -193,6 +193,38 @@ describe('voice bench: live tap', () => {
     ]);
   });
 
+  const turnEnd: Content = { turnComplete: true };
+
+  it.each<[string, number, (readonly [number, Content])[]]>([
+    ['with its sound', 3_000, [[3_000, both('Second.', 700)]]],
+    [
+      'before its sound',
+      3_050,
+      [
+        [3_000, words('Second.')],
+        [3_050, sound(700)]
+      ]
+    ],
+    [
+      'after its sound',
+      3_000,
+      [
+        [3_000, sound(700)],
+        [3_050, words('Second.')]
+      ]
+    ]
+  ])('dates the words of a new turn, %s, by that turn and not by what trailed the last one', (_, at, next) => {
+    const { said } = listen([0, sound(500)], [600, words('First.')], [650, sound(200)], [700, turnEnd], ...next);
+    expect(said).toEqual([
+      [0, 'First.'],
+      [at, 'Second.']
+    ]);
+  });
+
+  it('gives words that come right after the end of their turn the sound of that turn', () => {
+    expect(listen([0, sound(500)], [600, turnEnd], [700, words('Late.')]).said).toEqual([[0, 'Late.']]);
+  });
+
   it('keeps to the clock of the playback when the sound comes much faster than it is played', () => {
     const { shown, said } = listen([0, both('Hello there ', 1_200)], [0, both('my friend.', 1_000)], [0, both(' Bye.', 500)]);
     expect(shown.get(1_150)?.trim()).toBe('Hello there');
