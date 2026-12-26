@@ -41,7 +41,7 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
         try server.start()
         defer { server.stop() }
         let app = launch(["-dc-open", server.plainURL, "-dc-no-provider", "-dc-bar", "top"], orientation: .landscapeRight)
-        XCTAssertTrue(waitForHittable(app.webViews.staticTexts["Just a page."].firstMatch, timeout: 20), "The page did not show.")
+        XCTAssertTrue(waitForHittable(app.webViews.staticTexts["Just a page."].firstMatch, timeout: Self.webKitLimit), "The page did not show.")
         XCTAssertLessThan(app.buttons["browserTitle"].frame.maxY, app.webViews.firstMatch.frame.midY, "Top puts the bar above the page.")
         showAssistant(in: app)
         XCTAssertTrue(drawerState(in: app).waitForExistence(timeout: 10), "The AI button did not open the drawer.")

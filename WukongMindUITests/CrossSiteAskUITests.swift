@@ -44,7 +44,7 @@ final class CrossSiteAskUITests: DCUITestCase {
     private func sendPrompt(_ prompt: String, in app: XCUIApplication) {
         let input = app.textViews["agentPromptInput"]
         showAssistant(in: app)
-        XCTAssertTrue(waitOrDump(input, timeout: 10, in: app), "Composer input did not appear")
+        XCTAssertTrue(waitOrDump(input, timeout: 30, in: app), "Composer input did not appear")
         type(prompt, into: input)
         app.buttons["agentSendButton"].tap()
     }

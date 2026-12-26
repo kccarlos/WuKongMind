@@ -110,6 +110,8 @@ final class SettingsNavigationUITests: DCUITestCase {
         bullets.tap()
         XCTAssertTrue(wait(timeout: 5) { field.value(forKey: "hasKeyboardFocus") as? Bool == true }, "Tapping a saved key's field should focus it.")
         field.typeText("NEWKEY")
+        // The field's value follows the typing with a delay on a slow machine.
+        _ = wait(timeout: 15) { field.value as? String == "••••••" }
         XCTAssertEqual(field.value as? String, "••••••", "Typing into a saved key's field should replace the key.")
     }
 

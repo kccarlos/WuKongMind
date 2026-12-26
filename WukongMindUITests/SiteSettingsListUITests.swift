@@ -11,7 +11,9 @@ final class SiteSettingsListUITests: DCUITestCase {
         let both = app.descendants(matching: .any)["appLinkSite-x.com"]
         XCTAssertTrue(reveal(both, in: app, swipes: 6))
         both.swipeLeft()
-        app.buttons["Reset"].tap()
+        let reset = app.buttons["Reset"]
+        XCTAssertTrue(waitForHittable(reset), "Swiping the row shows no Reset.")
+        reset.tap()
         XCTAssertTrue(waitForGone(both, timeout: 5), "x.com stays listed after Reset.")
         XCTAssertTrue(app.descendants(matching: .any)["appLinkSite-news.example.org"].exists, "Reset removed another host.")
     }

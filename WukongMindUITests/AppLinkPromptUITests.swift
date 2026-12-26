@@ -9,7 +9,7 @@ final class AppLinkPromptUITests: DCUITestCase {
         defer { server.stop() }
         let app = launch(["-dc-open", server.plainURL])
         let link = app.webViews.links["Open Twitter app"].firstMatch
-        XCTAssertTrue(waitForHittable(link, timeout: 20), "Fixture app-scheme link did not load.")
+        XCTAssertTrue(waitForHittable(link, timeout: Self.webKitLimit), "Fixture app-scheme link did not load.")
         link.tap()
         XCTAssertTrue(waitOrDump(any(app, "appOpenBanner"), timeout: 10, in: app), "App-scheme link did not show the prompt banner.")
         XCTAssertTrue(app.buttons["appOpenBannerOpen"].exists, "Prompt banner has no Open button.")

@@ -20,11 +20,11 @@ final class FindInPageUITests: DCUITestCase {
         server.releasePlain()
 
         let field = app.searchFields.firstMatch
-        if !field.waitForExistence(timeout: 10) { attachTree(app) }
+        if !field.waitForExistence(timeout: Self.webKitLimit) { attachTree(app) }
         XCTAssertTrue(field.exists, "The system find bar did not open.")
         field.typeText("Just")
         let found = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1 of 1")).firstMatch
-        if !found.waitForExistence(timeout: 10) { attachTree(app) }
+        if !found.waitForExistence(timeout: Self.webKitLimit) { attachTree(app) }
         XCTAssertTrue(found.exists, "The find bar did not report the match for 'Just'.")
     }
 }
