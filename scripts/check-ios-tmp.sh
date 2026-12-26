@@ -15,7 +15,7 @@ cat "$OUT/sim.txt"
 udid=${dest##*id=}
 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 || exit 70
 export DESTINATION="$dest"
-scripts/ci/build-for-testing.sh > "$OUT/build-full.log" 2>&1 || { grep -E "error:|BUILD FAILED" build.log | head -30; exit 1; }
+OUT=test-products.zip scripts/ci/build-for-testing.sh > "$OUT/build-full.log" 2>&1 || { grep -E "error:|BUILD FAILED" build.log | head -30; exit 1; }
 echo "build ok"
 status=0
 for shard in unit ui-smoke; do
