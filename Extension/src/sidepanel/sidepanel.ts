@@ -1699,8 +1699,15 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       if (!missing) {
         return true;
       }
+      // Asking again makes the notice of an earlier no out of date.
+      const noticeId = 'voice-not-allowed';
+      const oldNotice = turns.findIndex(turn => turn.id === noticeId);
+      if (oldNotice >= 0) {
+        turns.splice(oldNotice, 1);
+        renderTranscript();
+      }
       if ((await consentDialog.askVoice(missing)) === 'declined') {
-        turns.push({ kind: 'error', id: `voice-not-allowed-${Date.now()}`, text: t('voice.notAllowed') });
+        turns.push({ kind: 'error', id: noticeId, text: t('voice.notAllowed') });
         renderTranscript();
         syncRingAndComposer();
         return false;

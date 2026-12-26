@@ -104,12 +104,14 @@ test('T0-VC-02: declining voice consent starts neither voice nor dictation, says
 
     await ui.consentDialog.getByRole('button', { name: "Don't allow" }).click();
     await expect(ui.consentDialog).toBeHidden();
-    await expect(sp.getByText('Voice did not start because voice audio is not allowed.')).toBeVisible();
+    const notice = sp.getByText('Voice did not start because voice audio is not allowed.');
+    await expect(notice).toBeVisible();
     expect(await outcome(sp)).toEqual({ ...ASKED_AND_NOTHING_STARTED, asks: false });
     expect(await harness.readStorage('local', 'wk_local_consent')).toEqual(before);
 
     await ui.composerMic.click();
     await expect.poll(() => outcome(sp)).toEqual(ASKED_AND_NOTHING_STARTED);
+    await expect(notice).toBeHidden();
     assertNoHarnessErrors(harness);
   } finally {
     await harness.close();
