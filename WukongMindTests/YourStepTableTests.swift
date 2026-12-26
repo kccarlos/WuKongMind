@@ -68,6 +68,24 @@ final class YourStepTableTests: XCTestCase {
         XCTAssertGreaterThan(ran["run_js"] ?? 0, 70)
     }
 
+    /// A script as a report shows it: what it looks up stays, the text it may type goes; unsure, no code at all.
+    func testAScriptIsReportedWithoutTheTextItTypes() {
+        let rows: [(code: String, shown: String?)] = [
+            ("document.querySelector('#save').click()", "document.querySelector('#save').click()"),
+            ("if (/^save$/i.test(b.innerText)) b.click()", "if (/^save$/i.test(b.innerText)) b.click()"),
+            ("const t = `hello ${name}`; a.value = t", "const t = …; a.value = t"),
+            ("setter.call(a, \"it's me\"); a.dispatchEvent(new Event('input'))", "setter.call(a, …); a.dispatchEvent(new Event(…))"),
+            ("a.value = 4111111111111111 // the card", "a.value = …  "),
+            // Checks for the typed text are not lookups.
+            ("a.value = 'my words'; return body.innerText.includes('my words')", "a.value = …; return body.innerText.includes(…)"),
+            ("return a.value.trim() === 'my words'", "return a.value.trim() === …"),
+            // Quotes that cannot be paired: the text could show.
+            ("a.value = `x ${b ? `my words` : ''}`", nil),
+            ("x = y /'/ 2; a.value = 'my words'", nil)
+        ]
+        for row in rows { XCTAssertEqual(YourStep.withoutTypedText(row.code).code, row.shown, row.code) }
+    }
+
     func testALinkIsJudgedByItsWordsAndItsAddress() {
         let context = { (words: String, href: String) in
             YourStepContext(pageURL: "https://shop.example.com/products", target: YourStep.linkTarget(words: words, href: href))

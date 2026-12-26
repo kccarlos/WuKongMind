@@ -125,6 +125,8 @@ final class AgentHandOff {
     private let sessionProvider: @MainActor () -> BrowserAgentSession
     private weak var activeSession: BrowserAgentSession?
     private(set) var runID: UUID?
+    /// The hand-offs `runID` replaced, as they were when stopped: what they did has happened, and nobody was told.
+    private var replaced: [BrowserAgentRun] = []
 
     var agent: BrowserAgentSession { activeSession ?? sessionProvider() }
 
@@ -160,11 +162,14 @@ final class AgentHandOff {
     func start(_ request: String) -> String? {
         var unsent: BrowserAgentRun?
         if let run, run.state.isRunning, let previous = activeSession {
+            replaced.append(run)
             previous.stop()
             // Stopped before its request reached the history: the new run would not know of it.
             if previous.lastPromptUnsent { unsent = run }
             activeSession = nil
             runID = nil
+        } else {
+            replaced = []
         }
         let target = sessionProvider()
         if target.isRunning {
@@ -213,17 +218,53 @@ final class AgentHandOff {
         }
     }
 
-    /// "Never mind": Stop, and what the run had done by then. Nil when no hand-off runs.
+    /// "Never mind": Stop, and what the run and those it replaced had done by then. Nil when no hand-off runs.
     func cancel() -> String? {
         guard let run, run.state.isRunning else { return nil }
+        let worked = replaced + [run]
         (activeSession ?? sessionProvider()).stop()
         runID = nil
         activeSession = nil
-        let steps = run.toolCalls.filter { !$0.isError }.map { step in
-            BrowseText.oneLine("- \(step.toolName): \(step.isRunning ? "had started, may not have taken effect" : step.resultSummary)", limit: 200)
+        replaced = []
+        let all = worked.flatMap(\.toolCalls).map(Self.reportLine)
+        // A long run keeps its latest steps: `ToolRegistry.capSpoken` would cut those.
+        var steps = all[...]
+        while steps.count > 1, steps.reduce(0, { $0 + $1.count }) > Self.maxReportedStepCharacters { steps.removeFirst() }
+        let left = all.count - steps.count
+        return "Request: \(worked.map(\.prompt).joined(separator: " / "))\n"
+            + (steps.isEmpty ? "No step was done before it stopped."
+                : "Steps before it stopped\(left > 0 ? " (\(left) earlier ones not listed)" : ""):\n" + steps.joined(separator: "\n"))
+    }
+
+    private static let maxReportedStepCharacters = 6_000
+    /// Results of a call that never ran.
+    private static let neverRan: Set<String> = ["Declined", "Error: \(ToolRegistry.declinedMessage)", "Cut off"]
+
+    /// One step as the step list has it: the tool, what it was called on, and the result. Typed text is left out.
+    private static func reportLine(_ step: BrowserAgentToolCallRow) -> String {
+        var target = step.argumentSummary
+        var result = step.resultSummary
+        let arguments = try? JSONValue.parseObjectJSON(step.argumentsJSON)
+        if arguments == nil || target.hasPrefix("{") {
+            target = "" // Raw arguments, which may hold anything.
+        } else if step.toolName == "run_js", let code = arguments?["code"]?.stringValue {
+            let shown = YourStep.withoutTypedText(code)
+            let line = BrowseText.oneLine(shown.code ?? "(script not shown)", limit: .max)
+            // What a script does is mostly at its end.
+            target = line.count > 240 ? "\(line.prefix(80)) … \(line.suffix(160))" : line
+            // The page's own answer may repeat it, cut short.
+            if shown.typed.contains(where: { result.contains($0.prefix(12)) }) { result = "…" }
         }
-        return "Request: \(run.prompt)\n"
-            + (steps.isEmpty ? "No step was done before it stopped." : "Steps before it stopped:\n" + steps.joined(separator: "\n"))
+        let state = if step.isRunning {
+            "had started, may not have taken effect"
+        } else if step.isError, !neverRan.contains(result) {
+            "failed, may still have taken effect (\(result))"
+        } else {
+            result
+        }
+        let line = "- \(step.toolName)\(target.isEmpty ? "" : " \(target)"): \(state)"
+        // An address's query may carry typed text too.
+        return BrowseText.oneLine(line.replacingOccurrences(of: #"(https?://[^\s?#]+)[?#][^\s)]*"#, with: "$1", options: .regularExpression), limit: 500)
     }
 
     /// The run's latest step ("Step 2, read_topic topic 42").
@@ -696,7 +737,7 @@ final class VoiceToolBridge {
         case .answered:
             return "Restate the answer in about two sentences and say the sources are on screen. Don't read it out."
         case .cancelled:
-            return "Say in a few words that it stopped before finishing, and what it had and hadn't done, from the content only."
+            return "Say in a few words that it stopped before finishing, and what it had and hadn't done, from the content only. Name the result they wanted (sent, saved, changed), not only the steps. Say that it has not happened only if no step there could have caused it; if one may have, or you cannot tell, say that you are not sure."
         case .noResults:
             return "Nothing matched. Say so and offer to try other words; search in the forum's language."
         case .noSolution:
