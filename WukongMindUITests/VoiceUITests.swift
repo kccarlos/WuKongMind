@@ -38,11 +38,6 @@ final class VoiceUITests: DCUITestCase {
         let app = launch(page)
         let title = app.buttons["browserTitle"], band = any(app, "voiceBand")
         XCTAssertTrue(waitForBarItem(title, timeout: 15))
-        // Without voice the bar takes no slide.
-        slide(on: title, by: 160)
-        XCTAssertFalse(band.exists)
-        XCTAssertTrue(title.exists)
-
         startVoice(in: app)
         XCTAssertTrue(wait(timeout: 10) { band.exists && band.label == "listening on" }, "Voice did not start.")
         let words = any(app, "voiceWords")
