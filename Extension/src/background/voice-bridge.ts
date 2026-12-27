@@ -330,6 +330,14 @@ function isTerminalTaskStatus(status: string): boolean {
   return status === 'completed' || status === 'failed' || status === 'cancelled' || status === 'stopped';
 }
 
+// An address with its query or fragment, with or without a scheme. The cut runs to the end of the line, or of a quoted name,
+// because what follows a "?" may hold raw spaces.
+const ADDRESS_WITH_QUERY =
+  /((?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/|(?<![\p{L}\p{N}.-])(?:(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}|localhost|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(?=[/?#]))[^\s?#”]*)[?#](?=[^\s”])[^”\n]*/giu;
+
+/** A step's text as the voice hears it: an address may carry typed words or a private token after "?" or "#". */
+const withoutAddressQueries = (text: string): string => text.replace(ADDRESS_WITH_QUERY, '$1');
+
 /** What stopped hand-offs did: first what may or may not have happened, then the steps done, the latest ones if there are many. */
 function stoppedWorkLines(tasks: readonly StoredTaskRecord[]): string[] {
   const unsure: string[] = [];
@@ -340,13 +348,14 @@ function stoppedWorkLines(tasks: readonly StoredTaskRecord[]): string[] {
     );
     for (const [stepNumber, action] of Object.entries(startedActions)) {
       if (!known.has(Number(stepNumber))) {
-        unsure.push(`- ${truncateSpoken(action, CANCEL_REPORT_LINE_MAX_CHARS)}`);
+        unsure.push(`- ${truncateSpoken(withoutAddressQueries(action), CANCEL_REPORT_LINE_MAX_CHARS)}`);
       }
     }
     for (const step of steps.filter(({ isError }) => !isError)) {
       const action = startedActions[step.stepNumber];
-      const what = action && action !== step.toolName ? `${action}: ` : '';
-      done.push(`- ${truncateSpoken(`${step.toolName}: ${what}${step.resultSummary}`, CANCEL_REPORT_LINE_MAX_CHARS)}`);
+      const what = action && action !== step.toolName ? `${withoutAddressQueries(action)}: ` : '';
+      const line = `${step.toolName}: ${what}${withoutAddressQueries(step.resultSummary)}`;
+      done.push(`- ${truncateSpoken(line, CANCEL_REPORT_LINE_MAX_CHARS)}`);
     }
   }
   const left = done.length - CANCEL_REPORT_STEPS;
