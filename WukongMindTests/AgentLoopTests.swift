@@ -421,6 +421,141 @@ final class AgentLoopTests: XCTestCase {
         XCTAssertEqual(relaunched.messages.filter { $0.role == .user }.map(\.text), ["First", "Second"])
     }
 
+    // MARK: Text typed while a run works
+
+    private let twoReadsAndAChange = [
+        AgentModelToolCall(id: "a", name: "read_page", arguments: ["mode": .string("text")]),
+        AgentModelToolCall(id: "b", name: "run_js", arguments: ["code": .string("look()")]),
+        AgentModelToolCall(id: "c", name: "run_js", arguments: ["code": .string("change()")])
+    ]
+
+    /// Typed during the second of three steps: the third waits, and the next request has the text after every earlier result.
+    @MainActor
+    func testTextTypedMidRunIsInTheNextRequestAndEarlierResultsStay() async throws {
+        let client = RecordedModelClient([reply("", "tool_use", calls: twoReadsAndAChange), reply("Done.", "end_turn")])
+        let driver = StubDriver()
+        let session = replySession(client, driver: driver)
+        let ran = LockedStrings()
+        driver.onRunJS = { [weak session] code, _, _ in
+            ran.add(code)
+            _ = await session?.add("Only the second floor")
+            return JSExecutionResult(valueJSON: "\"seen\"", consoleOutput: [], error: nil)
+        }
+        await session.sendAndWait("Find a room")
+
+        guard client.recordedRequests.count == 2 else { return XCTFail("\(client.recordedRequests.count) requests") }
+        let messages = client.recordedRequests[1].messages
+        guard case .user(let added)? = messages.last, messages.count == 4, case .toolResults(let results) = messages[2] else {
+            return XCTFail("The added text is not the last message: \(messages)")
+        }
+        XCTAssertTrue(added.hasPrefix("The user added this while you were working:\nOnly the second floor\n"), added)
+        XCTAssertEqual(results.map(\.toolCallID), ["a", "b", "c"], "Every call has its result")
+        XCTAssertTrue(results[0].content.contains("Breaking News"), results[0].content)
+        XCTAssertTrue(results[1].content.contains("seen"), results[1].content)
+        XCTAssertEqual(results.map(\.isError), [false, false, true])
+        XCTAssertTrue(results[2].content.contains(AgentLoop.notRunForAddition), results[2].content)
+        XCTAssertEqual(ran.all, ["look()"], "A step planned without the text does not run")
+        XCTAssertEqual(session.runs.map(\.stepCount), [2])
+        XCTAssertEqual(session.runs[0].additions?.map(\.isTaken), [true])
+        XCTAssertEqual(session.history.dropLast(), messages[...], "The chat keeps what was sent")
+        XCTAssertEqual(session.returnedText, "")
+    }
+
+    /// Two in a row, typed while the model thinks: both arrive, in order, before the step it had just planned.
+    @MainActor
+    func testTwoAdditionsArriveTogetherInOrder() async throws {
+        let client = RecordedModelClient([
+            reply("", "tool_use", calls: [AgentModelToolCall(id: "a", name: "run_js", arguments: ["code": .string("change()")])]),
+            reply("Done.", "end_turn")
+        ])
+        let driver = StubDriver()
+        let session = replySession(client, driver: driver)
+        let ran = LockedStrings()
+        driver.onRunJS = { code, _, _ in
+            ran.add(code)
+            return JSExecutionResult(valueJSON: "1", consoleOutput: [], error: nil)
+        }
+        client.onRequest = { [weak session] turn in
+            guard turn == 1 else { return }
+            _ = await session?.add("Under 100 euros")
+            _ = await session?.add("No, under 80")
+        }
+        await session.sendAndWait("Find a room")
+        guard client.recordedRequests.count == 2, case .user(let added)? = client.recordedRequests[1].messages.last else {
+            return XCTFail("no added text")
+        }
+        XCTAssertTrue(added.contains("the later one wins:\n1. Under 100 euros\n2. No, under 80\n"), added)
+        XCTAssertEqual(ran.all, [])
+        XCTAssertEqual(client.recordedRequests[1].messages.filter { if case .user = $0 { true } else { false } }.count, 2)
+    }
+
+    /// Typed when the answer was already on its way: the answer stays, and the text is the next question.
+    @MainActor
+    func testTextTypedAfterTheLastStepIsTheNextQuestion() async throws {
+        let client = RecordedModelClient([reply("Room 12.", "end_turn"), reply("80 euros.", "end_turn")])
+        let session = replySession(client)
+        client.onRequest = { [weak session] turn in
+            guard turn == 1 else { return }
+            _ = await session?.add("And the price?")
+        }
+        var answers: [String] = []
+        session.onAnswer = { answers.append($0.text) }
+        await session.sendAndWait("Find a room")
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, answers.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(session.runs.map(\.prompt), ["Find a room", "And the price?"])
+        XCTAssertEqual(answers, ["Room 12.", "80 euros."])
+        XCTAssertEqual(session.runs.first?.additions?.isEmpty, true, "It is not shown twice")
+        guard case .user(let next)? = client.recordedRequests.last?.messages.last else { return XCTFail("no question") }
+        XCTAssertTrue(next.hasSuffix("The user's message:\nAnd the price?"), next)
+        XCTAssertEqual(assistantTurns(client.recordedRequests.last?.messages ?? []), ["Room 12."])
+    }
+
+    /// Stop, a failure, a new chat and a quit give waiting text back; none of it runs.
+    @MainActor
+    func testWaitingTextComesBackWhenTheRunEndsWithoutAnAnswer() async throws {
+        let client = RecordedModelClient([reply("never", "end_turn")])
+        let session = replySession(client)
+        client.onRequest = { [weak session] _ in
+            _ = await session?.add("One")
+            _ = await session?.add("Two")
+            try await Task.sleep(for: .seconds(600)) // Until Stop cancels it.
+        }
+        session.send("Find a room")
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, session.runs.last?.additions?.count != 2 { try await Task.sleep(for: .milliseconds(5)) }
+        let saved = session.exportConversation()
+        session.stop()
+        XCTAssertEqual(session.returnedText, "One\nTwo")
+        XCTAssertEqual(session.runs.first?.additions?.isEmpty, true)
+        XCTAssertEqual(client.recordedRequests.count, 1)
+        XCTAssertEqual(session.takeReturnedText(), "One\nTwo")
+        XCTAssertEqual(session.returnedText, "", "Handed over once")
+
+        // The app quit while they waited.
+        let relaunched = replySession(RecordedModelClient([]))
+        relaunched.restoreConversation(try JSONDecoder().decode(
+            SavedAgentConversation.self, from: JSONEncoder().encode(saved)))
+        XCTAssertEqual(relaunched.returnedText, "One\nTwo")
+        XCTAssertEqual(relaunched.runs.first?.additions?.isEmpty, true)
+
+        let failing = RecordedModelClient([.failure(AssistantError.invalidResponse)])
+        let failed = replySession(failing)
+        failing.onRequest = { [weak failed] _ in _ = await failed?.add("Three") }
+        await failed.sendAndWait("Find a room")
+        XCTAssertEqual(failed.returnedText, "Three")
+    }
+
+    /// Nothing to join: the caller starts a run instead.
+    @MainActor
+    func testTextIsAddedOnlyToARunThatIsGoing() async {
+        let session = replySession(RecordedModelClient([reply("Hi.", "end_turn")]))
+        XCTAssertFalse(session.add("Hello"))
+        await session.sendAndWait("Hello")
+        XCTAssertFalse(session.add("More"))
+        XCTAssertEqual(session.returnedText, "")
+    }
+
     private final class LockedStrings: @unchecked Sendable {
         private let lock = NSLock()
         private var values: [String] = []

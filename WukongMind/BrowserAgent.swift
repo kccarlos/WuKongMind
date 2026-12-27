@@ -847,6 +847,8 @@ struct BrowserAgentMessage: Codable, Identifiable, Equatable, Sendable {
     var runID: UUID?
     var isError: Bool
     var createdAt: Date
+    /// What voice heard, when the user edited the sentence (`text` is then what they meant).
+    var originalText: String?
 
     init(
         id: UUID = UUID(),
@@ -865,6 +867,25 @@ struct BrowserAgentMessage: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// A spoken sentence the user edited in the conversation.
+struct SpokenCorrection: Equatable, Sendable {
+    var heard: String
+    var meant: String
+    /// A run was started for what was heard.
+    var startedRun: Bool
+
+    /// For the run that replaces the one started for the misheard sentence.
+    var agentNote: String {
+        """
+        The user corrected the sentence they spoke. The app had heard: "\(heard)". They meant: "\(meant)".
+        Drop the request made from the misheard sentence: do not do, repeat or finish it. What was found for it is above: use \
+        what still helps and don't read it again. A step marked as stopped may still have taken effect; check before you rely on it. \
+        If something already done is not wanted now, undo it if you can. If it can't be undone (something sent, posted, bought or \
+        deleted), say so plainly at the start of your answer; never say or suggest that it was undone or didn't happen.
+        """
+    }
+}
+
 /// One model turn's number, model and tokens. The rows of one turn share it; `isFirstOfTurn` marks
 /// the row that shows the line.
 struct AgentTurnInfo: Codable, Equatable, Sendable {
@@ -877,6 +898,14 @@ struct AgentTurnInfo: Codable, Equatable, Sendable {
 /// How a run picked up the one before it. Optional in saved chats: older ones have none.
 enum RunResumption: String, Codable, Equatable, Sendable {
     case retried, continued
+}
+
+/// What the user typed while the run was working. It waits until the Agent takes it in, before its next step.
+struct RunAddition: Codable, Identifiable, Equatable, Sendable {
+    var id = UUID()
+    var text: String
+    /// The Agent has it.
+    var isTaken = false
 }
 
 struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
@@ -898,6 +927,8 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     var nextSteps: [String]?
     /// Set when this run is the person's Try again or Continue: it adds no bubble, and the card it answers reads as done.
     var resumption: RunResumption?
+    /// Typed while it ran, in order.
+    var additions: [RunAddition]?
 
     init(
         id: UUID, prompt: String, toolCalls: [BrowserAgentToolCallRow], assistantText: String,
@@ -920,6 +951,22 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
             if let resumption = next.resumption { result[run.id] = resumption }
         }
         return result
+    }
+
+    var hasWaitingAddition: Bool { additions?.contains { !$0.isTaken } == true }
+
+    /// The Agent takes in what waits: its texts, in order.
+    mutating func takeAdditions() -> [String] {
+        let texts = (additions ?? []).filter { !$0.isTaken }.map(\.text)
+        for index in (additions ?? []).indices { additions?[index].isTaken = true }
+        return texts
+    }
+
+    /// Removes what the Agent never took in: its texts, in order.
+    mutating func removeWaitingAdditions() -> [String] {
+        let texts = (additions ?? []).filter { !$0.isTaken }.map(\.text)
+        additions?.removeAll { !$0.isTaken }
+        return texts
     }
 
     var stepCount: Int { toolCalls.count }
@@ -1064,6 +1111,13 @@ struct AgentLoopEvents: Sendable {
     /// For every tool result that goes into the history. `executed` is false for calls that were
     /// skipped at the step limit or stopped before they started.
     var onToolResult: @Sendable (AgentModelToolCall, BrowserAgentToolCallRow, _ executed: Bool) async -> Void = { _, _, _ in }
+    /// Asked before each step: the user added something the loop has not taken in yet.
+    var hasAddition: @MainActor @Sendable () -> Bool = { false }
+    /// Asked before each model request, with the history so far: what the user added, as the user turn that
+    /// follows it. Nil when nothing waits.
+    var takeAddition: @MainActor @Sendable ([AgentModelTurn]) -> String? = { _ in nil }
+    /// The turn `takeAddition` gave is in the history.
+    var onAddition: @Sendable (String) async -> Void = { _ in }
 }
 
 /// What `AgentLoop` dispatches tool calls through: `ToolRegistry` in the app, a recorded
@@ -1089,6 +1143,7 @@ extension ToolRegistry: ToolDispatching {}
 struct AgentLoop: Sendable {
     static let stepLimitMessagePrefix = "Stopped at the step limit"
     static let continuePrompt = "Your reply was cut off at the length limit. Continue exactly where it stopped, without repeating anything."
+    static let notRunForAddition = "Not run: the user added a message before this step began."
     static let cutCallResult = "Your reply was cut off, so this call did not run. Send it in smaller parts."
 
     var modelClient: AgentModelClient
@@ -1110,6 +1165,16 @@ struct AgentLoop: Sendable {
         self.maxSteps = max(1, maxSteps)
         self.maxTokensPerTurn = maxTokensPerTurn
         self.wireRecorder = wireRecorder
+    }
+
+    /// The user turn for what was typed while the run worked.
+    static func additionPrompt(_ texts: [String]) -> String {
+        let added = texts.count == 1
+            ? "The user added this while you were working:\n\(texts[0])"
+            : "The user added these while you were working, in this order; where they disagree, the later one wins:\n"
+                + texts.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+        return added + "\n\nGo on with the request and take this into account. If it changes the request, it wins. Keep what you "
+            + "already found and don't repeat finished steps. A call marked \"Not run\" did not happen: make it again only if it is still needed."
     }
 
     static func stepLimitNotice(limit: Int) -> String {
@@ -1162,6 +1227,13 @@ struct AgentLoop: Sendable {
                     toolRows: toolRows,
                     assistantMessages: assistantTexts
                 )
+            }
+
+            // Not in the middle of a reply that is being continued.
+            if cutText.isEmpty, let added = await events.takeAddition(history) {
+                history.append(.user(added))
+                maxModelTurns += 1
+                await events.onAddition(added)
             }
 
             if modelTurnCount >= maxModelTurns {
@@ -1320,6 +1392,24 @@ struct AgentLoop: Sendable {
                                 toolCallID: remaining.id,
                                 toolName: remaining.name,
                                 content: UntrustedWebContent.wrap("Stopped by user.", toolName: remaining.name),
+                                isError: true
+                            )
+                        )
+                    }
+                    break
+                }
+
+                // The user added something: the rest of the batch was planned without it.
+                if await events.hasAddition() {
+                    for remaining in response.toolCalls[callIndex...] {
+                        await events.onToolResult(remaining, Self.syntheticRow(
+                            call: remaining, runID: runID, step: stepsUsed, text: Self.notRunForAddition
+                        ), false)
+                        turnToolResults.append(
+                            AgentModelToolResult(
+                                toolCallID: remaining.id,
+                                toolName: remaining.name,
+                                content: UntrustedWebContent.wrap(Self.notRunForAddition, toolName: remaining.name),
                                 isError: true
                             )
                         )
@@ -1721,6 +1811,14 @@ final class BrowserAgentSession {
     private var lastModelPrompt: String?
     /// See `SavedAgentConversation.lastPromptUnsent`.
     private(set) var lastPromptUnsent = false
+    /// Text typed into a run that ended before taking it in. The composer puts it back in the box.
+    private(set) var returnedText = ""
+    /// Text typed into a run whose answer was already on its way: the next run's question.
+    private var followUp = ""
+    /// The sentence just spoken, which the user can correct. Nil once something was typed after it.
+    private(set) var spokenMessageID: UUID?
+    /// Tells the next run that the sentence behind the last one was misheard.
+    private var correctionNote: String?
     private var lastRepairTarget: ScriptRepairTarget?
     private var activeRepairState: ScriptRepairRunState?
     /// Counts a failed repair for each learned slot the run left `broken`; set per run, called once at its end.
@@ -1805,6 +1903,38 @@ final class BrowserAgentSession {
         await activeTask?.value
     }
 
+    /// Adds typed text to the run that is going. The Agent takes it in before its next step; a run that ends first
+    /// gives it back (`returnedText`), and one that was already answering is followed by a run for it.
+    @discardableResult
+    func add(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, isRunning, let idx = runs.indices.last else { return false }
+        runs[idx].additions = (runs[idx].additions ?? []) + [RunAddition(text: trimmed)]
+        onConversationChanged?()
+        return true
+    }
+
+    /// Hands `returnedText` to the composer, once.
+    func takeReturnedText() -> String {
+        defer { if !returnedText.isEmpty { returnedText = "" } }
+        return returnedText
+    }
+
+    private func giveBack(_ texts: [String]) {
+        guard !texts.isEmpty else { return }
+        returnedText = ComposerDrafts.joined(returnedText, texts.joined(separator: "\n"))
+    }
+
+    private func startFollowUp() {
+        guard !followUp.isEmpty else { return }
+        let text = followUp, runCount = runs.count
+        followUp = ""
+        guard !add(text) else { return }
+        send(text)
+        // Refused (the run limit): the user keeps the text.
+        if runs.count == runCount { giveBack([text]) }
+    }
+
     static func modelPrompt(_ prompt: String, context: String?, attachedBlock: String? = nil) -> String {
         var sections: [String] = []
         if let context, !context.isEmpty {
@@ -1824,8 +1954,27 @@ final class BrowserAgentSession {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard role.isVoice, !trimmed.isEmpty else { return }
         if role == .voiceUser { takeOverConversation() } else { loadConversationIfNeeded() }
-        messages.append(BrowserAgentMessage(role: role, text: trimmed, createdAt: date))
+        let message = BrowserAgentMessage(role: role, text: trimmed, createdAt: date)
+        messages.append(message)
+        if role == .voiceUser { spokenMessageID = message.id }
         onConversationChanged?()
+    }
+
+    /// Replaces the sentence just spoken with what the user meant. When a run came from it, the next run is told so.
+    /// Nil when nothing changed or the sentence can no longer be corrected.
+    func correctSpoken(_ id: UUID, to text: String) -> SpokenCorrection? {
+        let meant = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard id == spokenMessageID, !meant.isEmpty, let idx = messages.firstIndex(where: { $0.id == id }),
+              messages[idx].text != meant else { return nil }
+        let correction = SpokenCorrection(
+            heard: messages[idx].text, meant: meant,
+            startedRun: runs.contains { $0.startedAt >= messages[idx].createdAt }
+        )
+        messages[idx].originalText = messages[idx].originalText ?? messages[idx].text
+        messages[idx].text = meant
+        if correction.startedRun { correctionNote = correction.agentNote }
+        onConversationChanged?()
+        return correction
     }
 
     /// The voice exchange since the last run started, for the model only;
@@ -1850,6 +1999,7 @@ final class BrowserAgentSession {
     func appendLocalReply(prompt: String, reply: String) {
         guard !isRunning else { return }
         takeOverConversation()
+        spokenMessageID = nil
         var run = BrowserAgentRun(
             id: UUID(), prompt: prompt, toolCalls: [], assistantText: reply,
             state: .running(step: 0, maxSteps: maxSteps), tokenUsage: .zero, startedAt: Date(), duration: 0
@@ -1880,6 +2030,8 @@ final class BrowserAgentSession {
         Self.finish(run: &runs[idx], as: endState, duration: duration)
         guard wasRunRunning, !runs[idx].state.isRunning else { return }
         retry = nil
+        let notTaken = runs[idx].removeWaitingAdditions()
+        if case .completed = runs[idx].state { followUp = notTaken.joined(separator: "\n") } else { giveBack(notTaken) }
         if idx == runs.count - 1 {
             switch runs[idx].state {
             case .stepLimitReached, .failed: crossSite?.end(keepingReads: true)
@@ -1980,6 +2132,8 @@ final class BrowserAgentSession {
             stop()
         }
         crossSite = nil
+        spokenMessageID = nil
+        correctionNote = nil
         var normalizedRuns = saved.runs
         for runIdx in normalizedRuns.indices {
             let target: BrowserAgentRunState = if case .running(let step, _) = normalizedRuns[runIdx].state {
@@ -1988,6 +2142,7 @@ final class BrowserAgentSession {
                 normalizedRuns[runIdx].state
             }
             Self.finish(run: &normalizedRuns[runIdx], as: target)
+            giveBack(normalizedRuns[runIdx].removeWaitingAdditions())
         }
 
         messages = saved.messages
@@ -2081,6 +2236,10 @@ final class BrowserAgentSession {
         }
         onWillResetConversation?()
         crossSite = nil
+        if !followUp.isEmpty { giveBack([followUp]) }
+        followUp = ""
+        spokenMessageID = nil
+        correctionNote = nil
         messages = []
         runs = []
         history = []
@@ -2142,6 +2301,7 @@ final class BrowserAgentSession {
         }
 
         if appendUserMessage {
+            if origin != .voice { spokenMessageID = nil }
             messages.append(BrowserAgentMessage(role: .user, text: visiblePrompt))
         }
 
@@ -2263,6 +2423,8 @@ final class BrowserAgentSession {
                 self.lastContextURL = pageMeta.url
                 var parts = [context]
                 if let voiceBlock { parts.append(voiceBlock) }
+                if let note = self.correctionNote { parts.append(note) }
+                self.correctionNote = nil
                 // A model prompt with context already ends with "The user's message:".
                 if let modelPrompt, modelPrompt != userPrompt {
                     parts.append(modelPrompt)
@@ -2345,6 +2507,23 @@ final class BrowserAgentSession {
                 }
             )
 
+            events.hasAddition = { [weak self] in
+                guard let self, self.activeGeneration == generation else { return false }
+                return self.runs.first { $0.id == runID }?.hasWaitingAddition == true
+            }
+            events.takeAddition = { [weak self] history in
+                guard let self, self.activeGeneration == generation,
+                      let runIdx = self.runs.firstIndex(where: { $0.id == runID }), self.runs[runIdx].hasWaitingAddition else { return nil }
+                let texts = self.runs[runIdx].takeAdditions()
+                texts.forEach(crossSite.add(prompt:))
+                let turn = AgentLoop.additionPrompt(texts)
+                self.history = history + [.user(turn)]
+                self.onConversationChanged?()
+                return turn
+            }
+            events.onAddition = { text in
+                await taskRecords?.append(taskID: taskID, .addition(text, time: Date()))
+            }
             events.onModelRequest = { turn, system, history, tools in
                 guard let taskRecords else { return }
                 let pageURL = await pageDriver.currentPageMetadata().url
@@ -2439,6 +2618,7 @@ final class BrowserAgentSession {
                         ))
                     }
                     await self.closeTask(taskID: taskID, runID: runID, outcome: "completed", duration: duration)
+                    self.startFollowUp()
 
                 case .stepLimitReached(let limit, let notice, let duration):
                     let finalState = BrowserAgentRunState.stepLimitReached(limit: limit)

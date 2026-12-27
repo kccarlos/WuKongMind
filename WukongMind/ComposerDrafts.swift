@@ -4,6 +4,8 @@ import SwiftUI
 enum ComposerCommand {
     /// Put text in the box and focus it (a suggestion that fills the box).
     case fill(String)
+    /// Edit a spoken sentence in the box; what was in it comes back afterwards.
+    case correct(BrowserAgentMessage)
     case focus
     case blur
     /// Close the microphone and drop the words heard.

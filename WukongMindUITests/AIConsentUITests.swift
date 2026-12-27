@@ -19,6 +19,7 @@ final class AIConsentUITests: DCUITestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.label, "Send microphone audio to Google AI Studio?")
         for line in [
+            "Live microphone audio while a voice session is active, and what you type to correct it",
             "The title and site name of each page you view while voice is on",
             "The last three rounds of your typed chat, with the answers",
             "Titles of up to eight older chats, and the passages found when you ask about one"

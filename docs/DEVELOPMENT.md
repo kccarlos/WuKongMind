@@ -582,6 +582,7 @@ runs are labeled as Apple Intelligence runs and it is the selected provider.
 | `-dc-voice-clock` | With `-dc-voice-fake`: voice's clock stands still until the UI test moves it on (`moveVoiceClock()`); the first step is the quiet that lets voice rest. Without it the fake session never goes quiet. |
 | `-dc-ring-tip` | Shows the gold ring's one-time tip again. Other `-dc-` launches never show it. |
 | `-dc-no-wukong` | With `-dc-bar-morph-fixture`: Settings > Voice > Show Wukong is off. |
+| `-dc-voice-fake-hears <sentence>` | With `-dc-voice-fake`: after the greeting the session hears this sentence, once, and hands it off to the Agent. |
 | `-dc-add-forum` | Opens the Add forum sheet. |
 | `-dc-bar top\|bottom` | Browser bar position for this launch. |
 | `-dc-content-blocking off` | Turns ad and tracker blocking off for this launch (settings unchanged). Blocking is off by default; turn it on in Settings › Browser or from the address-bar shield. |

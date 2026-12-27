@@ -142,7 +142,7 @@ struct VoiceConsentPage: View {
                         Text("What WukongMind may send", comment: "Live voice consent: heading above the list of what may be sent")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        ConsentBullet(Text("Live microphone audio while a voice session is active", comment: "Live voice consent: what is sent"))
+                        ConsentBullet(Text("Live microphone audio while a voice session is active, and what you type to correct it", comment: "Live voice consent: what is sent"))
                         ConsentBullet(Text("The title and site name of each page you view while voice is on", comment: "Live voice consent: what is sent"))
                         ConsentBullet(Text("The web page content you ask about, and on forums the topic you have open", comment: "Live voice consent: what is sent"))
                         ConsentBullet(Text("The last three rounds of your typed chat, with the answers", comment: "Live voice consent: what may be sent when voice starts; a round is one message and its answer"))

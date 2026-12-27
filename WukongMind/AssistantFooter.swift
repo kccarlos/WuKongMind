@@ -43,6 +43,8 @@ struct AssistantFooter: View {
     @State private var dictation = DictationController(backend: DictationBackends.make())
     /// Dictation paused the podcast and owes it a resume.
     @State private var dictationSuspendedPodcast = false
+    /// The spoken sentence being edited in the box, and what the box held before.
+    @State private var correcting: (id: UUID, kept: String)?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.composerBottomInset) private var bottomInset
@@ -97,10 +99,16 @@ struct AssistantFooter: View {
                     .transition(.opacity)
             }
 
+            if correcting != nil {
+                CorrectionBanner { endCorrection() }
+                    .modifier(WukongClearance())
+                    .transition(.opacity)
+            }
+
             AssistantComposer(
                 draft: draft,
                 isRunning: session.isRunning,
-                onSend: { send(draft.text) },
+                onSend: { if correcting == nil { send(draft.text) } else { sendCorrection() } },
                 onStop: { session.stop() },
                 isBusy: dictation.isBusy,
                 isListening: dictation.isListening,
@@ -108,7 +116,11 @@ struct AssistantFooter: View {
                 onStopDictation: { dictation.toggle(voiceBusy: false) },
                 canTalk: app.voiceProvider != nil,
                 isTalking: voice.isActive,
-                onTalk: { voice.toggle() }
+                onTalk: {
+                    // The keyboard pauses a session: it goes before one starts.
+                    draft.isFocused = false
+                    voice.toggle()
+                }
             )
             // His feet on the box's top edge; his head may stand out over the strip, which keeps its height.
             .overlay(alignment: .topLeading) {
@@ -147,10 +159,23 @@ struct AssistantFooter: View {
             if focused { session.dismissDoneLine() }
         }
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: dictation.failure)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: correcting?.id)
         // A question kept for later (Shortcuts, examples) lands in the composer.
         .onChange(of: drafts.goal, initial: true) { _, goal in
             if !goal.isEmpty { takeWaitingText() }
         }
+        // Added to a run that ended before the Agent read it: it is the user's again.
+        .onChange(of: session.returnedText, initial: true) { _, text in
+            guard !text.isEmpty else { return }
+            let returned = session.takeReturnedText()
+            if let kept = correcting?.kept {
+                correcting?.kept = ComposerDrafts.joined(returned, kept)
+            } else {
+                draft.set(ComposerDrafts.joined(returned, draft.text))
+            }
+        }
+        // Another tab's chat has another sentence.
+        .onChange(of: ObjectIdentifier(session)) { endCorrection() }
         .onAppear {
             // Typing, or a write that isn't dictation's: the microphone gives way.
             draft.onDictationOverridden = { [dictation] in
@@ -158,10 +183,11 @@ struct AssistantFooter: View {
             }
             takeWaitingText()
             drafts.handler = { perform($0) }
-            drafts.boxText = { draft.text }
+            drafts.boxText = { correcting?.kept ?? draft.text }
         }
         .onDisappear {
             onFocusChange(false)
+            endCorrection()
             stopDictation(keepingText: true)
             // The microphone does not outlive the box.
             if dictation.isBusy || dictation.phase == .finishing { dictation.cancel() }
@@ -203,7 +229,14 @@ struct AssistantFooter: View {
     private func perform(_ command: ComposerCommand) {
         switch command {
         case .fill(let text):
+            endCorrection()
             draft.set(text)
+            draft.isFocused = true
+        case .correct(let message):
+            endCorrection()
+            stopDictation(keepingText: true)
+            correcting = (message.id, draft.text)
+            draft.set(message.text)
             draft.isFocused = true
         case .focus:
             draft.isFocused = true
@@ -212,6 +245,7 @@ struct AssistantFooter: View {
         case .stopDictation:
             stopDictation(keepingText: false)
         case .send(let text, let block):
+            endCorrection()
             send(text, attachedBlock: block)
         }
     }
@@ -220,7 +254,7 @@ struct AssistantFooter: View {
     /// all take this one path, with no hand-off context.
     private func send(_ text: String, attachedBlock: String? = nil) {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty, !session.isRunning else { return }
+        guard !prompt.isEmpty else { return }
         // Sending takes what is in the box; the microphone closes.
         stopDictation(keepingText: false)
         switch onSend(prompt, attachedBlock) {
@@ -233,6 +267,26 @@ struct AssistantFooter: View {
         case .blocked:
             break
         }
+    }
+
+    // MARK: Correcting a spoken sentence
+
+    private func sendCorrection() {
+        guard let id = correcting?.id else { return }
+        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Sent as it was: nothing to correct.
+        let isChanged = session.messages.first { $0.id == id }?.text != text
+        DCHaptics.tap()
+        endCorrection()
+        if isChanged, !app.correctSpoken(id, to: text) { draft.set(ComposerDrafts.joined(text, draft.text)) }
+    }
+
+    /// The box gets back what it held before the edit.
+    private func endCorrection() {
+        guard let kept = correcting?.kept else { return }
+        correcting = nil
+        draft.set(kept)
+        draft.isFocused = false
     }
 
     // MARK: Dictation
@@ -281,5 +335,32 @@ struct AssistantFooter: View {
             draft.endDictation()
             dictation.cancel()
         }
+    }
+}
+
+/// Over the box while it holds a spoken sentence: what an edit does, and the way out.
+private struct CorrectionBanner: View {
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: DCTheme.space2) {
+            Text("Editing what you said", comment: "Over the composer while the user corrects a sentence voice misheard")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(DCTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("correctionBanner")
+            Spacer(minLength: 0)
+            Button(action: onCancel) {
+                Text("Cancel")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(DCTheme.goldInk)
+                    .frame(minWidth: DCTheme.controlHeight, minHeight: DCTheme.controlHeight, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("correctionCancel")
+        }
+        // The box and the keyboard need the room at the largest sizes.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }

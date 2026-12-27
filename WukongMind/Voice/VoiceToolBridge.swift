@@ -127,6 +127,8 @@ final class AgentHandOff {
     private(set) var runID: UUID?
     /// The hand-offs `runID` replaced, as they were when stopped: what they did has happened, and nobody was told.
     private var replaced: [BrowserAgentRun] = []
+    /// The user's saved keys, which no typed text may take to the voice provider.
+    var secrets: () -> [String] = { [] }
 
     var agent: BrowserAgentSession { activeSession ?? sessionProvider() }
 
@@ -167,14 +169,15 @@ final class AgentHandOff {
     whether to. If you cannot see their words, go by the request.
     """
 
-    /// Nil once a run has started, else why none did.
-    func start(_ request: String) -> String? {
+    /// Nil once a run has started, else why none did. `corrects`: the request replaces a misheard one, which must not be
+    /// carried on.
+    func start(_ request: String, corrects: Bool = false) -> String? {
         var unsent: BrowserAgentRun?
         if let run, run.state.isRunning, let previous = activeSession {
             replaced.append(run)
             previous.stop()
             // Stopped before its request reached the history: the new run would not know of it.
-            if previous.lastPromptUnsent { unsent = run }
+            if previous.lastPromptUnsent, !corrects { unsent = run }
             activeSession = nil
             runID = nil
         } else {
@@ -240,7 +243,9 @@ final class AgentHandOff {
         var steps = all[...]
         while steps.count > 1, steps.reduce(0, { $0 + $1.count }) > Self.maxReportedStepCharacters { steps.removeFirst() }
         let left = all.count - steps.count
-        return "Request: \(worked.map(\.prompt).joined(separator: " / "))\n"
+        // A corrected request was typed.
+        let requests = worked.map { VoiceChatSecrets.removed(from: $0.prompt, known: secrets()) }
+        return "Request: \(requests.joined(separator: " / "))\n"
             + (steps.isEmpty ? "No step was done before it stopped."
                 : "Steps before it stopped\(left > 0 ? " (\(left) earlier ones not listed)" : ""):\n" + steps.joined(separator: "\n"))
     }
@@ -638,6 +643,11 @@ final class VoiceToolBridge {
             self.handOffTask = nil
             self.onBriefing?(Self.handOffBriefing(outcome, request: request))
         }
+    }
+
+    /// The app itself handed off the sentence the user corrected; its answer is briefed like any other.
+    func watchCorrectedHandOff(_ request: String) {
+        if let navigator { watchHandOff(request, navigator: navigator) }
     }
 
     static func handOffBriefing(_ outcome: VoiceHandOffOutcome, request: String) -> VoiceBriefing {
