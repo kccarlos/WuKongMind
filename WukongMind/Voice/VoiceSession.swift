@@ -1085,6 +1085,7 @@ final class VoiceSession: ObservableObject {
         earlySpeech.forEach { send(.audio($0)) }
         earlySpeech = []
         sentAudioThisTurn = true
+        userTookATurn = true
         lastActivityAt = clock.now
         if !gateOpen { comfortNoise = (clock.now, 0) }
     }

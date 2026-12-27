@@ -40,9 +40,10 @@ extension AppModel {
         )
     }
 
-    /// A finished answer this long is always saved to History, so without its record it was deleted there.
+    /// A finished answer that History saves (long, or citing a source) was deleted there when it has no record.
     private func isDeletedFromHistory(_ run: BrowserAgentRun) -> Bool {
-        guard case .completed = run.state, Self.shouldSaveAnswer(text: run.assistantText, sourceCount: 0) else { return false }
+        guard case .completed = run.state,
+              Self.shouldSaveAnswer(text: run.assistantText, shapes: run.toolCalls.compactMap(\.shape)) else { return false }
         return !agentRuns.contains { Self.isRecord($0, of: run) }
     }
 

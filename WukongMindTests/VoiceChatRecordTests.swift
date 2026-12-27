@@ -125,6 +125,29 @@ final class VoiceChatRecordTests: XCTestCase {
         session.stop()
     }
 
+    /// A short answer is saved too when it cites a source; the link alone, with no forum result, cites none.
+    func testAShortAnswerWithASourceDeletedFromHistoryIsGone() async throws {
+        let app = makeApp()
+        let link = "See [the thread](https://forum.example/t/fans/1001)."
+        var cited = run(1, "Question cited", link)
+        var row = BrowserAgentToolCallRow(
+            callID: "c", runID: cited.id, stepNumber: 1, toolName: "read_topic", argumentSummary: "", argumentsJSON: "{}", isRunning: false
+        )
+        row.shape = .thread(ThreadShape(id: "1001", title: "Fans", url: "https://forum.example/t/fans/1001", posts: []))
+        cited.toolCalls = [row]
+        setChat(app, [cited, run(2, "Question linked", link)])
+        XCTAssertEqual(app.agentRuns.map(\.goal), ["Question cited"])
+        let session = try await connected(app)
+        XCTAssertTrue(note(0).contains("Question cited") && note(0).contains("Question linked"), note(0))
+
+        app.deleteAgentRun(id: try XCTUnwrap(app.agentRuns.first).id)
+        await session.reconnect(.refresh)
+        session.receive(Data(#"{"setupComplete":{}}"#.utf8))
+        XCTAssertTrue(note(1).contains("Question linked"), note(1))
+        XCTAssertFalse(note(1).contains("Question cited"), note(1))
+        session.stop()
+    }
+
     // MARK: Secrets
 
     func testSentencesWithSecretsAreGone() async throws {
@@ -199,6 +222,30 @@ final class VoiceChatRecordTests: XCTestCase {
         session.stop()
     }
 
+    /// What the user said while the session connected goes out after setup, and a tool call may answer it.
+    func testSpeechFromBeforeTheSetupAllowsAToolCall() async throws {
+        let app = makeApp()
+        setChat(app, [run(1, "Question marigold", "Reply")])
+        saveAnswer(app, "Older marigold", "marigold", daysAgo: 1)
+        for spoke in [false, true] {
+            transports = []
+            let session = try makeSession(app).get()
+            await session.start()
+            if spoke {
+                session.captureGate(open: true)
+                session.microphoneFrame(Data(repeating: 1, count: 1280))
+            }
+            session.receive(Data(#"{"setupComplete":{}}"#.utf8))
+            XCTAssertTrue(note(0).contains("Question marigold"), note(0))
+            XCTAssertEqual(transports[0].messages.contains(where: \.isAudio), spoke)
+            call(session, id: "tool", name: "look_up_chats", arguments: #"{"words":"marigold"}"#)
+            let answer = try await response("tool")
+            XCTAssertEqual(answer.contains("has not asked for anything yet"), !spoke, answer)
+            XCTAssertEqual(answer.contains(#""status":"found""#), spoke, answer)
+            session.stop()
+        }
+    }
+
     // MARK: Look-up
 
     func testLookUpReturnsAtMostFiveShortPassagesAndIsAnnounced() async throws {
@@ -271,7 +318,7 @@ final class VoiceChatRecordTests: XCTestCase {
         app.browserAgent.restoreConversation(SavedAgentConversation(messages: [], runs: runs, tokenUsage: .zero, history: []))
         for run in runs {
             app.saveAgentAnswer(BrowserAgentAnswer(
-                question: run.prompt, text: run.assistantText, shapes: [], provider: .gemini, model: "m", origin: run.origin,
+                question: run.prompt, text: run.assistantText, shapes: run.toolCalls.compactMap(\.shape), provider: .gemini, model: "m", origin: run.origin,
                 pageURL: "https://a.example/", startedAt: run.startedAt
             ))
         }
