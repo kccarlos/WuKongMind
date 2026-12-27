@@ -257,7 +257,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(wait(timeout: 5) { pill.exists && pill.frame.maxY <= app.keyboards.firstMatch.frame.minY }, "The pill is not above the keyboard.")
         XCTAssertTrue(band.exists)
-        XCTAssertTrue(wait(timeout: 5) { words.frame.maxY <= band.frame.minY }, "The words are behind the keyboard: \(words.frame) \(band.frame)")
+        XCTAssertTrue(wait(timeout: 5) { words.exists && words.frame.maxY <= band.frame.minY }, "The words are behind the keyboard.")
     }
 
     func testPageFormKeyboardFreezesProgressAndKeepsRestBottomInset() throws {
