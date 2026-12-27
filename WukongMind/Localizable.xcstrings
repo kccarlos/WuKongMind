@@ -853,6 +853,23 @@
         }
       }
     },
+    "%lld more" : {
+      "comment" : "Corner of a card that waits for the person's answer: how many more requests come after this one",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还有 %lld 件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還有 %lld 件"
+          }
+        }
+      }
+    },
     "%lld new" : {
       "comment" : "Badge: number of new replies in a followed topic\nBadge: number of new replies in a watched topic",
       "localizations" : {
@@ -9690,6 +9707,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Done, continue" : {
+      "comment" : "Your step card button for a password, code, payment or private field: the person filled it in on the page, the Agent resumes",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填好了，继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填好了，繼續"
           }
         }
       }
@@ -22842,6 +22876,23 @@
         }
       }
     },
+    "Tab closed. Nothing was sent." : {
+      "comment" : "Toast after closing a tab while a card asked to send something to another site: the request is void",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页已关闭。没有发送任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分頁已關閉。沒有傳送任何內容。"
+          }
+        }
+      }
+    },
     "Tabs" : {
       "comment" : "Browser bar button opening the tab overview",
       "localizations" : {
@@ -23521,6 +23572,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "操作已取消。"
+          }
+        }
+      }
+    },
+    "The page changed. Nothing was sent." : {
+      "comment" : "Toast when the page changed while a card asked to send something to another site: the request is void",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页面已变化。没有发送任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頁面已變更。沒有傳送任何內容。"
           }
         }
       }
@@ -27990,6 +28058,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請在頁面上完成,然後點按「繼續」。代理看不到你輸入的內容。"
+          }
+        }
+      }
+    },
+    "Do it on the page, then press “Done, continue”. The Agent won't see what you type." : {
+      "comment" : "Your step card help line for a password, code, payment or private field; the quoted words are the button's",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在页面上完成,然后点按“填好了，继续”。代理看不到你输入的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在頁面上完成,然後點按「填好了，繼續」。代理看不到你輸入的內容。"
           }
         }
       }

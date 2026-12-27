@@ -11,15 +11,14 @@ struct AgentCrossSiteCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DCTheme.spacingS) {
-            Label {
-                Text("Another site", comment: "Cross-site card kicker above the heading")
-            } icon: {
-                Image(systemName: "arrow.up.right.square")
-                    .font(.system(size: glyphSize, weight: .semibold))
+            AgentCardKicker(behind: gate.waitingBehind) {
+                Label {
+                    Text("Another site", comment: "Cross-site card kicker above the heading")
+                } icon: {
+                    Image(systemName: "arrow.up.right.square")
+                        .font(.system(size: glyphSize, weight: .semibold))
+                }
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(DCTheme.goldInk)
-            .accessibilityHidden(true)
             Text(confirmation.question)
                 .font(.headline)
                 .foregroundStyle(DCTheme.ink)
@@ -40,30 +39,33 @@ struct AgentCrossSiteCard: View {
                     .background(DCTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous))
                     .accessibilityIdentifier("agentCrossSitePreview")
             }
-            Button {
-                gate.resolve(confirmation.id, answer: .once)
-            } label: {
-                Text("Allow once", comment: "Cross-site card button: let this one send go ahead").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(DCButtonStyle(role: .primary, fullWidth: true))
-            .accessibilityIdentifier("agentCrossSiteOnce")
-            if confirmation.offersGrant {
+            Group {
                 Button {
-                    gate.resolve(confirmation.id, answer: .task)
+                    gate.tap(confirmation.id, .once)
                 } label: {
-                    Text("Allow for this task on \(receiver)", comment: "Cross-site card button: allow sends to this host until the run ends. The placeholder is a host name")
-                        .frame(maxWidth: .infinity)
+                    Text("Allow once", comment: "Cross-site card button: let this one send go ahead").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(DCButtonStyle(role: .secondary, fullWidth: true))
-                .accessibilityIdentifier("agentCrossSiteTask")
+                .buttonStyle(DCButtonStyle(role: .primary, fullWidth: true))
+                .accessibilityIdentifier("agentCrossSiteOnce")
+                if confirmation.offersGrant {
+                    Button {
+                        gate.tap(confirmation.id, .task)
+                    } label: {
+                        Text("Allow for this task on \(receiver)", comment: "Cross-site card button: allow sends to this host until the run ends. The placeholder is a host name")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(DCButtonStyle(role: .secondary, fullWidth: true))
+                    .accessibilityIdentifier("agentCrossSiteTask")
+                }
+                Button {
+                    gate.tap(confirmation.id, .deny)
+                } label: {
+                    Text("Don't allow", comment: "Confirmation card button that stops the Agent from going ahead").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(DCButtonStyle(role: .quiet, fullWidth: true))
+                .accessibilityIdentifier("agentCrossSiteDeny")
             }
-            Button {
-                gate.resolve(confirmation.id, answer: .deny)
-            } label: {
-                Text("Don't allow", comment: "Confirmation card button that stops the Agent from going ahead").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(DCButtonStyle(role: .quiet, fullWidth: true))
-            .accessibilityIdentifier("agentCrossSiteDeny")
+            .disabled(gate.takesTaps != confirmation.id)
         }
         .padding(DCTheme.spacingM)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Observation
 import SwiftUI
@@ -21,14 +22,27 @@ struct AgentConfirmation: Identifiable, Equatable, Sendable {
     var sendsTo: String? = nil
     /// The page's host, named on the cross-site card ("You are on ...").
     var pageHost: String? = nil
+    /// The page a cross-site send was asked on: another page there makes the request void.
+    var pageURL: String? = nil
     /// The cross-site card also offers "Allow for this task on <host>".
     var offersGrant = false
     /// Set for an `ask_user_step`: the model's own instruction, cleaned. It is the card's heading and the tool row's second
     /// line, but never the audit line (that holds `question`, the kind heading).
     var label: String?
+
+    /// These two cards come up over the page by themselves (`ApprovalCardRise`); the ordinary one waits in the conversation.
+    var risesOverPage: Bool { kind != nil || sendsTo != nil }
 }
 
 extension YourStepKind {
+    /// The person fills something in: the card's button says so.
+    var isFilledIn: Bool {
+        switch self {
+        case .password, .code, .payment, .private: true
+        case .permission, .prompt, .handover: false
+        }
+    }
+
     /// The kind fallback heading (design-your-step.md, "Wording"): the card's heading, and the audit line's text.
     var heading: String {
         switch self {
@@ -60,7 +74,8 @@ extension YourStepKind {
 enum AgentAnswer: Sendable { case once, task, deny }
 
 /// An `@Observable` queue of pending confirmations. The tool awaits `ask`; the
-/// transcript renders `pending`.
+/// person sees `current`, one at a time. Every answer, a tap or any other, ends in `finish`,
+/// which lets one through per request.
 @MainActor
 @Observable
 final class AgentConfirmationGate {
@@ -68,8 +83,65 @@ final class AgentConfirmationGate {
     @ObservationIgnored private var continuations: [UUID: CheckedContinuation<AgentAnswer, Error>] = [:]
     /// Called when a confirmation card is queued so chrome can reveal the waiting state.
     @ObservationIgnored var onAsk: ((AgentConfirmation) -> Void)?
-    /// Called with the question and the answer ("allowed", "declined", "continued" for a Your step, or "stopped").
+    /// Called with the question and the answer ("allowed", "declined", "continued" for a Your step, "stopped", or
+    /// "page changed").
     @ObservationIgnored var onAnswer: ((_ tool: String, _ question: String, _ answer: String) -> Void)?
+    /// Called when a send became void because its page changed.
+    @ObservationIgnored var onVoid: (() -> Void)?
+    /// Whether two addresses are one page; the app adds the place in one topic, which some forums write into the address
+    /// while the page is scrolled.
+    @ObservationIgnored var isSamePage: (URL, URL) -> Bool = PageContext.samePage
+    /// Follows the tab's page for `pageChanged`.
+    @ObservationIgnored var pageWatch: AnyCancellable?
+
+    /// The one request on screen: the oldest.
+    var current: AgentConfirmation? { pending.first }
+    /// How many wait behind it.
+    var waitingBehind: Int { max(0, pending.count - 1) }
+
+    /// A card just come up takes no taps for this long: the finger was on its way to something else.
+    static let tapGuard = Duration.milliseconds(500)
+    /// The card of this request is up / was pushed down unanswered.
+    @ObservationIgnored var onCardShown: ((UUID) -> Void)?
+    @ObservationIgnored var onCardPushedDown: ((UUID) -> Void)?
+    /// A yes was tapped. Return true to answer later with `resolve` (a hold before sending); without this hook, or with
+    /// false, the tap answers now. A no is never held.
+    @ObservationIgnored var onConfirmTapped: ((UUID, AgentAnswer) -> Bool)?
+    /// How the guard waits; tests replace it.
+    @ObservationIgnored var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// The request whose card takes taps now.
+    private(set) var takesTaps: UUID?
+    @ObservationIgnored private var guardTask: Task<Void, Never>?
+
+    /// The card of `id` is up, from now on for the person to read.
+    func cardShown(_ id: UUID) {
+        guardTask?.cancel()
+        takesTaps = nil
+        onCardShown?(id)
+        guardTask = Task { [weak self, sleep] in
+            guard (try? await sleep(Self.tapGuard)) != nil, !Task.isCancelled else { return }
+            self?.takesTaps = id
+        }
+    }
+
+    /// A tap on the card: counts only for the request on screen, once its guard is over.
+    func tap(_ id: UUID, _ answer: AgentAnswer) {
+        guard takesTaps == id, current?.id == id else { return }
+        if answer != .deny, onConfirmTapped?(id, answer) == true { return }
+        finish(id, result: .success(answer))
+    }
+
+    /// The page went to `url`: a send asked on another page is void. A Your step stays, as doing it often moves the page.
+    func pageChanged(to url: URL?) {
+        let void = pending.filter { item in
+            guard item.sendsTo != nil, let asked = item.pageURL.flatMap(URL.init(string:)) else { return false }
+            guard let url else { return true }
+            return !isSamePage(asked, url)
+        }
+        guard !void.isEmpty else { return }
+        for item in void { finish(item.id, result: .failure(CrossSiteGate.pageChanged)) }
+        onVoid?()
+    }
 
     /// Waits for the person. Returns true for Allow, false for Don't allow, and
     /// throws `CancellationError` when the run is stopped first.
@@ -78,9 +150,9 @@ final class AgentConfirmationGate {
     }
 
     /// The cross-site card: Allow once, Allow for this task (when `offersGrant`) and Don't allow.
-    func askCrossSite(tool: String, receiver: String, pageHost: String?, detail: String?, offersGrant: Bool) async throws -> AgentAnswer {
+    func askCrossSite(tool: String, receiver: String, pageURL: String, detail: String?, offersGrant: Bool) async throws -> AgentAnswer {
         let question = String(localized: "This sends data to \(receiver)", comment: "Confirmation card: the Agent wants to send page data to another site. The placeholder is its host name")
-        return try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: question, detail: detail, sendsTo: receiver, pageHost: pageHost, offersGrant: offersGrant))
+        return try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: question, detail: detail, sendsTo: receiver, pageHost: URL(string: pageURL)?.host, pageURL: pageURL, offersGrant: offersGrant))
     }
 
     /// Hands a step to the person: waits for Continue and throws `CancellationError` when the run is stopped first.
@@ -106,6 +178,7 @@ final class AgentConfirmationGate {
         }
     }
 
+    /// An answer that is not a tap on the card.
     func resolve(_ id: UUID, allow: Bool) {
         // A Your step has no Deny: only Continue resolves it.
         if !allow, pending.first(where: { $0.id == id })?.kind != nil { return }
@@ -130,8 +203,8 @@ final class AgentConfirmationGate {
         switch result {
         case .success(let answer):
             onAnswer?(item.tool, item.question, item.kind != nil ? "continued" : answer == .once ? "allowed" : answer == .task ? "allowed for this task" : "declined")
-        case .failure:
-            onAnswer?(item.tool, item.question, "stopped")
+        case .failure(let error):
+            onAnswer?(item.tool, item.question, error is CancellationError ? "stopped" : "page changed")
         }
         continuation.resume(with: result)
     }
@@ -144,6 +217,8 @@ struct AgentConfirmationCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DCTheme.spacingM) {
+            AgentCardsBehind(count: gate.waitingBehind)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             Text(confirmation.question)
                 .font(.headline)
                 .foregroundStyle(DCTheme.ink)
@@ -158,20 +233,21 @@ struct AgentConfirmationCard: View {
             }
             HStack(spacing: DCTheme.spacingS) {
                 Button {
-                    gate.resolve(confirmation.id, allow: true)
+                    gate.tap(confirmation.id, .once)
                 } label: {
                     Text("Allow", comment: "Confirmation card button that lets the Agent go ahead")
                 }
                 .buttonStyle(DCButtonStyle(role: .primary))
                 .accessibilityIdentifier("agentConfirmAllow")
                 Button {
-                    gate.resolve(confirmation.id, allow: false)
+                    gate.tap(confirmation.id, .deny)
                 } label: {
                     Text("Don't allow", comment: "Confirmation card button that stops the Agent from going ahead")
                 }
                 .buttonStyle(DCButtonStyle(role: .secondary))
                 .accessibilityIdentifier("agentConfirmDeny")
             }
+            .disabled(gate.takesTaps != confirmation.id)
         }
         .padding(DCTheme.spacingM)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -189,6 +265,64 @@ struct AgentConfirmationCard: View {
     }
 }
 
+/// The card of one request, by its kind. The conversation and the approval drawer both show this.
+struct AgentRequestCard: View {
+    let confirmation: AgentConfirmation
+    let gate: AgentConfirmationGate
+
+    var body: some View {
+        if confirmation.kind != nil {
+            AgentYourStepCard(confirmation: confirmation, gate: gate)
+        } else if confirmation.sendsTo != nil {
+            AgentCrossSiteCard(confirmation: confirmation, gate: gate)
+        } else {
+            AgentConfirmationCard(confirmation: confirmation, gate: gate)
+        }
+    }
+}
+
+/// The small line on top of a card, with "1 more" in the corner when others wait behind it. At large text sizes the
+/// corner goes under the line.
+struct AgentCardKicker<Title: View>: View {
+    let behind: Int
+    @ViewBuilder let title: Title
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DCTheme.spacingS) {
+                line.fixedSize()
+                Spacer(minLength: 0)
+                AgentCardsBehind(count: behind).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: DCTheme.spacingXS) {
+                line
+                AgentCardsBehind(count: behind)
+            }
+        }
+    }
+
+    private var line: some View {
+        title
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(DCTheme.goldInk)
+            .accessibilityHidden(true)
+    }
+}
+
+/// "1 more": requests that come after this one. Nothing when there is none.
+struct AgentCardsBehind: View {
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            Text("\(count) more", comment: "Corner of a card that waits for the person's answer: how many more requests come after this one")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(DCTheme.inkMuted)
+                .accessibilityIdentifier("agentCardsBehind")
+        }
+    }
+}
+
 /// The Your step card (design-your-step.md, "The screen"; board YourStep.dc.html): a kicker, the heading naming the
 /// step, one line of help and one button. No Don't allow and no grant: not doing it is Stop, the composer's ring.
 /// The person types in the page's own field, never here.
@@ -199,17 +333,22 @@ struct AgentYourStepCard: View {
     /// The model's own words when it handed the step over, else the kind's heading.
     private var heading: String { confirmation.label ?? confirmation.question }
 
+    private var help: Text {
+        confirmation.kind?.isFilledIn == true
+            ? Text("Do it on the page, then press “Done, continue”. The Agent won't see what you type.", comment: "Your step card help line for a password, code, payment or private field; the quoted words are the button's")
+            : Text("Do it on the page, then press Continue. The Agent won't see what you type.", comment: "Your step card help line: the person does the step in the page's own field")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DCTheme.spacingS) {
-            Label {
-                Text("Your step", comment: "Your step card kicker above the heading")
-            } icon: {
-                Image(systemName: "hand.raised")
-                    .font(.system(size: glyphSize, weight: .semibold))
+            AgentCardKicker(behind: gate.waitingBehind) {
+                Label {
+                    Text("Your step", comment: "Your step card kicker above the heading")
+                } icon: {
+                    Image(systemName: "hand.raised")
+                        .font(.system(size: glyphSize, weight: .semibold))
+                }
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(DCTheme.goldInk)
-            .accessibilityHidden(true)
             Text(heading)
                 .font(.headline)
                 .foregroundStyle(DCTheme.ink)
@@ -221,19 +360,27 @@ struct AgentYourStepCard: View {
                     .foregroundStyle(DCTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("Do it on the page, then press Continue. The Agent won't see what you type.", comment: "Your step card help line: the person does the step in the page's own field")
+            help
                 .font(.footnote)
                 .foregroundStyle(DCTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
-                gate.resolve(confirmation.id, allow: true)
+                gate.tap(confirmation.id, .once)
             } label: {
-                Text("Continue", comment: "Your step card button: the person did the step, the Agent resumes")
-                    .frame(maxWidth: .infinity)
+                Group {
+                    if confirmation.kind?.isFilledIn == true {
+                        Text("Done, continue", comment: "Your step card button for a password, code, payment or private field: the person filled it in on the page, the Agent resumes")
+                    } else {
+                        Text("Continue", comment: "Your step card button: the person did the step, the Agent resumes")
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(DCButtonStyle(role: .primary, fullWidth: true))
             .accessibilityHint(Text("Resumes the Agent", comment: "VoiceOver hint for the Your step Continue button"))
             .accessibilityIdentifier("agentYourStepContinue")
+            .disabled(gate.takesTaps != confirmation.id)
         }
         .padding(DCTheme.spacingM)
         .frame(maxWidth: .infinity, alignment: .leading)

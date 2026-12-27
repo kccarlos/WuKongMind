@@ -528,8 +528,17 @@ final class AgentBridge: NSObject, AgentPageDriving {
     /// A Your step is waiting and the drawer sits at its medium detent over the lower half of the page: scrolls the
     /// first password, card or code field into the part that stays visible. Runs once per card, in the isolated world;
     /// it reads no value and does nothing when the page has no such field.
-    func revealPrivateField() async {
+    /// With `visibleShare` (a card covers the rest of the page) the page moves only if the field is covered or off
+    /// screen, and only as far as it must.
+    func revealPrivateField(visibleShare: CGFloat? = nil) async {
         guard let webView else { return }
+        let move = visibleShare.map {
+            """
+            const end = innerHeight * \(Double($0)) - 12;
+            if (box.top < 0) window.scrollBy(0, box.top - 12);
+            else if (box.bottom > end) window.scrollBy(0, Math.min(box.bottom - end, box.top - 12));
+            """
+        } ?? "if (box.top < 0 || box.bottom > innerHeight * 0.4) window.scrollBy(0, box.top - innerHeight * 0.15);"
         _ = await evaluate(
             """
             (() => {
@@ -538,7 +547,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
                 e.type !== 'hidden' && (e.type === 'password' || words.test([e.autocomplete, e.name, e.id, e.getAttribute('aria-label')].join(' '))));
               if (!field) return;
               const box = field.getBoundingClientRect();
-              if (box.top < 0 || box.bottom > innerHeight * 0.4) window.scrollBy(0, box.top - innerHeight * 0.15);
+              \(move)
             })();
             """,
             in: webView, world: Self.isolatedWorld
