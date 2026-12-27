@@ -75,6 +75,7 @@ final class CrossSiteAskUITests: DCUITestCase {
         }
         XCTAssertTrue(other.requests.isEmpty, "Something was sent before the answer.")
 
+        XCTAssertTrue(wait(timeout: 5) { self.any(app, "agentCrossSiteTask").isEnabled }, "The buttons never take a tap.")
         any(app, "agentCrossSiteTask").tap()
         XCTAssertTrue(any(app, "agentAssistantReply").waitForExistence(timeout: 30), "The run did not finish.")
         XCTAssertEqual(other.requests.map(\.path), ["/again"], "The second call did not go ahead on the grant.")

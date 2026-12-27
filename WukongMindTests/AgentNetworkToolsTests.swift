@@ -530,6 +530,80 @@ final class AgentNetworkToolsTests: XCTestCase {
         XCTAssertTrue(gate.pending.isEmpty)
     }
 
+    // MARK: Text typed, or a sentence corrected, while a card waits
+
+    /// The Agent asks before a POST; `then` runs while the card waits. Returns the session, the model and each card's answer.
+    private func runToACard(
+        _ start: (BrowserAgentSession) -> Void, then: (BrowserAgentSession, AgentConfirmationGate) -> Void
+    ) async throws -> (session: BrowserAgentSession, client: RecordedModelClient, answers: [String]) {
+        StubProtocol.reset { _ in Stubbed(body: Data("ok".utf8)) }
+        let gate = AgentConfirmationGate()
+        var answers: [String] = []
+        gate.onAnswer = { answers.append($2) }
+        let registry = makeRegistry(client: makeClient(page: "https://example.org/", confirm: true), gate: gate)
+        func post(_ id: String) -> AgentModelToolCall {
+            AgentModelToolCall(id: id, name: "http_request", arguments: ["method": "POST", "url": "https://example.org/order"])
+        }
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "", toolCalls: [post("first"), post("second")])),
+            .success(AgentModelTurnResponse(text: "Done."))
+        ])
+        let session = BrowserAgentSession(
+            pageDriver: NoPageDriver(), modelClient: client,
+            configProvider: {
+                BrowserAgentRuntimeConfig(
+                    selection: ModelSelection(provider: .anthropic, model: "m"),
+                    configuration: ProviderConfiguration(model: "m", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: "k"),
+                    maxSteps: 5, truncationLimit: 20_000, customInstructions: "", redactedSecrets: []
+                )
+            },
+            registryBuilder: { _, _, _ in registry }
+        )
+        start(session)
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, gate.pending.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        _ = try XCTUnwrap(gate.pending.first, "No card")
+        then(session, gate)
+        while Date() < deadline, session.isRunning || client.recordedRequests.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        return (session, client, answers)
+    }
+
+    func testTextTypedAtACardNeverAnswersItAndGoesInBeforeTheNextStep() async throws {
+        let (session, client, answers) = try await runToACard({ $0.send("Order lunch") }) { session, gate in
+            XCTAssertTrue(session.add("Yes, and a drink"))
+            XCTAssertEqual(gate.pending.count, 1, "The card still waits")
+            XCTAssertEqual(session.runs.last?.hasWaitingAddition, true)
+            gate.resolve(gate.pending[0].id, allow: false)
+        }
+        XCTAssertEqual(answers, ["declined"], "The second POST was not asked about")
+        guard let messages = client.recordedRequests.last?.messages, case .user(let added)? = messages.last,
+              case .toolResults(let results)? = messages.dropLast().last else { return XCTFail("no added text") }
+        XCTAssertTrue(added.contains("Yes, and a drink"), added)
+        XCTAssertEqual(results.count, 2)
+        XCTAssertEqual(results.last?.content.contains(AgentLoop.notRunForAddition), true, results.last?.content ?? "")
+        XCTAssertEqual(session.runs.count, 1)
+        XCTAssertEqual(StubProtocol.seen.count, 0)
+    }
+
+    func testACorrectionAtACardTakesItAwayUnansweredAndNothingIsSent() async throws {
+        var handOff: AgentHandOff?
+        let (session, client, answers) = try await runToACard({ session in
+            session.appendVoiceTurn(.voiceUser, text: "Order the toffee")
+            handOff = AgentHandOff(agent: session)
+            XCTAssertNil(handOff?.start("Order the toffee"))
+        }) { session, _ in
+            guard let id = session.spokenMessageID else { return XCTFail("nothing to correct") }
+            XCTAssertEqual(handOff?.correctSpoken(id, to: "Order the coffee", in: session, live: nil), true)
+        }
+        XCTAssertEqual(answers, ["stopped"], "Neither allowed nor declined")
+        XCTAssertEqual(StubProtocol.seen.count, 0, "The old order was not sent")
+        XCTAssertEqual(session.runs.map(\.prompt), ["Order the toffee", "Order the coffee"])
+        XCTAssertEqual(session.runs[0].state, .stopped(step: 1))
+        guard case .user(let turn)? = client.recordedRequests.last?.messages.last else { return XCTFail("no user turn") }
+        XCTAssertTrue(turn.contains("Drop the request made from the misheard sentence"), turn)
+        XCTAssertTrue(turn.hasSuffix("The user's message:\nOrder the coffee"), turn)
+    }
+
     // MARK: wukong.fetch
 
     func testScriptFetchWaitsForThePaceOnForumHostsAndSkipsItWhenOff() async throws {

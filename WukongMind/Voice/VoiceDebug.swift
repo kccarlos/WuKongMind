@@ -37,6 +37,15 @@ enum VoiceDebug {
         #endif
     }
 
+    /// `-dc-voice-clock`: voice's clock stands still until a UI test moves it on (`SteppedVoiceClock`).
+    static var stepsClock: Bool {
+        #if DEBUG
+        AssistantDebug.has("-dc-voice-clock")
+        #else
+        false
+        #endif
+    }
+
     /// `-dc-voice-speak-typed`: submitting `voiceTextField` synthesizes speech
     /// via `AVSpeechSynthesizer` and streams 16 kHz PCM16 frames through
     /// `CaptureGate` into `VoiceSession` instead of `realtimeInput.text`.
@@ -50,13 +59,56 @@ enum VoiceDebug {
 }
 
 #if DEBUG
+/// A clock that only a UI test moves: each Darwin notification `stepName` is worth `step`, a second more than the
+/// quiet that closes voice, and more than the line about the rest stands. So neither goes by on a slow machine.
+@MainActor
+final class SteppedVoiceClock: VoiceClock {
+    static let stepName = "wukongmind.debug.voice-clock-step"
+    static let step = VoiceSettings.defaultIdleTimeout + 1
+
+    private(set) var now = Date()
+    /// A step waits for this: the greeting is over, or no session runs.
+    var isReady: () -> Bool = { true }
+    private var observer: AnyCancellable?
+
+    init() {
+        let name = Notification.Name(Self.stepName)
+        observer = NotificationCenter.default.publisher(for: name).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.moveOn() }
+        }
+        // Delivered on the main thread, where it is added.
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(), nil,
+            { _, _, name, _, _ in
+                guard let name else { return }
+                NotificationCenter.default.post(name: Notification.Name(name.rawValue as String), object: nil)
+            },
+            Self.stepName as CFString, nil, .deliverImmediately
+        )
+    }
+
+    func sleep(for seconds: TimeInterval) async throws {
+        let end = now.addingTimeInterval(seconds)
+        while now < end { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    private func moveOn() {
+        Task {
+            while !isReady() { try await Task.sleep(for: .milliseconds(20)) }
+            now += Self.step
+        }
+    }
+}
+
 /// A Gemini Live server in a box: answers the setup, greets, and echoes
-/// typed text back as a model transcript. Nothing leaves the device.
+/// typed text back as a model transcript. `-dc-voice-fake-hears <sentence>`: it then hears that sentence once and
+/// hands it off to the Agent. Nothing leaves the device.
 @MainActor
 final class ScriptedLiveTransport: LiveTransport {
     let frames: AsyncStream<Data>
     private var continuation: AsyncStream<Data>.Continuation?
     private(set) var closeReason: LiveClose?
+    private static var hasHeard = false
 
     init() {
         var continuation: AsyncStream<Data>.Continuation?
@@ -71,9 +123,14 @@ final class ScriptedLiveTransport: LiveTransport {
 
     func send(_ text: String) {
         let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
-        if object["setup"] != nil {
-            deliver(#"{"setupComplete":{}}"#, after: .milliseconds(300))
-            reply("Hi. I'm listening.", after: .milliseconds(700))
+        if let setup = object["setup"] as? [String: Any] {
+            let resumes = (setup["sessionResumption"] as? [String: Any])?["handle"] != nil
+            deliver(#"{"setupComplete":{},"sessionResumptionUpdate":{"newHandle":"fake","resumable":true}}"#, after: .milliseconds(300))
+            reply(resumes ? "Where were we? I'm listening." : "Hi. I'm listening.", after: .milliseconds(700))
+            if !Self.hasHeard, let sentence = AssistantDebug.value("-dc-voice-fake-hears") {
+                Self.hasHeard = true
+                hear(sentence, after: .milliseconds(1_200))
+            }
         } else if let typed = (object["realtimeInput"] as? [String: Any])?["text"] as? String {
             reply("You typed: \(typed)", after: .milliseconds(300))
         }
@@ -89,6 +146,16 @@ final class ScriptedLiveTransport: LiveTransport {
     private func reply(_ text: String, after delay: Duration) {
         let escaped = text.replacingOccurrences(of: "\"", with: "\\\"")
         deliver(#"{"serverContent":{"outputTranscription":{"text":"\#(escaped)"}}}"#, after: delay)
+        deliver(#"{"serverContent":{"turnComplete":true}}"#, after: delay + .milliseconds(200))
+    }
+
+    private func hear(_ sentence: String, after delay: Duration) {
+        let escaped = sentence.replacingOccurrences(of: "\"", with: "\\\"")
+        deliver(#"{"serverContent":{"inputTranscription":{"text":"\#(escaped)"}}}"#, after: delay)
+        deliver(
+            #"{"toolCall":{"functionCalls":[{"id":"heard","name":"hand_off_to_agent","args":{"request":"\#(escaped)"}}]}}"#,
+            after: delay + .milliseconds(100)
+        )
         deliver(#"{"serverContent":{"turnComplete":true}}"#, after: delay + .milliseconds(200))
     }
 

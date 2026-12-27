@@ -19,6 +19,8 @@ The smallest card that works, in the Agent drawer's conversation, under the tool
 
 No Don't-allow button: there is nothing to refuse; not doing it is Stop. No "Allow for this task": a Your step is never grantable (the extension's rule).
 
+With the drawer closed the card comes up over the page by itself: [design-unified.md](design-unified.md), "The card over the page". For a password, code, payment or private field the button reads **Done, continue**.
+
 ## When it appears
 
 The spec is `yourStepOf` in `Extension/src/shared/tools/action-class.ts`, and `Extension/test/unit/your-step.test.ts` is the fixture list the iOS port must pass unchanged. This doc does not restate the rules; where it and the code differ, the code is right.
@@ -64,7 +66,7 @@ Heading = a verb plus the **field's label as the page writes it**, in quotes, so
 - The label comes from the first usable of: the element's accessible name, its `<label>`, `aria-label`, placeholder; for a button, its own text. On iOS only a link's words (`open_link`) or `ask_user_step` supply one; see "iOS tool set". It is page text: shown as plain text only, no links, markup or invisible characters (the same cleaning as `handOverInstruction`), cut at 60 characters, never the value. It is also what the tool row's second line shows.
 - No usable label (empty, only symbols, longer than the cut with nothing left, or it looks like a URL or an address): the heading falls back to the kind, as the extension does: "Enter your password", "Enter the code", "Complete the payment", "Grant the permission", "Answer the page's prompt", "Fill in the private field".
 - `ask_user_step` (the model's own words): its instruction is the heading, cleaned the same way, plus a fixed line that is ours, never the model's: "Do this on the page itself. WukongMind never asks you to type a password, PIN or code anywhere else or to send it to anyone." (the extension's `confirm.handoverWarning`).
-- Help line, fixed: "Do it on the page, then press Continue. The Agent won't see what you type."
+- Help line, fixed: "Do it on the page, then press Continue. The Agent won't see what you type." With the button "Done, continue" it names that.
 - All fixed strings in English, 简体中文 and 繁體中文, like the rest of the app. The label itself is never translated.
 
 ## Continue and Stop

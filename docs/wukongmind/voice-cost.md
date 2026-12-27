@@ -61,7 +61,7 @@ The same script and test (`VoiceLiveCostTests/testLiveScriptedSessionRecordsAndM
 | Thinking tokens | 251 | 258 | same |
 | Microphone audio | 0 s (typed turns) | 0 s (typed turns) | not measured live |
 
-Where the saving comes from: the fixed prompt (setup) went from 17,737 to 14,384 characters. The tool declarations went from 12,734 to 9,375 characters and the instruction stayed at about 4,300 (`VoicePromptSizeTests` prints both and fails if they grow past 4,500 and 9,800). The setup declares 14 tools (12 from the registry plus `end` and `hand_off_to_agent`), not 13. Since `look_up_chats` it is 15, and the declarations may take 10,000.
+Where the saving comes from: the fixed prompt (setup) went from 17,737 to 14,384 characters. The tool declarations went from 12,734 to 9,375 characters and the instruction stayed at about 4,300 (`VoicePromptSizeTests` prints both and fails if they grow past 4,500 and 9,800). The setup declares 14 tools (12 from the registry plus `end` and `hand_off_to_agent`), not 13. Since `look_up_chats` and `open_chat` it is 16, and the declarations may take 10,000.
 
 Answers were already short in this script, so the answer-length change doesn't show here.
 
@@ -76,7 +76,7 @@ Answers were already short in this script, so the answer-length change doesn't s
   The spike Q3 rule (`opinionRule`) and the instruction are unchanged. Voice now has its own short descriptions for `summarize_topic`, `read_aloud` and `read_topic`, so the text Agent's prompt is unchanged.
 - **Spoken answers (item 6).** The `normal` length asks for "usually two to four sentences" (was "a few"). Barge-in was already handled: `interrupted` flushes playback (`testModelAudioPlaysAndInterruptionFlushes`), and the server stops generating.
 - **Idle (item 4).** "Close when quiet" counts from when the session goes quiet: a reply still playing or a hand-off still running does not count. It defaults to 20 s (was 60 s; 20 s is now also offered in Settings). A saved 60 from before is moved to 20 once (`idleTimeoutRevision`).
-  - When a session closes for quiet, it leaves its resumption handle. The next tap within 5 minutes resumes that conversation instead of the session staying open (`VoiceSession.Resumption`, kept by `VoiceController`).
+  - When a session closes for quiet, it leaves its resumption handle. The next tap within 5 minutes resumes that conversation instead of the session staying open (`VoiceSession.Resumption`, kept by `VoiceController` as `VoiceRest`).
   - The two traps from Part A are handled. On Vertex, only a fresh connection leaves a handle, so a resumed session leaves none. The resumed session sends the current page note itself (the carried `freshAt` makes `setupCompleted` treat it as the first connection).
   - A dead handle falls back to a fresh session. A user's own stop, a handle older than 5 minutes, or another key or endpoint also starts fresh.
 - **Context (item 5).** Compression now starts at 10k tokens instead of 16k and slides back to 4k, so a long session re-bills at most about 10k a turn. A forum position note lists at most 4 visible posts instead of 6. Notes were already deltas and are sent only when a page settles.

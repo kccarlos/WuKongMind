@@ -164,6 +164,61 @@ final class DrawerUITests: DCUITestCase {
         XCTAssertTrue(waitForBarItem(button, timeout: 10), "The bar did not come back.")
     }
 
+    func testCollapseClosesTheDrawer() throws {
+        try skipUnlessPhone("The split panel has its own button in the bar.")
+        let app = launch(sample)
+        let state = drawerState(in: app)
+        XCTAssertTrue(waitOrDump(state, timeout: 20, in: app), "The sample did not open the drawer.")
+        captureIfRequested("6-collapse")
+        let collapse = app.buttons["drawerCollapse"]
+        XCTAssertTrue(waitForHittable(collapse), "No Collapse at the top of the drawer.")
+        collapse.tap()
+        XCTAssertTrue(waitForGone(state, timeout: 5), "Collapse did not close the drawer.")
+        XCTAssertTrue(waitForBarItem(app.buttons["aiButton"], timeout: 10), "The bar did not come back.")
+    }
+
+    /// Typed while the Agent waits at a card: the text waits too, answers nothing, and is in the next request. No voice.
+    func testTextTypedWhileTheAgentWorksReachesItBeforeItsNextStep() throws {
+        let server = FixtureWordPressServer()
+        try server.start()
+        defer { server.stop() }
+        let target = server.baseURL + "/wp-json/"
+        server.toolChatHandler = { messages in
+            let texts = messages.compactMap { $0["content"] as? String }
+            if texts.contains(where: { $0.hasPrefix("The user added this") && $0.contains("and a drink") }) {
+                return ["message": ["role": "assistant", "content": "With a drink."], "done": true, "done_reason": "stop"]
+            }
+            let call: [String: Any] = ["id": "call_post", "function": ["name": "http_request", "arguments": ["method": "POST", "url": target]]]
+            return ["message": ["role": "assistant", "content": "", "tool_calls": [call]], "done": true, "done_reason": "stop"]
+        }
+        let app = launch(["-dc-open", server.postURL, "-dc-fixture-model", server.baseURL])
+        showAssistant(in: app)
+        let input = app.textViews["agentPromptInput"]
+        XCTAssertTrue(waitOrDump(input, timeout: 10, in: app), "Composer input did not appear")
+        type("Order lunch", into: input)
+        app.buttons["agentSendButton"].tap()
+        let deny = app.buttons["agentConfirmDeny"]
+        XCTAssertTrue(waitOrDump(deny, timeout: 15, in: app), "The card did not appear.")
+        let stop = app.buttons["agentStopButton"]
+        XCTAssertTrue(stop.exists)
+        XCTAssertFalse(app.buttons["agentSendButton"].exists, "Nothing to send yet")
+
+        type("and a drink", into: input)
+        captureIfRequested("6-adding")
+        XCTAssertTrue(stop.exists, "Stop stays beside Send")
+        app.buttons["agentSendButton"].tap()
+        XCTAssertTrue(waitOrDump(any(app, "agentAdditionWaiting"), timeout: 5, in: app), "The text does not show as waiting.")
+        XCTAssertTrue(deny.exists, "The text must not answer the card.")
+        captureIfRequested("6-waiting")
+        // `isHittable` stays false after the drawer went to medium, as it does for the Summary card's Cancel; the reply
+        // below comes only if this tap answers the card.
+        XCTAssertTrue(wait(timeout: 5) { any(app, "agentScroll").frame.contains(deny.frame) }, "The card left the drawer: \(deny.frame)")
+        tapBarItem(deny)
+        XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 15, in: app), "The Agent did not get the text.")
+        XCTAssertFalse(any(app, "agentAdditionWaiting").exists)
+        captureIfRequested("6-added")
+    }
+
     /// The first topic opened: the drawer stays closed and the hint row over the bar has the tip.
     /// Its button opens the drawer at medium and writes the summary there (the DEBUG fake summary),
     /// at the top: no question was asked, so there is no card in the conversation. The tip shows once.

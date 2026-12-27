@@ -63,7 +63,8 @@ final class YourStepCardUITests: DCUITestCase {
         XCTAssertTrue(wait(timeout: 5) {
             app.windows.firstMatch.frame.contains(continueButton.frame) && continueButton.frame.maxY <= input.frame.minY
         }, "Continue is cut off or under the composer: \(continueButton.frame), composer \(input.frame).")
-        continueButton.tap()
+        // By its place: XCUITest refuses `tap()` on a button whose label takes two lines here.
+        continueButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(waitForGone(card, timeout: 10), "Continue did not dismiss the card.")
         XCTAssertTrue(any(app, "agentAssistantReply").waitForExistence(timeout: 30), "The run did not resume after Continue.")
 

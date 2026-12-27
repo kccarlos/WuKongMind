@@ -72,6 +72,11 @@ struct TaskRecordEvent: Codable, Equatable, Sendable {
         return TaskRecordEvent(type: "response", time: time, fields: fields)
     }
 
+    /// The user turn for what was typed while the task ran.
+    static func addition(_ text: String, time: Date) -> TaskRecordEvent {
+        TaskRecordEvent(type: "addition", time: time, fields: ["text": .string(text)])
+    }
+
     static func toolResult(
         call: AgentModelToolCall, output: String, isError: Bool, duration: TimeInterval?,
         wasTruncated: Bool, totalCharacterCount: Int, savedPath: String?, resultSummary: String,
@@ -436,6 +441,9 @@ actor TaskRecordStore {
                     isError: isError,
                     images: images, savedPath: savedPath
                 ))
+            case "addition":
+                flush()
+                if case .string(let text)? = event.fields["text"] { turns.append(.user(text)) }
             case "history":
                 flush()
                 if let start = event.fields["turns"]?.decoded(as: [AgentModelTurn].self) { turns = start }

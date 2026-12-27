@@ -166,9 +166,10 @@ final class SettingsNavigationUITests: DCUITestCase {
     private func revealRow(_ row: XCUIElement, in app: XCUIApplication) -> Bool {
         let list = any(app, "settingsRoot")
         for attempt in 0..<12 {
-            // Whole, not cut by the sheet's edge or under its bar.
+            // Whole, not cut by the sheet's edge or under its bar (the top 50 points of the list). The last row
+            // comes to rest close to the bottom edge, so no margin is asked for there: the list cannot scroll further.
             if row.waitForExistence(timeout: 1), row.isHittable,
-               list.frame.insetBy(dx: 0, dy: 50).contains(CGPoint(x: row.frame.midX, y: row.frame.midY)) { return true }
+               row.frame.minY >= list.frame.minY + 50, row.frame.maxY <= list.frame.maxY { return true }
             guard list.exists else { break }
             let down = attempt >= 6
             let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.35 : 0.7))

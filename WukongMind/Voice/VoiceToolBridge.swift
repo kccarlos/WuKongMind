@@ -127,6 +127,8 @@ final class AgentHandOff {
     private(set) var runID: UUID?
     /// The hand-offs `runID` replaced, as they were when stopped: what they did has happened, and nobody was told.
     private var replaced: [BrowserAgentRun] = []
+    /// The user's saved keys, which no typed text may take to the voice provider.
+    var secrets: () -> [String] = { [] }
 
     var agent: BrowserAgentSession { activeSession ?? sessionProvider() }
 
@@ -167,14 +169,15 @@ final class AgentHandOff {
     whether to. If you cannot see their words, go by the request.
     """
 
-    /// Nil once a run has started, else why none did.
-    func start(_ request: String) -> String? {
+    /// Nil once a run has started, else why none did. `corrects`: the request replaces a misheard one, which must not be
+    /// carried on.
+    func start(_ request: String, corrects: Bool = false) -> String? {
         var unsent: BrowserAgentRun?
         if let run, run.state.isRunning, let previous = activeSession {
             replaced.append(run)
             previous.stop()
             // Stopped before its request reached the history: the new run would not know of it.
-            if previous.lastPromptUnsent { unsent = run }
+            if previous.lastPromptUnsent, !corrects { unsent = run }
             activeSession = nil
             runID = nil
         } else {
@@ -240,7 +243,9 @@ final class AgentHandOff {
         var steps = all[...]
         while steps.count > 1, steps.reduce(0, { $0 + $1.count }) > Self.maxReportedStepCharacters { steps.removeFirst() }
         let left = all.count - steps.count
-        return "Request: \(worked.map(\.prompt).joined(separator: " / "))\n"
+        // A corrected request was typed.
+        let requests = worked.map { VoiceChatSecrets.removed(from: $0.prompt, known: secrets()) }
+        return "Request: \(requests.joined(separator: " / "))\n"
             + (steps.isEmpty ? "No step was done before it stopped."
                 : "Steps before it stopped\(left > 0 ? " (\(left) earlier ones not listed)" : ""):\n" + steps.joined(separator: "\n"))
     }
@@ -363,6 +368,8 @@ final class VoiceToolBridge {
     /// Passages of the user's older chats for `look_up_chats`; nil from it when they may not be read. Without it the
     /// tool is not declared.
     var lookUpChats: ((String) -> [VoiceChatPassage]?)?
+    /// Brings the chat forward for `open_chat`; false where there is none to open. Without it the tool is not declared.
+    var openChat: (() -> Bool)?
     /// The answer to a call made before the user said anything.
     static let unaskedOutcome = VoiceToolOutcome(
         response: ["status": "unavailable", "shown": "Nothing was done.", "message": "The user has not asked for anything yet. Say nothing and wait for them."],
@@ -388,6 +395,7 @@ final class VoiceToolBridge {
     func declare(for _: VoiceSite = SiteRegistry.standard.voiceFallback) -> [GeminiLive.FunctionDeclaration] {
         let (_, registry) = makeRegistry(eyesFree: false)
         declarations = VoiceDeclarations.all(registry: registry) + (lookUpChats == nil ? [] : [VoiceChatLookUp.declaration])
+            + (openChat == nil ? [] : [VoiceOpenChat.declaration])
         declaredNames = Set(declarations.map(\.name))
         return declarations
     }
@@ -413,6 +421,10 @@ final class VoiceToolBridge {
         if call.name == VoiceChatLookUp.name {
             guard let passages = lookUpChats?(call.args["words"]?.textValue ?? "") else { return refusal("The older chats may not be read.") }
             return VoiceToolOutcome(response: VoiceChatLookUp.response(passages), scheduling: .whenIdle)
+        }
+        if call.name == VoiceOpenChat.name {
+            guard openChat?() == true else { return refusal(VoiceOpenChat.noChatMessage) }
+            return VoiceToolOutcome(response: ["status": "opened", "message": "The chat is on screen; the conversation goes on."], scheduling: .whenIdle)
         }
         if let tool = VoiceTool(rawValue: call.name) {
             switch tool {
@@ -638,6 +650,11 @@ final class VoiceToolBridge {
             self.handOffTask = nil
             self.onBriefing?(Self.handOffBriefing(outcome, request: request))
         }
+    }
+
+    /// The app itself handed off the sentence the user corrected; its answer is briefed like any other.
+    func watchCorrectedHandOff(_ request: String) {
+        if let navigator { watchHandOff(request, navigator: navigator) }
     }
 
     static func handOffBriefing(_ outcome: VoiceHandOffOutcome, request: String) -> VoiceBriefing {

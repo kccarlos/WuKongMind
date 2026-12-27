@@ -191,6 +191,80 @@ final class AgentAnswerHistoryTests: XCTestCase {
         XCTAssertEqual(app.manageForums.map(\.siteURL), [site])
     }
 
+    // MARK: A deleted answer stays deleted
+
+    /// One turn in the front tab, through the app's own wiring.
+    private func turn(_ app: AppModel, reply: String) async {
+        app.browserAgent.configureDebugModelClient(RecordedModelClient([.success(AgentModelTurnResponse(text: reply))]))
+        await app.browserAgent.sendAndWait("A question")
+    }
+
+    /// Rows: New conversation, closing the tab, and a tab that was closed before the answer was deleted.
+    func testAnAnswerDeletedFromHistoryIsNotFiledAgain() async throws {
+        enum Leave: CaseIterable { case newConversation, closeTab, deletedWhileClosed }
+        for leave in Leave.allCases {
+            let app = try makeApp()
+            var config = app.settings.configuration(for: .anthropic)
+            config.apiKey = "key"
+            app.settings.setConfiguration(config, for: .anthropic)
+            app.settings.setModel(ModelSelection(provider: .anthropic, model: "claude-test"), for: .browserAgent)
+            app.settings.aiConsent[AIProvider.anthropic.rawValue] = .allowed(Date())
+            let tabID = app.tabs.currentTabID
+
+            await turn(app, reply: longText)
+            let record = try XCTUnwrap(app.agentRuns.first, "\(leave)")
+            // What is written for the tab keeps the note.
+            let written = try JSONEncoder().encode(app.browserAgent.exportConversation())
+            XCTAssertEqual(try JSONDecoder().decode(SavedAgentConversation.self, from: written).runs.map(\.savedToHistory), [true], "\(leave)")
+
+            switch leave {
+            case .newConversation:
+                app.deleteAgentRun(id: record.id)
+                app.browserAgent.resetConversation()
+            case .closeTab:
+                app.deleteAgentRun(id: record.id)
+                XCTAssertTrue(app.closeTabWithUndo(id: tabID), "\(leave)")
+            case .deletedWhileClosed:
+                // The close itself files a short answer; it is deleted, the tab reopened and closed again.
+                await turn(app, reply: "Short.")
+                XCTAssertTrue(app.closeTabWithUndo(id: tabID), "\(leave)")
+                for filed in app.agentRuns { app.deleteAgentRun(id: filed.id) }
+                XCTAssertNotNil(app.undoCloseTab(), "\(leave)")
+                XCTAssertTrue(app.closeTabWithUndo(id: tabID), "\(leave)")
+            }
+            XCTAssertEqual(app.agentRuns.map(\.answer), [], "\(leave)")
+        }
+    }
+
+    /// Never deleted: filed as before. The second half is a conversation saved before History noted its answers.
+    func testAnswersNeverDeletedAreStillFiled() async throws {
+        let app = try makeApp()
+        func old(_ text: String, _ state: BrowserAgentRunState, at start: TimeInterval) -> BrowserAgentRun {
+            BrowserAgentRun(
+                id: UUID(), prompt: text, toolCalls: [], assistantText: text, state: state, tokenUsage: .zero,
+                startedAt: Date(timeIntervalSince1970: start)
+            )
+        }
+        var short = old("Short.", .completed(steps: 1, duration: 1), at: 10)
+        short.savedToHistory = false
+        app.browserAgent.restoreConversation(SavedAgentConversation(messages: [], runs: [short], tokenUsage: .zero, history: []))
+        app.browserAgent.resetConversation()
+        XCTAssertEqual(app.agentRuns.map(\.goal), ["Short."])
+
+        let done = BrowserAgentRunState.completed(steps: 1, duration: 1)
+        app.browserAgent.restoreConversation(SavedAgentConversation(
+            messages: [],
+            runs: [
+                old(longText, done, at: 20), // History had it and has no record: deleted
+                old("Also short.", done, at: 30),
+                old(longText + "Stopped.", .stopped(step: 1), at: 40)
+            ],
+            tokenUsage: .zero, history: []
+        ))
+        app.browserAgent.resetConversation()
+        XCTAssertEqual(Set(app.agentRuns.map(\.goal)), ["Short.", "Also short.", longText + "Stopped."])
+    }
+
     // MARK: Decoding
 
     func testAnOldRecordWithoutTheNewFieldsDecodesAsResearch() throws {

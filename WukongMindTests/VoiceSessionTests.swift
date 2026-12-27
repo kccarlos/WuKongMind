@@ -1225,6 +1225,283 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(sent().compactMap(\.noteText).filter { $0.contains("minutes of voice are left") }.count, 1)
     }
 
+    // MARK: Paused while the user types
+
+    /// The keyboard mutes, and undoes only its own mute.
+    func testTypingPausesTheMicrophoneAndTheConversationGoesOnAfterIt() async throws {
+        let session = try await started()
+        session.captureGate(open: true)
+        session.microphoneFrame(Data(repeating: 1, count: 1280))
+        session.setPausedForTyping(true)
+        XCTAssertEqual(sent().suffix(2), [.audio(1280), .audioStreamEnd])
+        XCTAssertTrue(audio.muted, "The capture itself is off")
+        XCTAssertTrue(session.isPausedForTyping)
+        session.captureGate(open: false)
+        session.captureGate(open: true)
+        session.microphoneFrame(Data(repeating: 1, count: 1280))
+        session.captureGate(open: false)
+        XCTAssertEqual(sent().last, .audioStreamEnd, "Nothing is sent while it is paused")
+        clock.advance(VoiceSettings.defaultIdleTimeout + 5)
+        session.tick()
+        XCTAssertEqual(session.state, .listening, "Typing is not silence")
+
+        session.setPausedForTyping(false)
+        XCTAssertFalse(audio.muted)
+        clock.advance(VoiceSettings.defaultIdleTimeout - 1)
+        session.tick()
+        XCTAssertEqual(session.state, .listening, "The idle timeout starts again")
+        session.captureGate(open: true)
+        session.microphoneFrame(Data(repeating: 1, count: 1280))
+        XCTAssertEqual(sent().last, .audio(1280))
+        XCTAssertEqual(transports.count, 1)
+
+        // Mute stays as the user left it; the microphone button ends the pause.
+        session.captureGate(open: false)
+        session.setMuted(true)
+        session.setPausedForTyping(true)
+        session.setPausedForTyping(false)
+        XCTAssertTrue(audio.muted)
+        session.setMuted(false)
+        session.setPausedForTyping(true)
+        session.setMuted(false)
+        XCTAssertFalse(session.isPausedForTyping)
+        XCTAssertFalse(audio.muted)
+    }
+
+    func testAPauseOverAMinuteDisconnectsAndTheReturnResumesTheConversation() async throws {
+        navigator.pageContext = PageContext(url: URL(string: "https://news.example.org/a")!, state: .notForum)
+        navigator.explicitPageTitle = "Markets"
+        let session = try await started()
+        session.receive(frame(#"{"sessionResumptionUpdate":{"newHandle":"h-1","resumable":true}}"#))
+        session.setPausedForTyping(true)
+        clock.advance(59)
+        session.tick()
+        XCTAssertFalse(transports[0].closed)
+        clock.advance(1)
+        session.tick()
+        XCTAssertTrue(transports[0].closed, "A minute without a microphone is not paid for")
+        XCTAssertTrue(session.state.isActive, "Voice is still on for the user")
+        let connected = session.connectedSeconds
+        clock.advance(300)
+        session.tick()
+        XCTAssertEqual(session.connectedSeconds, connected)
+        XCTAssertEqual(transports.count, 1, "It stays closed while the user types")
+        // The Agent's answer meanwhile waits.
+        session.brief(VoiceBriefing(kind: .handOffAnswer, facts: ["answer": "Two boxes."], scheduling: .whenIdle, spokenText: "Two boxes."))
+
+        session.setPausedForTyping(false)
+        try await waitForTransports(2)
+        try await waitUntil { !self.sent().isEmpty }
+        XCTAssertEqual(sent().first, .setup(model: "models/gemini-3.8-live", handle: "h-1"))
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        XCTAssertEqual(briefing(kinds: ["agent answer"])?["answer"] as? String, "Two boxes.")
+        session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        session.captureGate(open: true)
+        session.microphoneFrame(Data(repeating: 1, count: 1280))
+        XCTAssertEqual(sent().last, .audio(1280))
+    }
+
+    // MARK: Correcting what was heard
+
+    /// "Order the toffee", handed off to a real Agent session, then corrected to coffee.
+    private func correctedHandOff(
+        _ client: RecordedModelClient, to meant: String = "Order the coffee", secrets: [String] = [], correctWhen ready: @escaping (BrowserAgentSession) -> Bool
+    ) async throws -> (agent: BrowserAgentSession, session: VoiceSession) {
+        let agent = Self.agentSession(client: client)
+        let handOff = AgentHandOff(agent: agent)
+        handOff.secrets = { secrets }
+        navigator.agentHandOff = handOff
+        let session = try await started()
+        session.tools.progressInterval = .seconds(60)
+        session.onTranscript = { role, text, date in agent.appendVoiceTurn(role, text: text, at: date) }
+        session.receive(frame(#"{"serverContent":{"inputTranscription":{"text":"Order the toffee"}}}"#))
+        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"h","name":"hand_off_to_agent","args":{"request":"Order the toffee"}}]}}"#))
+        await settle()
+        session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        try await waitUntil { ready(agent) }
+        clock.advance(2)
+        let id = try XCTUnwrap(agent.spokenMessageID)
+        XCTAssertTrue(handOff.correctSpoken(id, to: meant, in: agent, live: session))
+        return (agent, session)
+    }
+
+    func testACorrectedSentenceStopsTheOldRequestAndNeverRunsItAgain() async throws {
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "never")), .success(AgentModelTurnResponse(text: "Coffee is on its way."))
+        ])
+        client.onRequest = { turn in if turn == 1 { try await Task.sleep(for: .seconds(600)) } } // Until the correction stops it.
+        let (agent, session) = try await correctedHandOff(client) { _ in client.recordedRequests.count == 1 }
+        try await waitUntil(timeout: 15) { self.briefing(kinds: ["agent answer"]) != nil }
+
+        XCTAssertEqual(agent.runs.map(\.prompt), ["Order the toffee", "Order the coffee"])
+        XCTAssertEqual(agent.runs[0].state, .stopped(step: 0))
+        XCTAssertEqual(client.recordedRequests.count, 2)
+        guard case .user(let turn)? = client.recordedRequests.last?.messages.last else { return XCTFail("no user turn") }
+        XCTAssertTrue(turn.contains("The app had heard: \"Order the toffee\". They meant: \"Order the coffee\"."), turn)
+        XCTAssertTrue(turn.contains("do not do, repeat or finish it"), turn)
+        XCTAssertFalse(turn.contains("Also do it"), "The old request must not go along: \(turn)")
+        XCTAssertTrue(turn.hasSuffix("The user's message:\nOrder the coffee"), turn)
+
+        let message = try XCTUnwrap(agent.voiceTurns.first)
+        XCTAssertEqual([message.text, message.originalText], ["Order the coffee", "Order the toffee"])
+        // Voice learns of it without a reply, and briefs the new answer.
+        let briefed = briefing(kinds: ["agent answer"])
+        XCTAssertEqual(briefed?["request"] as? String, "Order the coffee")
+        XCTAssertEqual(briefed?["answer"] as? String, "Coffee is on its way.")
+        let note = try XCTUnwrap(sent().compactMap(\.noteText).last { $0.contains("corrected") })
+        XCTAssertTrue(note.contains("They meant: \"Order the coffee\""), note)
+        XCTAssertTrue(note.contains("don't hand it off again"), note)
+        XCTAssertFalse(sent().contains { $0.turnText != nil }, "Voice is not asked to act")
+        XCTAssertEqual(session.lastUserText, "Order the coffee")
+    }
+
+    /// "Never mind" after a correction: the user hears of the misheard request's steps too.
+    func testACancelAfterACorrectionReportsWhatTheMisheardRequestDid() async throws {
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: "a", name: "read_page", arguments: ["mode": "text"])])),
+            .success(AgentModelTurnResponse(text: "never")), .success(AgentModelTurnResponse(text: "never"))
+        ])
+        client.onRequest = { turn in if turn > 1 { try await Task.sleep(for: .seconds(600)) } } // Until they are stopped.
+        let (agent, session) = try await correctedHandOff(client) { _ in client.recordedRequests.count == 2 }
+        try await waitUntil { client.recordedRequests.count == 3 }
+        let report = try XCTUnwrap(navigator.agentHandOff?.cancel())
+        XCTAssertTrue(report.hasPrefix("Request: Order the toffee / Order the coffee\n"), report)
+        XCTAssertTrue(report.contains("- read_page"), report)
+        XCTAssertFalse(agent.isRunning)
+        XCTAssertTrue(session.state.isActive)
+    }
+
+    /// The page promises it: a password typed into a correction goes to the Agent, not to voice, on no way there.
+    func testAPasswordInACorrectionStaysWithTheAgent() async throws {
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "never")), .success(AgentModelTurnResponse(text: "Signed in.")),
+            .success(AgentModelTurnResponse(text: "never")), .success(AgentModelTurnResponse(text: "never"))
+        ])
+        client.onRequest = { turn in if turn != 2 { try await Task.sleep(for: .seconds(600)) } } // Until they are stopped.
+        let meant = "Sign in to the shop. My password is Tr0ub4dor. The saved one is plum-rain-key."
+        let (agent, session) = try await correctedHandOff(client, to: meant, secrets: ["plum-rain-key"]) { _ in
+            client.recordedRequests.count == 1
+        }
+        try await waitUntil(timeout: 15) { self.briefing(kinds: ["agent answer"]) != nil }
+        guard case .user(let turn)? = client.recordedRequests.last?.messages.last else { return XCTFail("no user turn") }
+        XCTAssertTrue(turn.hasSuffix(meant), "The Agent needs it: \(turn)")
+
+        // Edited again: the words before this edit were typed too.
+        let handOff = try XCTUnwrap(navigator.agentHandOff)
+        let id = try XCTUnwrap(agent.spokenMessageID)
+        session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#)) // Quiet, so the note goes at once.
+        XCTAssertTrue(handOff.correctSpoken(id, to: "Sign in as a guest.", in: agent, live: session))
+        try await waitUntil { client.recordedRequests.count == 3 }
+        XCTAssertTrue(transports.flatMap(\.sent).contains { $0.contains("They meant: \\\"Sign in as a guest.") }, "Voice learns of the second edit")
+
+        // Handed to it, not yet done, and withdrawn: the report names the request.
+        XCTAssertNil(handOff.start(meant))
+        let report = try XCTUnwrap(handOff.cancel())
+        for secret in ["Tr0ub4dor", "plum-rain-key"] {
+            XCTAssertEqual(transports.flatMap(\.sent).filter { $0.contains(secret) }, [])
+            XCTAssertFalse(report.contains(secret), report)
+        }
+        XCTAssertTrue(transports.flatMap(\.sent).contains { $0.contains("They meant: \\\"Sign in to the shop.") }, "The rest is told")
+        XCTAssertFalse(agent.isRunning)
+        XCTAssertTrue(session.state.isActive)
+    }
+
+    /// The Agent was done: what it did cannot be taken back by the app, so the next run must say what stands.
+    func testACorrectionAfterTheAnswerSaysWhatCannotBeUndone() async throws {
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "Ordered the toffee.")), .success(AgentModelTurnResponse(text: "The toffee stays ordered; I added coffee."))
+        ])
+        let (agent, _) = try await correctedHandOff(client) { !$0.isRunning && $0.runs.last?.assistantText.isEmpty == false }
+        try await waitUntil(timeout: 15) { !agent.isRunning && client.recordedRequests.count == 2 }
+        XCTAssertEqual(agent.runs.map(\.prompt), ["Order the toffee", "Order the coffee"])
+        guard let messages = client.recordedRequests.last?.messages, case .user(let turn)? = messages.last else { return XCTFail("no user turn") }
+        XCTAssertTrue(messages.contains(.assistant(text: "Ordered the toffee.", toolCalls: [])), "It sees what was done")
+        XCTAssertTrue(turn.contains("If it can't be undone (something sent, posted, bought or deleted), say so plainly"), turn)
+        XCTAssertTrue(turn.contains("never say or suggest that it was undone or didn't happen"), turn)
+    }
+
+    /// Voice had answered by itself: it acts on the new words, over a new connection too.
+    func testACorrectionVoiceHandledItselfAsksVoiceToActAgain() async throws {
+        let client = RecordedModelClient([])
+        let agent = Self.agentSession(client: client)
+        let handOff = AgentHandOff(agent: agent)
+        navigator.agentHandOff = handOff
+        let session = try await started()
+        session.onTranscript = { role, text, date in agent.appendVoiceTurn(role, text: text, at: date) }
+        func hear(_ words: String) {
+            session.receive(frame(#"{"serverContent":{"inputTranscription":{"text":"\#(words)"}}}"#))
+            session.receive(frame(#"{"serverContent":{"outputTranscription":{"text":"Sure."}}}"#))
+            session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        }
+        hear("Go to the next toast")
+        clock.advance(2)
+        let id = try XCTUnwrap(agent.spokenMessageID)
+        XCTAssertFalse(handOff.correctSpoken(id, to: " Go to the next toast ", in: agent, live: session), "Unchanged")
+        XCTAssertTrue(handOff.correctSpoken(id, to: "Go to the next post", in: agent, live: session))
+        let turn = try XCTUnwrap(sent().compactMap(\.turnText).last, "Voice must be asked to act")
+        XCTAssertTrue(turn.contains("You heard: \"Go to the next toast\". They meant: \"Go to the next post\""), turn)
+        XCTAssertTrue(turn.contains("Act on the corrected sentence now"), turn)
+        XCTAssertEqual(session.state, .thinking)
+        XCTAssertTrue(agent.runs.isEmpty)
+
+        // The edit took longer than the pause keeps the connection.
+        session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        hear("And the first toast")
+        session.setPausedForTyping(true)
+        clock.advance(61)
+        session.tick()
+        XCTAssertTrue(transports[0].closed)
+        let second = try XCTUnwrap(agent.spokenMessageID)
+        XCTAssertTrue(handOff.correctSpoken(second, to: "And the first post", in: agent, live: session))
+        try await waitForTransports(2)
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        XCTAssertEqual(sent().compactMap(\.turnText).count, 1)
+        XCTAssertTrue(sent().compactMap(\.turnText).last?.contains("And the first post") == true)
+        XCTAssertTrue(session.isMuted, "Still typing: it answers without listening")
+    }
+
+    /// The consent page names corrections, not text added to a request: that goes to the Agent alone.
+    func testTextAddedToAHandOffNeverReachesVoice() async throws {
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: "a", name: "read_page", arguments: ["mode": "text"])])),
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: "b", name: "read_page", arguments: ["mode": "text"])])),
+            .success(AgentModelTurnResponse(text: "Room 12 is free."))
+        ])
+        let agent = Self.agentSession(client: client)
+        let handOff = AgentHandOff(agent: agent)
+        navigator.agentHandOff = handOff
+        let session = try await started()
+        session.tools.progressInterval = .milliseconds(10)
+        client.onRequest = { @MainActor [weak agent] turn in
+            if turn == 2 {
+                _ = agent?.add("under 80 euros")
+                try await self.waitUntil { self.briefing(kinds: ["agent progress"]) != nil }
+            } else if turn == 3 { // The run has it now.
+                XCTAssertFalse(try XCTUnwrap(handOff.progress).contains("under 80 euros"))
+            }
+        }
+        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"h","name":"hand_off_to_agent","args":{"request":"Find a room"}}]}}"#))
+        try await waitUntil(timeout: 15) { self.briefing(kinds: ["agent answer"]) != nil }
+        guard case .user(let added)? = client.recordedRequests.last?.messages.last else { return XCTFail("no added text") }
+        XCTAssertTrue(added.contains("under 80 euros"), "The Agent has it: \(added)")
+        XCTAssertEqual(transports.flatMap(\.sent).filter { $0.contains("under 80 euros") }, [])
+        XCTAssertTrue(session.state.isActive)
+    }
+
+    /// Only the sentence just spoken, and only until something is typed after it.
+    func testOnlyTheLastSpokenSentenceCanBeCorrected() async throws {
+        let agent = Self.agentSession(client: RecordedModelClient([.success(AgentModelTurnResponse(text: "Hi."))]))
+        agent.appendVoiceTurn(.voiceUser, text: "One")
+        let first = try XCTUnwrap(agent.spokenMessageID)
+        agent.appendVoiceTurn(.voiceUser, text: "Two")
+        XCTAssertNil(agent.correctSpoken(first, to: "Won"))
+        let second = try XCTUnwrap(agent.spokenMessageID)
+        await agent.sendAndWait("Typed")
+        XCTAssertNil(agent.spokenMessageID)
+        XCTAssertNil(agent.correctSpoken(second, to: "Too"))
+        XCTAssertEqual(agent.voiceTurns.map(\.text), ["One", "Two"])
+    }
+
     func testComfortNoiseAtRealTimePaceThenStreamEnd() async throws {
         let session = try await started()
         session.captureGate(open: true)

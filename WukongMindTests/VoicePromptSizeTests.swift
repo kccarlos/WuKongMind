@@ -23,6 +23,7 @@ final class VoicePromptSizeTests: XCTestCase {
         )
         session.tools.registryBuilder = { app.voiceToolRegistry(browse: $0) }
         session.tools.lookUpChats = { _ in [] }
+        session.tools.openChat = { true }
         let setup = session.setup(handle: nil)
         let instruction = VoiceInstructions.system(answerLength: VoiceSettings().answerLength, eyesFree: false)
         let encoder = JSONEncoder()

@@ -293,6 +293,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     #endif
     /// Scroll-driven morph state and `WKWebView.scrollView` delegate coordinator.
     let barMorph = BrowserBarScrollCoordinator()
+    /// A finger came down on the page (true), or the last one lifted (false).
+    var onPageTouch: ((Bool) -> Void)?
     /// What the assistant knows about the current page.
     @Published private(set) var pageContext = PageContext.empty {
         didSet {
@@ -781,6 +783,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             self?.applyBarMorphChange(state, transition: transition)
         }
         barMorph.attach(to: createdWebView.scrollView)
+        createdWebView.addGestureRecognizer(PageTouchRecognizer { [weak self] in self?.onPageTouch?($0) })
         scrollObservation = createdWebView.scrollView.observe(\.contentOffset, options: [.new]) {
             [weak self] scrollView, _ in
             Task { @MainActor [weak self] in

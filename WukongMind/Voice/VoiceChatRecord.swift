@@ -23,6 +23,14 @@ struct VoiceChatPassage: Equatable {
     var text: String
 }
 
+/// What a conversation may know of the typed chat. When the chat was started anew or closed, or a saved chat was
+/// deleted, a resting conversation is not gone on with: the model still remembers it.
+struct VoiceChatScope: Equatable {
+    var conversationID: UUID
+    /// The finished chats in History while it talked.
+    var saved: Set<UUID>
+}
+
 enum VoiceChatRecord {
     static let roundLimit = 3
     static let askedLimit = 200
@@ -76,6 +84,19 @@ enum VoiceChatRecord {
         if !titles.isEmpty { lines.append("Titles of older chats: " + titles.joined(separator: ", ")) }
         guard !lines.isEmpty else { return nil }
         return "[WukongMind: \(rule)\n" + lines.joined(separator: "\n") + "\nEnd of the record.]"
+    }
+
+    /// The rounds and titles in a note, a line each.
+    static func lines(of note: String) -> [String] {
+        note.split(separator: "\n").dropFirst().dropLast().map(String.init)
+    }
+
+    /// The note without the lines the model remembers; nil when nothing is new.
+    static func note(_ note: String, without known: Set<String>) -> String? {
+        let parts = note.split(separator: "\n").map(String.init)
+        let new = lines(of: note).filter { !known.contains($0) }
+        guard !new.isEmpty, let first = parts.first, let last = parts.last else { return nil }
+        return ([first] + new + [last]).joined(separator: "\n")
     }
 
     /// Chat text as one line that can't close its quotes or the note, or look like a tool call. Secrets go before the

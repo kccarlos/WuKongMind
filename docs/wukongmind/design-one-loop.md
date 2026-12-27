@@ -253,6 +253,22 @@ These changes depend on the gate. So does voice's hand-off (task 10, in [Voice](
 - **The mic opens the session** (design-unified "Voice", owner decision): tap opens the voice session when a Gemini or Vertex key is set, and otherwise dictates. Long-press always dictates.
 - **On any page.** A session on an ordinary page uses `VoiceSiteProfile.neutral`, with no forum tools. "Switch to dark mode" goes to `hand_off_to_agent` (owner decision), so page changes keep the Agent's look-before-acting rules and page feedback. Voice gets **no direct `inject_css`** (spike Q5). On 3 fixture pages, none of the 6 stylesheets the voice model wrote in one shot passed the contrast check: it missed links, inline colours, and rules with `!important` or higher specificity. In the other 3 runs it handed off on its own.
 
+### While the Agent works
+
+**Typed text joins the run**, with or without voice. It shows under the run as "Waiting" until the Agent has it.
+- The Agent gets it as a user turn before its next model request. The rest of a batch planned without it does not run; each skipped call gets a result that says so. Finished steps and their results stay.
+- Several texts go in together, in order; the later one wins where they disagree.
+- A waiting card is not answered by it. The text goes in once the user has answered the card.
+- If the answer was already on its way, the answer stays and the text becomes the next question.
+- If the run ends any other way (Stop, a failure, the step limit, a quit), the text goes back to the box. It never runs by itself.
+
+**The sentence just spoken can be corrected**: tap it, edit it in the box, send. It is marked "Edited". The box then gets back what it held.
+- If a run came from it, that run stops (its card goes, unanswered) and a new one starts with the corrected words. The new run is told to drop the old request, to use what was already found, and to say plainly what can't be undone.
+- If voice handled the sentence itself, voice is asked to act on the new words.
+- The corrected words go to Google as text; the live voice consent page says so. Text added to a run does not.
+
+**The microphone pauses with the keyboard** and is on again when the drawer closes (in the split layout, when typing ends) or when its button is tapped. After a minute the connection closes; the return resumes the same conversation with its handle, and what the Agent said meanwhile is told then.
+
 **The spike (task 5)** follows the [M0 spike](m0-csp-and-worlds.md) pattern: a throwaway harness in `docs/wukongmind/one-loop-spike/` (`run.sh`, a hosted XCTest) against real Gemini Live, with results in `docs/wukongmind/one-loop-voice-spike.md`. It touches no app code. It must answer, with measurements:
 1. **Schema:** does Gemini Live accept declarations converted from 12 to 15 `AgentToolDefinition`s (enums, integer bounds, nested objects, no `additionalProperties`)? What do the setup time and first-reply latency look like against today's 7 tools?
 2. **Fixed tools:** can a session change its declarations (resumption with a new setup) without losing the conversation? If not, the design keeps "declare at connect, refuse later".

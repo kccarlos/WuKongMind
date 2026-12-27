@@ -8,6 +8,7 @@ extension EnvironmentValues {
 /// one rounded-rectangle field (`DCTheme.surface`, `radiusMd`, `borderStrong`)
 /// and one 44 pt round button (open gold ring + `mic.fill` to dictate when
 /// empty, filled gold + `arrow.up` to send, filled cinnabar + `stop.fill` to stop).
+/// While a run goes, Send comes in beside Stop once there is text; it adds to the run.
 struct AssistantComposer: View {
     @ObservedObject var draft: ComposerDraft
     let isRunning: Bool
@@ -38,7 +39,7 @@ struct AssistantComposer: View {
             return String(localized: "Listening…", comment: "Composer placeholder while the microphone is dictating")
         }
         if isRunning {
-            return String(localized: "Write your next message…", comment: "Browser agent composer placeholder while a run is in progress")
+            return String(localized: "Add to this request…", comment: "Composer placeholder while the Agent works; what is sent reaches it before its next step")
         }
         return String(localized: "Ask the Agent…", comment: "Unified Agent panel composer placeholder")
     }
@@ -52,7 +53,7 @@ struct AssistantComposer: View {
     }
 
     private var inputField: some View {
-        ComposerTextView(draft: draft, isFocused: draft.isFocused, isRunning: isRunning, label: placeholder, onSend: onSend)
+        ComposerTextView(draft: draft, isFocused: draft.isFocused, label: placeholder, onSend: onSend)
             .frame(maxWidth: .infinity, minHeight: DCTheme.controlHeight, alignment: .leading)
             .background(alignment: .topLeading) {
                 // Footer transitions (suggestions/status appearing when a run ends)
@@ -106,6 +107,7 @@ struct AssistantComposer: View {
     @ViewBuilder
     private var trailingRingButton: some View {
         if isRunning {
+            if draft.hasText { sendButton }
             Button {
                 DCHaptics.tap()
                 onStop()
@@ -152,7 +154,7 @@ struct AssistantComposer: View {
                 }
             }
             .onDisappear { listeningPulse = false }
-        } else if isTalking {
+        } else if isTalking, !draft.hasText {
             Button {
                 DCHaptics.tap()
                 onTalk()
@@ -169,21 +171,7 @@ struct AssistantComposer: View {
             .accessibilityLabel(Text("End voice", comment: "Composer button label while a voice session is on; tapping ends it"))
             .accessibilityIdentifier("composerVoiceEnd")
         } else if draft.hasText {
-            Button {
-                onSend()
-            } label: {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(DCTheme.onGold)
-                    .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
-                    .background(DCTheme.gold, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .hoverEffect(.highlight)
-            .dcSendShortcut()
-            .accessibilityLabel(Text("Send", comment: "Browser agent send button accessibility label"))
-            .accessibilityIdentifier("agentSendButton")
+            sendButton
         } else {
             // Tap talks (with a voice key) or dictates; long-press always dictates.
             Image(systemName: "mic.fill")
@@ -219,6 +207,24 @@ struct AssistantComposer: View {
                 }
                 .accessibilityIdentifier("composerMic")
         }
+    }
+
+    private var sendButton: some View {
+        Button {
+            onSend()
+        } label: {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(DCTheme.onGold)
+                .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
+                .background(DCTheme.gold, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .dcSendShortcut()
+        .accessibilityLabel(Text("Send", comment: "Browser agent send button accessibility label"))
+        .accessibilityIdentifier("agentSendButton")
     }
 }
 

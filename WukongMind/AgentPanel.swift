@@ -346,7 +346,7 @@ struct BrowserAgentRunsView: View {
         let latestToolRowIDs: Set<UUID> = (!hasEager || expandedToolRowIDs.isEmpty) ? [] : Set((runs.last?.toolCalls ?? []).map(\.id))
         let earlierModel = EarlierConversationItemsView.Model(
             items: split.lazyItems, runs: split.lazyRuns, resumed: resumed,
-            latestRunID: hasEager ? nil : latestRunID,
+            latestRunID: hasEager ? nil : latestRunID, spokenMessageID: session.spokenMessageID,
             context: context,
             manuallyExpandedRunIDs: (!hasEager || manuallyExpandedRunIDs.isEmpty) ? manuallyExpandedRunIDs : manuallyExpandedRunIDs.subtracting(latestRunID.map { [$0] } ?? []),
             expandedToolRowIDs: (!hasEager || expandedToolRowIDs.isEmpty) ? expandedToolRowIDs : expandedToolRowIDs.subtracting(latestToolRowIDs)
@@ -368,7 +368,7 @@ struct BrowserAgentRunsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Array(split.eagerItems.enumerated()), id: \.element.id) { offset, item in
                         Self.itemView(
-                            item: item, runs: runs, resumed: resumed, latestRunID: latestRunID, context: context,
+                            item: item, runs: runs, resumed: resumed, latestRunID: latestRunID, spokenMessageID: session.spokenMessageID, context: context,
                             manuallyExpandedRunIDs: manuallyExpandedRunIDs, expandedToolRowIDs: expandedToolRowIDs,
                             app: app, session: session, sourcesCache: sourcesCache,
                             onToggleSteps: { toggleSet(&manuallyExpandedRunIDs, id: $0) },
@@ -394,7 +394,7 @@ struct BrowserAgentRunsView: View {
     @MainActor
     @ViewBuilder
     fileprivate static func itemView(
-        item: ConversationItem, runs: [BrowserAgentRun], resumed: [UUID: RunResumption], latestRunID: UUID?, context: AgentRunsContext,
+        item: ConversationItem, runs: [BrowserAgentRun], resumed: [UUID: RunResumption], latestRunID: UUID?, spokenMessageID: UUID?, context: AgentRunsContext,
         manuallyExpandedRunIDs: Set<UUID>, expandedToolRowIDs: Set<UUID>,
         app: AppModel, session: BrowserAgentSession, sourcesCache: ForumSourcesCache,
         onToggleSteps: @escaping (UUID) -> Void, onToggleToolRow: @escaping (UUID) -> Void,
@@ -451,7 +451,10 @@ struct BrowserAgentRunsView: View {
                 .equatable()
             }
         case .voice(let message):
-            DCVoiceBubble(text: message.text, isUser: message.role == .voiceUser)
+            DCVoiceBubble(
+                text: message.text, isUser: message.role == .voiceUser, isEdited: message.originalText != nil,
+                onCorrect: message.id == spokenMessageID ? { app.drafts.perform(.correct(message)) } : nil
+            )
         }
     }
 
@@ -468,6 +471,7 @@ private struct EarlierConversationItemsView: View, Equatable {
         let runs: [BrowserAgentRun]
         let resumed: [UUID: RunResumption]
         let latestRunID: UUID?
+        let spokenMessageID: UUID?
         let context: AgentRunsContext
         let manuallyExpandedRunIDs: Set<UUID>
         let expandedToolRowIDs: Set<UUID>
@@ -489,7 +493,7 @@ private struct EarlierConversationItemsView: View, Equatable {
         LazyVStack(alignment: .leading, spacing: 12) {
             ForEach(Array(model.items.enumerated()), id: \.element.id) { offset, item in
                 BrowserAgentRunsView.itemView(
-                    item: item, runs: model.runs, resumed: model.resumed, latestRunID: model.latestRunID, context: model.context,
+                    item: item, runs: model.runs, resumed: model.resumed, latestRunID: model.latestRunID, spokenMessageID: model.spokenMessageID, context: model.context,
                     manuallyExpandedRunIDs: model.manuallyExpandedRunIDs, expandedToolRowIDs: model.expandedToolRowIDs,
                     app: app, session: session, sourcesCache: sourcesCache,
                     onToggleSteps: onToggleSteps, onToggleToolRow: onToggleToolRow,
@@ -526,17 +530,11 @@ private struct LatestRunConfirmationsView: View {
     let gate: AgentConfirmationGate
     @Environment(\.cardArrivals) private var cardArrivals
     var body: some View {
-        ForEach(gate.pending) { item in
-            Group {
-                if item.kind != nil {
-                    AgentYourStepCard(confirmation: item, gate: gate)
-                } else if item.sendsTo != nil {
-                    AgentCrossSiteCard(confirmation: item, gate: gate)
-                } else {
-                    AgentConfirmationCard(confirmation: item, gate: gate)
-                }
-            }
-            .dcRiseIn(cardArrivals, run: runID, card: item.id)
+        if let item = gate.current {
+            AgentRequestCard(confirmation: item, gate: gate)
+                .dcRiseIn(cardArrivals, run: runID, card: item.id)
+                .onAppear { gate.cardShown(item.id) }
+                .id(item.id)
         }
     }
 }
@@ -594,6 +592,20 @@ private struct AgentRunSectionView: View, Equatable {
 
             if model.isLatest {
                 LatestRunConfirmationsView(runID: run.id, gate: app.agentConfirmations)
+            }
+
+            ForEach(run.additions ?? []) { addition in
+                VStack(alignment: .trailing, spacing: DCTheme.space1) {
+                    UserPromptBubble(text: addition.text)
+                    if !addition.isTaken {
+                        Text("Waiting: the Agent reads this before its next step", comment: "Under a message typed while the Agent works, until the Agent has it")
+                            .font(.footnote)
+                            .foregroundStyle(DCTheme.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("agentAdditionWaiting")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
             let savedEntries = BrowserAgentRunsView.savedScriptEntries(in: run)

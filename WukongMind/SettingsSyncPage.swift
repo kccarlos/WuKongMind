@@ -227,33 +227,34 @@ struct SettingsSyncPage: View {
                 }
                 .disabled(deleting)
                 .accessibilityIdentifier("syncDeleteCloudData")
+                // On the button: where it opens as a popover, it points here and leaves the rest of the page clear.
+                .confirmationDialog(
+                    "Delete iCloud data?",
+                    isPresented: $confirmingDelete,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete iCloud data", role: .destructive) {
+                        deleting = true
+                        Task {
+                            do {
+                                try await sync.deleteCloudData()
+                                DCHaptics.success()
+                            } catch {
+                                deleteError = error.localizedDescription
+                            }
+                            deleting = false
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Removes WukongMind’s data from iCloud on all your devices. Data on this device is kept, and sync turns off here.")
+                }
             } footer: {
                 Text("Removes WukongMind’s data from iCloud. What’s on this device stays.")
             }
         }
         .formStyle(.grouped)
         .accessibilityIdentifier("syncPage")
-        .confirmationDialog(
-            "Delete iCloud data?",
-            isPresented: $confirmingDelete,
-            titleVisibility: .visible
-        ) {
-            Button("Delete iCloud data", role: .destructive) {
-                deleting = true
-                Task {
-                    do {
-                        try await sync.deleteCloudData()
-                        DCHaptics.success()
-                    } catch {
-                        deleteError = error.localizedDescription
-                    }
-                    deleting = false
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Removes WukongMind’s data from iCloud on all your devices. Data on this device is kept, and sync turns off here.")
-        }
         .alert(
             "Couldn’t delete iCloud data",
             isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })

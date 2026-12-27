@@ -633,7 +633,7 @@ struct VoiceWords: View {
                 if VoiceDebug.showsTextInput { VoiceDebugField(voice: voice, session: session) }
                 #endif
             } else if let notice = voice.notice {
-                VoiceLineView(line: canType ? notice : notice.withoutAction, perform: perform)
+                VoiceLineView(line: canType || notice.action != .typeInstead ? notice : notice.withoutAction, perform: perform)
             }
         }
         .modifier(WukongsWords(app: app, voice: voice))
@@ -657,6 +657,7 @@ struct VoiceWords: View {
         case .openChat: app.showAIView()
         case .unmute: voice.toggleMute()
         case .resumeAudio: voice.audioEngine?.resume()
+        case .goOn: voice.start()
         case .typeInstead:
             app.showAIView()
             voice.dismiss()

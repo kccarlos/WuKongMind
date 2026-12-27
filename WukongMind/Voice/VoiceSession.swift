@@ -139,7 +139,7 @@ final class VoiceSession: ObservableObject {
     /// handle, so the next session resumes the conversation instead of this
     /// one staying open and billed (WUKO-124, voice-cost.md). A resumed
     /// session re-bills the old turns, so the handle is kept only briefly.
-    struct Resumption {
+    struct Resumption: Equatable {
         static let window: TimeInterval = 5 * 60
         var handle: String
         var endedAt: Date
@@ -148,6 +148,9 @@ final class VoiceSession: ObservableObject {
         var endpoint: GeminiLive.Endpoint
         var apiKey: String
         var model = GeminiLive.model
+        /// Whose typed chat it knows, and the lines of the chat's record it still remembers.
+        var chat: VoiceChatScope?
+        var chatLines: Set<String> = []
 
         func usable(by configuration: Configuration, at now: Date) -> Bool {
             endpoint == configuration.endpoint && apiKey == configuration.apiKey && model == configuration.model
@@ -182,6 +185,8 @@ final class VoiceSession: ObservableObject {
 
     @Published private(set) var state: State = .idle
     @Published private(set) var isMuted = false
+    /// Muted because the user is typing (`setPausedForTyping`), not by them.
+    @Published private(set) var isPausedForTyping = false
     /// Muted for long enough that the connection closed; the session goes on, and unmuting connects again.
     @Published private(set) var isParked = false
     /// Whole minutes left of the session's or today's allowance, once it runs out soon.
@@ -200,6 +205,8 @@ final class VoiceSession: ObservableObject {
 
     /// The note about the user's typed chat, asked for on every connection; nil when there is none or it may not be sent.
     var chatRecord: (() -> String?)?
+    /// The chat this conversation is about and what is saved in History now, for a session that goes on with it.
+    var chatScope: (() -> VoiceChatScope)?
 
     let configuration: Configuration
     var timing = Timing()
@@ -261,11 +268,19 @@ final class VoiceSession: ObservableObject {
     }
     private var pendingResponses: [PendingResponse] = []
     private var noteQueue: [String] = []
-    /// The chat note of this connection.
+    /// The chat note queued for this connection.
     private var chatNote: String?
+    /// The lines of the chat's record in the model's conversation, and those the last resumption handle covers.
+    private var chatLines: Set<String> = []
+    private var chatLinesKept: Set<String> = []
+    private var turnsBeforeChat = 0
+    /// The next connection goes on with a conversation that rested: its chat lines are not sent again.
+    private var goesOnAfterRest = false
     /// Audio or typed text of the user went out in this session.
     private var userTookATurn = false
     private var briefingQueue: [VoiceBriefing] = []
+    /// A turn that asks for a reply, waiting for the connection.
+    private var pendingTurn: String?
     private var briefingSequence = 0
     private var comfortNoise: (start: Date, sent: Int)?
     private var earlySpeech: [Data] = []
@@ -317,7 +332,7 @@ final class VoiceSession: ObservableObject {
         case refresh
         case dropped
         case sessionGone
-        /// The microphone is on again after the connection closed while muted.
+        /// The microphone is on again, or a correction needs an answer, after the connection closed while muted.
         case unmuted
     }
 
@@ -386,6 +401,7 @@ final class VoiceSession: ObservableObject {
         // note: this session's context is new.
         if let previous, previous.usable(by: configuration, at: clock.now) {
             freshAt = previous.freshAt ?? clock.now
+            (chatLines, chatLinesKept, goesOnAfterRest) = (previous.chatLines, previous.chatLines, true)
             await connect(handle: previous.handle)
         } else {
             await connect(handle: nil)
@@ -407,7 +423,8 @@ final class VoiceSession: ObservableObject {
         if reason == .idle, let handle = resumptionHandle {
             resumption = Resumption(
                 handle: handle, endedAt: clock.now, freshAt: freshAt,
-                endpoint: configuration.endpoint, apiKey: configuration.apiKey, model: configuration.model
+                endpoint: configuration.endpoint, apiKey: configuration.apiKey, model: configuration.model,
+                chat: chatScope?(), chatLines: chatLinesKept
             )
         }
         finish(.ended(reason))
@@ -439,14 +456,12 @@ final class VoiceSession: ObservableObject {
     func setMuted(_ muted: Bool) {
         guard muted != isMuted else { return }
         isMuted = muted
+        isPausedForTyping = false
         audio.setMuted(muted)
         guard muted else {
             mutedAt = nil
             lastActivityAt = clock.now
-            if isParked {
-                isParked = false
-                Task { await reconnect(.unmuted) }
-            }
+            unpark()
             return
         }
         mutedAt = clock.now
@@ -458,6 +473,19 @@ final class VoiceSession: ObservableObject {
             sentAudioThisTurn = false
             if heardThisTurn { awaitingReplySince = clock.now }
         }
+    }
+
+    /// The keyboard is up: nothing is heard until the user is back at the page. A Mute of their own stays.
+    func setPausedForTyping(_ paused: Bool) {
+        guard paused != isPausedForTyping, !(paused && isMuted), !state.isOver else { return }
+        setMuted(paused)
+        isPausedForTyping = paused
+    }
+
+    private func unpark() {
+        guard isParked else { return }
+        isParked = false
+        Task { await reconnect(.unmuted) }
     }
 
     /// Closes the connection of a session muted for a while; the handle stays for `reconnect(.unmuted)`.
@@ -501,6 +529,7 @@ final class VoiceSession: ObservableObject {
         if handle == nil {
             freshAt = clock.now
             resumptionHandle = nil
+            (chatLines, chatLinesKept, goesOnAfterRest) = ([], [], false)
         }
         send(.setup(setup(handle: handle)))
         let frames = transport.frames
@@ -674,7 +703,11 @@ final class VoiceSession: ObservableObject {
         lastUsageTick = clock.now
         // One that never went out on the last connection.
         noteQueue.removeAll { $0 == chatNote }
-        chatNote = chatRecord?()
+        let record = chatRecord?()
+        chatNote = goesOnAfterRest ? record.flatMap { VoiceChatRecord.note($0, without: chatLines) } : record
+        goesOnAfterRest = false
+        turnsBeforeChat = turnCompleteCount
+        if let record { chatLines.formUnion(VoiceChatRecord.lines(of: record)) }
         let first = freshAt != nil && noteQueue.isEmpty && !context.hasSentPage
         // Context sent after the last handle is lost: send all of it again.
         noteQueue.insert(contentsOf: (chatNote.map { [$0] } ?? []) + context.fullContextNotes(), at: 0)
@@ -682,7 +715,18 @@ final class VoiceSession: ObservableObject {
         state = .listening
         flushBriefings()
         sendEarlySpeech()
+        if let turn = pendingTurn {
+            pendingTurn = nil
+            flushNotesBeforeUserTurn()
+            sendTurn(turn)
+        }
         flushNotes()
+    }
+
+    private func sendTurn(_ text: String) {
+        userTookATurn = true
+        send(.content(text, turnComplete: true))
+        awaitingReplySince = clock.now
     }
 
     private func resumptionUpdated(handle: String?, resumable: Bool) {
@@ -694,6 +738,8 @@ final class VoiceSession: ObservableObject {
             return
         }
         resumptionHandle = handle
+        // One from before a finished turn may be older than the chat note; then the note goes out again after a rest.
+        if turnCompleteCount > turnsBeforeChat { chatLinesKept = chatLines }
     }
 
     private func goAwayReceived(timeLeft: TimeInterval) {
@@ -781,8 +827,9 @@ final class VoiceSession: ObservableObject {
             id: call.id, name: call.name, serial: serial, calledAt: now, turnAtCall: turnCompleteCount
         ))
         let eyesFree = eyesFree
-        // The user has not spoken yet, so the call can only come from what the chat note quotes.
-        let isUnasked = chatNote != nil && !userTookATurn
+        // The user has not spoken yet, so the call can only come from what the chat note quotes. Nor can they have
+        // asked for the chat.
+        let isUnasked = !userTookATurn && (!chatLines.isEmpty || call.name == VoiceOpenChat.name)
         Task { @MainActor [weak self] in
             guard let self else { return }
             let outcome = isUnasked ? VoiceToolBridge.unaskedOutcome : await self.tools.handle(call, eyesFree: eyesFree)
@@ -1065,6 +1112,45 @@ final class VoiceSession: ObservableObject {
         send(.text(text))
         awaitingReplySince = now
         updateState()
+    }
+
+    /// The user edited the sentence just heard. When the Agent has the new one, voice only learns of it; else it
+    /// acts on it now.
+    func correct(_ correction: SpokenCorrection, agentHasIt: Bool) {
+        guard !state.isOver else { return }
+        let changed = "the user corrected their last sentence on the screen. You heard: \"\(correction.heard)\". "
+            + "They meant: \"\(correction.meant)\". Forget what you heard"
+        let note = "[WukongMind: \(changed)." + (agentHasIt
+            ? " The Agent already has the corrected sentence: don't hand it off again, and say nothing now. Its answer arrives as a briefing.]"
+            : "]")
+        // Goes with every later connection too.
+        context.noteCorrection(note)
+        lastUserText = correction.meant
+        lastActivityAt = clock.now
+        // What was still to be said answers the old words.
+        briefingQueue = []
+        unspokenWatch = nil
+        acknowledgementWatch = nil
+        if isSpeaking {
+            audio.flushPlayback()
+            // The rest of a turn still arriving; its end lifts this.
+            suppressingModelTurn = modelSpeaking
+            modelSpeaking = false
+        }
+        if agentHasIt {
+            if setupDone { queueNote(note) }
+            return
+        }
+        let turn = "[WukongMind: \(changed) and do nothing more for it. Act on the corrected sentence now, as if they had just said it.]"
+        if setupDone {
+            flushNotesBeforeUserTurn()
+            sendTurn(turn)
+            updateState()
+        } else {
+            pendingTurn = turn
+            if isMuted { mutedAt = clock.now }
+            unpark()
+        }
     }
 
     // MARK: Audio in

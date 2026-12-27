@@ -191,7 +191,7 @@ Dashed links with double borders are **placeholders**: their place is reserved, 
 
 ### 1. Assistant panel
 
-One view for both hosts. On iPhone it lives in the existing drawer (`AIDrawer.swift`, `.medium/.large` detents, background interaction up to medium). On iPad it lives in the existing split panel (`WorkspaceView` in `SplitWorkspace.swift`, 360 to 560 pt). Neither container changes (roadmap section 6).
+One view for both hosts. On iPhone it lives in the existing drawer (`AIDrawer.swift`, `.medium/.large` detents, background interaction up to medium; one more height for a waiting card, see "The card over the page"). On iPad it lives in the existing split panel (`WorkspaceView` in `SplitWorkspace.swift`, 360 to 560 pt). Neither container changes (roadmap section 6).
 
 ```
 AssistantPanel                         // replaces the four modes and their views (SummaryPanel, AskBox, AgentPanel, BrowserAgentPanelView)
@@ -210,6 +210,17 @@ AssistantPanel                         // replaces the four modes and their view
      ├─ SuggestionRow                  // ScrollView(.horizontal); absent when there is nothing to suggest
      └─ Composer                       // field (radius-md, border-strong) + ring button [gold ring + mic | gold fill + arrow | cinnabar + square]
 ```
+
+**The card over the page** (iPhone and narrow windows; `ApprovalCard.swift`). With the drawer closed, a [cross-site card](design-cross-site-ask.md) or a [Your step](design-your-step.md) brings the drawer up as high as the card, with only the card in it. With the conversation open the card is in the conversation, as before; so is the ordinary Allow card, always.
+
+- The page stays visible and usable, and does not move. While the card is up the page can be scrolled further by the card's height. For a Your step only a covered private field is moved, just into view.
+- A send takes at most 80 % of the window and a Your step 50 %. A higher card scrolls. Its height comes from its width alone, so it cannot chase the drawer's.
+- It waits while a finger is on the page and for 1 s after it lifts, and while the person types.
+- Its buttons are off for the first 0.5 s. One request has one answer: every answer ends in `AgentConfirmationGate.finish`.
+- Pushing it down answers nothing. The request waits in the conversation; the bar's ring says so, and the "Needs your answer" row above the bar opens it. That card does not come up by itself again. It cannot be dragged higher: scrolling a high card must not cover the page.
+- Several requests come one by one, oldest first, with "1 more" in the corner.
+- A send is void when the tab goes to another page (a `#` place, or a post of the same topic that the forum writes into the address while scrolling, is no other page) or closes; a toast says that nothing was sent. A Your step stays on another page: signing in or paying often moves it.
+- Turning the screen or resizing the window answers nothing and fits the card again. When the window becomes wide enough for the panel, the card is there; back in a narrow one it comes up again, unless the person had pushed it down.
 
 - **State.** `AssistantMode` (`summary`, `chat`, `agent`, `browserAgent`) goes. There is nothing to replace it with: the box always sends to the Agent. The panel's only new state is the list of suggestions for the current page, computed from the page and the site.
 - **The transcript** is a list of entries that point into each engine's own state: `BrowserAgentSession` for the Agent's turns, and in One panel the summary store, the podcast player and the `AgentEngine` run for a tapped suggestion. A summary for a thread is the same record History shows, so reopening the panel on that thread shows it again.

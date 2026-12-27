@@ -91,6 +91,8 @@ enum VoiceBandMotion {
     static let workingTurn: TimeInterval = 2.4
     static let captionStay: TimeInterval = 2.6
     static let noticeStay: TimeInterval = 8
+    /// "Resting" and the question about the minutes left; the conversation itself rests longer.
+    static let restLineStay: TimeInterval = 10
 
     /// Seconds for one turn, or nil when the light stands still. `connectingFor`: since the tap.
     static func turn(_ state: VoiceBandState, connectingFor: TimeInterval, reduceMotion: Bool) -> TimeInterval? {
@@ -184,13 +186,14 @@ enum VoiceBandState: Equatable {
 /// One line above the bar; with an action all of it is a button.
 struct VoiceLine: Equatable {
     enum Action: Equatable {
-        case openChat, unmute, resumeAudio, typeInstead, openSettings, changeLimit
+        case openChat, unmute, resumeAudio, typeInstead, openSettings, changeLimit, goOn
 
         var title: String {
             switch self {
             case .openChat: String(localized: "Open")
             case .unmute: String(localized: "Unmute")
             case .resumeAudio: String(localized: "Tap to resume")
+            case .goOn: String(localized: "Go on", comment: "Button beside Resting: goes on with the voice conversation that went quiet")
             case .typeInstead: String(localized: "Type instead", comment: "Button beside the reason why voice can't start: opens the chat to type")
             case .openSettings: String(localized: "Open Settings")
             case .changeLimit: String(localized: "Change limit", comment: "Button beside the line that today's voice minutes are used up: opens the voice settings")

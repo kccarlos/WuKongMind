@@ -125,6 +125,78 @@ final class VoiceChatRecordTests: XCTestCase {
         session.stop()
     }
 
+    // MARK: After a rest
+
+    /// The model remembers the rounds of before, so only what is new goes out; another tab's chat still doesn't.
+    func testGoingOnAfterARestSendsNoRoundTwice() async throws {
+        let app = makeApp(), clock = ManualVoiceClock()
+        let first = run(1, "Question first", "Reply first")
+        setChat(app, [first])
+        let rest = try await quietEnd(try await connected(app, clock: clock), clock: clock)
+        XCTAssertTrue(note(0).contains("Question first"))
+
+        let session = try await connected(app, clock: clock, goingOnWith: rest)
+        XCTAssertTrue(sent(1).contains(#""handle":"h-1""#), "The same conversation")
+        XCTAssertFalse(note(1).contains("Question first") || note(1).contains("a record of"), note(1))
+
+        let secondRest = try await quietEnd(session, clock: clock)
+        setChat(app, [first, run(2, "Question second", "Reply second")])
+        let talkingTab = app.tabs.currentTab
+        _ = app.tabs.openTab()
+        XCTAssertFalse(app.tabs.currentTab === talkingTab)
+        setChat(app, [run(3, "Question elsewhere", "Reply")])
+        XCTAssertTrue(app.canGoOn(with: secondRest, at: clock.now), "Another tab in front ends nothing")
+        let last = try await connected(app, clock: clock, goingOnWith: secondRest)
+        XCTAssertTrue(note(2).contains("Question second") && note(2).contains("a record of"), note(2))
+        XCTAssertFalse(note(2).contains("Question first") || note(2).contains("elsewhere"), note(2))
+        // It is still in what the model knows: no tool before the person speaks.
+        call(last, id: "tool", name: "look_up_chats", arguments: #"{"words":"first"}"#)
+        let answer = try await response("tool")
+        XCTAssertTrue(answer.contains("has not asked for anything yet"), answer)
+        last.stop()
+    }
+
+    /// The handle is older than the note: the model may have lost it, so it goes out again.
+    func testWhatTheHandleDoesNotCoverIsSentAgainAfterARest() async throws {
+        let app = makeApp(), clock = ManualVoiceClock()
+        setChat(app, [run(1, "Question first", "Reply first")])
+        let session = try await connected(app, clock: clock, setup: #"{"setupComplete":{},"sessionResumptionUpdate":{"newHandle":"h-0","resumable":true}}"#)
+        let rest = try await quietEnd(session, clock: clock, handle: nil)
+        let next = try await connected(app, clock: clock, goingOnWith: rest)
+        XCTAssertTrue(note(1).contains("Question first"), note(1))
+        next.stop()
+    }
+
+    /// The model still knows a chat that was deleted here, so nothing goes on with it.
+    func testAConversationThatKnowsADeletedChatIsNotGoneOnWith() async throws {
+        let ways: [(name: String, delete: (AppModel) -> Void)] = [
+            ("a saved chat", { $0.deleteAgentRun(id: $0.agentRuns[0].id) }),
+            ("the chat itself", { $0.browserAgent.resetConversation() })
+        ]
+        for way in ways {
+            transports = []
+            let app = makeApp(), clock = ManualVoiceClock()
+            saveAnswer(app, "Older topic", "Yes.", daysAgo: 1)
+            setChat(app, [run(1, "Question first", "Reply first")])
+            let rest = try await quietEnd(try await connected(app, clock: clock), clock: clock)
+            XCTAssertTrue(app.canGoOn(with: rest, at: clock.now), way.name)
+            way.delete(app)
+            XCTAssertFalse(app.canGoOn(with: rest, at: clock.now), way.name)
+        }
+    }
+
+    /// Goes quiet, as after the voice's own timeout.
+    private func quietEnd(_ session: VoiceSession, clock: ManualVoiceClock, handle: String? = "h-1") async throws -> VoiceSession.Resumption {
+        if let handle {
+            session.receive(Data(#"{"serverContent":{"turnComplete":true}}"#.utf8))
+            session.receive(Data(#"{"sessionResumptionUpdate":{"newHandle":"\#(handle)","resumable":true}}"#.utf8))
+        }
+        clock.advance(VoiceSettings.defaultIdleTimeout + 1)
+        session.tick()
+        XCTAssertEqual(session.state, .ended(.idle))
+        return try XCTUnwrap(session.resumption)
+    }
+
     /// A short answer is saved too when it cites a source; the link alone, with no forum result, cites none.
     func testAShortAnswerWithASourceDeletedFromHistoryIsGone() async throws {
         let app = makeApp()
@@ -288,21 +360,78 @@ final class VoiceChatRecordTests: XCTestCase {
         return app
     }
 
+    // MARK: Opening the chat by voice
+
+    /// The chat is empty here, so no chat note: the guard against a call nobody asked for holds all the same.
+    func testOpenTheChatByVoiceBringsItForwardOnceTheUserHasSpoken() async throws {
+        let app = makeApp()
+        app.router.splitLayout = false
+        app.browser.loadSamplePage("<p>Page</p>", at: URL(string: "https://a.example/")!)
+        let session = try await connected(app)
+        XCTAssertTrue(sent(0).contains(#""name":"open_chat""#), "declared")
+        XCTAssertFalse(note(0).contains("End of the record"), note(0))
+        func openChat(_ id: String) async throws -> String {
+            call(session, id: id, name: "open_chat", arguments: "{}")
+            return try await response(id)
+        }
+
+        let early = try await openChat("early")
+        XCTAssertTrue(early.contains("has not asked for anything yet"), early)
+        XCTAssertFalse(app.router.wantsDrawer)
+
+        session.sendText("Open the chat")
+        let opened = try await openChat("asked")
+        XCTAssertTrue(opened.contains(#""status":"opened""#), opened)
+        XCTAssertTrue(app.router.wantsDrawer)
+        XCTAssertFalse(transports[0].closed, "voice goes on")
+
+        // From Home over the page, as the ring's pull does.
+        app.router.closeDrawer()
+        app.browser.showForumsHome()
+        _ = try await openChat("home")
+        XCTAssertFalse(app.browser.showsForumsHome)
+        XCTAssertTrue(app.router.wantsDrawer)
+
+        // The split layout shows its panel.
+        app.router.closeDrawer()
+        app.router.splitLayout = true
+        app.router.splitPanelMode = .hidden
+        _ = try await openChat("split")
+        XCTAssertEqual(app.router.splitPanelMode, .shown)
+
+        // A new tab has no page, so no chat.
+        app.router.splitPanelMode = .hidden
+        XCTAssertNotNil(app.openNewTabFromUI())
+        XCTAssertNil(app.browser.currentURL)
+        let nothing = try await openChat("blank")
+        XCTAssertTrue(nothing.contains("There is no chat to open here."), nothing)
+        XCTAssertEqual(app.router.splitPanelMode, .hidden)
+        session.stop()
+
+        XCTAssertFalse(VoiceToolBridge(navigator: app).declare().map(\.name).contains("open_chat"), "no way to open one")
+    }
+
     private func newTransport() -> FakeLiveTransport {
         let transport = FakeLiveTransport()
         transports.append(transport)
         return transport
     }
 
-    private func makeSession(_ app: AppModel) -> Result<VoiceSession, VoiceSession.Failure> {
-        app.makeVoiceSession(audio: FakeVoiceAudio(), transport: { [unowned self] in newTransport() })
+    private func makeSession(
+        _ app: AppModel, clock: VoiceClock = SystemVoiceClock(), goingOnWith rest: VoiceSession.Resumption? = nil
+    ) -> Result<VoiceSession, VoiceSession.Failure> {
+        app.makeVoiceSession(audio: FakeVoiceAudio(), clock: clock, transport: { [unowned self] in newTransport() }, goingOnWith: rest)
     }
 
-    private func connected(_ app: AppModel) async throws -> VoiceSession {
-        let session = try makeSession(app).get()
-        await session.start()
-        XCTAssertEqual(transports.count, 1)
-        session.receive(Data(#"{"setupComplete":{}}"#.utf8))
+    private func connected(
+        _ app: AppModel, clock: VoiceClock = SystemVoiceClock(), goingOnWith rest: VoiceSession.Resumption? = nil,
+        setup: String = #"{"setupComplete":{}}"#
+    ) async throws -> VoiceSession {
+        let before = transports.count
+        let session = try makeSession(app, clock: clock, goingOnWith: rest).get()
+        await session.start(resuming: rest)
+        XCTAssertEqual(transports.count, before + 1)
+        session.receive(Data(setup.utf8))
         return session
     }
 

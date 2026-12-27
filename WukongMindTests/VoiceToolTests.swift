@@ -521,11 +521,11 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertEqual(fromHN, fromForum, "Byte-identical declarations across forum platforms")
 
         let voice = app.voiceToolRegistry(browse: BrowseToolContext(navigator: app, site: app.voiceSite))
-        XCTAssertEqual(fromForum.map(\.name), voice.definitions.map(\.name) + ["end", "hand_off_to_agent", "look_up_chats"])
+        XCTAssertEqual(fromForum.map(\.name), voice.definitions.map(\.name) + ["end", "hand_off_to_agent", "look_up_chats", "open_chat"])
         XCTAssertEqual(Set(voice.definitions.map(\.name)), [
             "read_page", "open_page", "open_link", "search_forum", "read_topic", "summarize_topic", "read_aloud", "watch_topic",
             "browse_open", "browse_move", "browse_focus", "read_post"
-        ], "15 with end, the hand-off and the chat look-up; navigate, heavy tools, notify and inject_css stay text-only")
+        ], "16 with end, the hand-off, the chat look-up and open_chat; navigate, heavy tools, notify and inject_css stay text-only")
         XCTAssertNil(voice.tool(named: "navigate"), "navigate stays text-only")
         XCTAssertNil(voice.tool(named: "read_page")?.definition.parameters.first { $0.name == "mode" }, "structure only")
 
@@ -1256,6 +1256,9 @@ final class VoiceToolTests: XCTestCase {
 
         // 3. Open forum topic still uses the thread pipeline (`topic_id`), and Home over it refuses cleanly.
         let topic = ForumTopic(siteURL: "https://forum.example", topicID: "42", url: URL(string: "https://forum.example/t/quiet-fan-curve/42")!, title: "Quiet Fan Curve")
+        // The context is set by hand, so the web view goes first: it is still on /digest, and its report of that page
+        // comes after `openPage` returns (the probe in `didFinish`), over whatever was set.
+        app.browser.unloadWebView()
         app.browser.setPageContext(PageContext(url: topic.url, site: .discourse, siteURL: "https://forum.example", forumName: "Example", topic: topic, state: .topic))
         let topicSum = await bridge.handle(.init(id: "s2", name: "summarize_topic", args: [:]), eyesFree: false)
         XCTAssertEqual(topicSum.response["status"], "done")

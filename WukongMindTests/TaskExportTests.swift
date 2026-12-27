@@ -136,6 +136,36 @@ final class TaskExportTests: XCTestCase {
         }
     }
 
+    /// Text typed while the task ran is in the record and the export, where the model saw it.
+    func testTextTypedDuringATaskIsInItsRecordAndExport() async throws {
+        let store = TaskRecordStore(directory: try temporaryDirectory(), cookieSource: FixedCookies([]))
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: "a", name: "read_page", arguments: ["mode": "text"])])),
+            .success(AgentModelTurnResponse(text: "Done."))
+        ])
+        let session = BrowserAgentSession(
+            pageDriver: PageStub(), modelClient: client,
+            configProvider: {
+                BrowserAgentRuntimeConfig(
+                    selection: ModelSelection(provider: .anthropic, model: "m"),
+                    configuration: ProviderConfiguration(model: "m", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: Self.anthropicKey),
+                    maxSteps: 5, truncationLimit: 20_000, customInstructions: "", redactedSecrets: [Self.anthropicKey]
+                )
+            },
+            taskRecords: store
+        )
+        client.onRequest = { [weak session] turn in if turn == 1 { _ = await session?.add("Only today's news") } }
+        await session.sendAndWait("Read the page")
+        let taskID = try XCTUnwrap(session.currentTaskID)
+        XCTAssertTrue(session.history.contains { if case .user(let text) = $0 { text.contains("Only today's news") } else { false } })
+        let recorded = await store.turns(taskID: taskID)
+        XCTAssertEqual(recorded, session.history)
+        let file = try await TaskExport.file(taskID: taskID, store: store, cookieSource: FixedCookies([]), secrets: [Self.anthropicKey])
+        let document = try TaskExport.load(file.data)
+        XCTAssertEqual(document.history, session.history)
+        XCTAssertEqual(document.turns.map { $0.addition != nil }, [false, true])
+    }
+
     // MARK: The one switch
 
     func testOldDeveloperModeKeyTurnsOnTheSwitchAndIsDropped() throws {

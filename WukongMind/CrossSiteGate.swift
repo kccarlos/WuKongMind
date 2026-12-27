@@ -25,6 +25,9 @@ struct CrossSiteGate: Sendable {
         var errorDescription: String? { message }
     }
 
+    /// The page changed while the card waited (`AgentConfirmationGate.pageChanged`) or just before the send.
+    static let pageChanged = Refusal(message: "The page changed while waiting for confirmation; nothing was sent.")
+
     var state: @MainActor @Sendable () -> AgentRunCrossSiteState?
     var pageURL: @Sendable () async -> String
     var confirmations: AgentConfirmationGate?
@@ -58,10 +61,10 @@ struct CrossSiteGate: Sendable {
         let preview = CrossSitePreview.make(tool: tool, args: args)
         let detail = preview.isEmpty ? "\(tool) \(args["name"]?.stringValue ?? "")" : preview
         guard let confirmations else { return nil }
-        let answer = try await confirmations.askCrossSite(tool: tool, receiver: receiver, pageHost: URL(string: page)?.host, detail: detail, offersGrant: !site.isEmpty)
+        let answer = try await confirmations.askCrossSite(tool: tool, receiver: receiver, pageURL: page, detail: detail, offersGrant: !site.isEmpty)
         if answer == .deny { return nil }
         // The page can change while the card is open: the answer was for the site it showed.
-        guard CrossSiteJudge.siteRuleKey(await pageURL()) == CrossSiteJudge.siteRuleKey(page) else { throw Refusal(message: "The page changed while waiting for confirmation; nothing was sent.") }
+        guard CrossSiteJudge.siteRuleKey(await pageURL()) == CrossSiteJudge.siteRuleKey(page) else { throw Self.pageChanged }
         if answer == .task { run.allow(key(plaintext)) }
         return Pass(settled: true, confine: answer == .task)
     }

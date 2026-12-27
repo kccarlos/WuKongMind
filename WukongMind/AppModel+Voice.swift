@@ -7,6 +7,39 @@ import Foundation
 // `VoiceController` (Voice/VoiceController.swift) starts sessions from the
 // browser bar's microphone through `makeVoiceSession`.
 
+extension AgentHandOff {
+    /// The user edited the sentence just spoken: the Agent and the voice (`live`, when one is on) go on from the new
+    /// words, and nothing runs for the old ones. False when the new words went nowhere, so the box keeps them.
+    func correctSpoken(_ id: UUID, to text: String, in agent: BrowserAgentSession, live: VoiceSession?) -> Bool {
+        guard let correction = agent.correctSpoken(id, to: text) else { return false }
+        if correction.startedRun {
+            // `start` stops the hand-off's own run, and keeps what it did for the cancel report. A waiting card goes
+            // with it, unanswered.
+            if !isRunning { agent.stop() }
+        } else if let live {
+            live.correct(forVoice(correction), agentHasIt: false)
+            return true
+        } else if agent.add(correction.meant) {
+            return true
+        }
+        let hasStarted = start(correction.meant, corrects: true) == nil
+        guard let live else { return hasStarted }
+        let told = forVoice(correction)
+        if hasStarted { live.tools.watchCorrectedHandOff(told.meant) }
+        // A refused hand-off (the run limit) is voice's to explain.
+        live.correct(told, agentHasIt: hasStarted)
+        return true
+    }
+
+    /// Typed words: what looks like a password stays with the Agent. At a second edit, `heard` is typed too.
+    private func forVoice(_ correction: SpokenCorrection) -> SpokenCorrection {
+        var told = correction
+        told.heard = VoiceChatSecrets.removed(from: correction.heard, known: secrets())
+        told.meant = VoiceChatSecrets.removed(from: correction.meant, known: secrets())
+        return told
+    }
+}
+
 extension AppModel: VoiceNavigator {
     /// The text of every post on screen, without hidden ones.
     func readVisible() async -> BrowseResult {
@@ -48,6 +81,17 @@ extension AppModel: VoiceNavigator {
     func handOffOutcome() async -> VoiceHandOffOutcome { await agentHandOff.outcome() }
     func cancelHandOff() -> String? { agentHandOff.cancel() }
     var handOffProgress: String? { agentHandOff.progress }
+
+    /// The keyboard came up in the chat: voice stops hearing at once. On the iPhone it hears again when the drawer
+    /// closes (`aiViewVisibilityChanged`); the split panel stays, so there the end of typing is enough.
+    func composerFocusChanged(_ focused: Bool) {
+        if focused || !router.usesDrawer { voice.session?.setPausedForTyping(focused) }
+    }
+
+    /// The user edited the sentence just spoken (`AgentHandOff.correctSpoken`).
+    func correctSpoken(_ id: UUID, to text: String) -> Bool {
+        agentHandOff.correctSpoken(id, to: text, in: browserAgent, live: voice.isActive ? voice.session : nil)
+    }
 
     var handOffWaitingCard: HandOffWaitingCard? {
         guard agentHandOff.isRunning else { return nil }
@@ -263,13 +307,15 @@ extension AppModel: VoiceNavigator {
     /// starts it (on the user's tap) and keeps it.
     func makeVoiceSession(
         audio: VoiceAudioIO,
-        transport: @escaping LiveTransportFactory = { WebSocketLiveTransport() }
+        clock: VoiceClock = SystemVoiceClock(),
+        transport: @escaping LiveTransportFactory = { WebSocketLiveTransport() },
+        goingOnWith previous: VoiceSession.Resumption? = nil
     ) -> Result<VoiceSession, VoiceSession.Failure> {
         voiceConfiguration().map { configuration in
             var configuration = configuration
             #if DEBUG
-            // A UI test on a slow machine takes longer than the quiet that ends voice; VoiceSessionTests has that end.
-            if VoiceDebug.isFake { configuration.settings.idleTimeout = .infinity }
+            // A UI test on a slow machine takes longer than the quiet that ends voice; the test about it moves the clock.
+            if VoiceDebug.isFake { configuration.settings.idleTimeout = VoiceDebug.stepsClock ? VoiceSettings.defaultIdleTimeout : .infinity }
             let usageStore: VoiceUsageStore? = suppressesPersistence ? nil : VoiceUsageStore()
             #else
             let usageStore: VoiceUsageStore? = VoiceUsageStore()
@@ -279,6 +325,7 @@ extension AppModel: VoiceNavigator {
                 transport: transport,
                 audio: audio,
                 navigator: self,
+                clock: clock,
                 usage: usageStore
             )
             session.tools.registryBuilder = { [weak self] browse in
@@ -288,7 +335,8 @@ extension AppModel: VoiceNavigator {
                 guard let self else { throw AssistantError.aiConsentRequired(provider) }
                 try await self.authorizeSending(to: provider, baseURL: baseURL, mayAsk: true)
             }
-            attachChat(to: session)
+            attachChat(to: session, goingOnWith: previous?.chat)
+            session.tools.openChat = { [weak self] in self?.openChatByVoice() ?? false }
             // Voice turns join the one conversation (design-one-loop.md "Voice").
             session.onTranscript = { [weak self] role, text, date in self?.browserAgent.appendVoiceTurn(role, text: text, at: date) }
             let subscription = pageChanges.sink { [weak session] page in session?.pageChanged(page) }
@@ -297,6 +345,14 @@ extension AppModel: VoiceNavigator {
             prefetchesTopicFacts = true
             return session
         }
+    }
+
+    /// The chat as the ring's pull opens it: there is one about a page, also from Home over it. False without a
+    /// page and under the tab overview.
+    private func openChatByVoice() -> Bool {
+        guard browser.currentURL != nil, !router.isTabOverviewPresented else { return false }
+        browser.hideForumsHome()
+        return showAIView()
     }
 
     /// The voice session's tools on the page as it is now: the registry's

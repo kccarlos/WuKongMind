@@ -28,7 +28,7 @@ struct VoiceBarButton: View {
         }
         .buttonStyle(DCIconButtonStyle())
         .accessibilityLabel(voice.isActive ? Text("End voice") : Text("Talk to WukongMind", comment: "Browser bar button: start a live voice session"))
-        .accessibilityValue(isMuted ? Text("Muted") : Text(verbatim: ""))
+        .accessibilityValue(isMuted ? Text("Muted") : Text(verbatim: voice.isResting ? VoiceRest.accessibilityValue : ""))
         .accessibilityShowsLargeContentViewer {
             Label {
                 if voice.isActive {
@@ -54,6 +54,9 @@ enum VoiceStateText {
         case .idle, .connecting:
             return String(localized: "Connecting…", comment: "Voice bar state")
         case .listening:
+            if session.isPausedForTyping {
+                return String(localized: "Microphone paused", comment: "Voice bar state: the microphone is off because the user is typing in the chat; it comes back when the chat closes")
+            }
             return session.isMuted
                 ? String(localized: "Muted", comment: "Voice bar state: the microphone is muted")
                 : String(localized: "Listening", comment: "Voice bar state")

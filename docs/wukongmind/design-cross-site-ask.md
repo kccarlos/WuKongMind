@@ -81,6 +81,8 @@ Ported from #329, one run, nothing stored.
 - **Never grantable** (the extension's list): a call after a read beyond the page; `run_js` that may send off the page (the destinations are unseen); a call with two sites or none; a grant on a call that leaves while its only visible site is the page's own (it goes somewhere unseen); script saves; Your step; the cookie ("using your login") card. These cards show **Allow once** and **Don't allow** only.
 - **Shared suffixes** (`github.io`, `co.uk`) are never a grant site: one grant must not cover every subdomain owner.
 
+With the drawer closed the card comes up over the page by itself, and another page or a closed tab makes the request void: [design-unified.md](design-unified.md), "The card over the page".
+
 ## One card per call: Confirm before writes and Your step
 
 The order is fixed, and the first that applies is the only card:

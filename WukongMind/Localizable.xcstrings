@@ -853,6 +853,23 @@
         }
       }
     },
+    "%lld more" : {
+      "comment" : "Corner of a card that waits for the person's answer: how many more requests come after this one",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还有 %lld 件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還有 %lld 件"
+          }
+        }
+      }
+    },
     "%lld new" : {
       "comment" : "Badge: number of new replies in a followed topic\nBadge: number of new replies in a watched topic",
       "localizations" : {
@@ -2175,6 +2192,23 @@
         }
       }
     },
+    "A conversation rests" : {
+      "comment" : "Accessibility value of the gold ring and of the microphone button: the voice conversation went quiet, and a tap goes on with it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话正在休息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話正在休息"
+          }
+        }
+      }
+    },
     "A page of 2,000 posts takes about 10 seconds." : {
       "comment" : "Reading pace footer for the Standard pace",
       "localizations" : {
@@ -2372,6 +2406,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請先輸入一些文字。"
+          }
+        }
+      }
+    },
+    "Add to this request…" : {
+      "comment" : "Composer placeholder while the Agent works; what is sent reaches it before its next step",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "补充一句…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "補充一句…"
           }
         }
       }
@@ -5335,6 +5386,23 @@
         }
       }
     },
+    "Collapse" : {
+      "comment" : "Button at the top of the chat drawer; closes it and goes back to the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合"
+          }
+        }
+      }
+    },
     "Continued" : {
       "comment" : "Agent turn note under a turn that hit the step limit and was continued",
       "localizations" : {
@@ -5981,6 +6049,40 @@
         }
       }
     },
+    "Edited" : {
+      "comment" : "Under a spoken sentence the user corrected in the conversation",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改过"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改過"
+          }
+        }
+      }
+    },
+    "Editing what you said" : {
+      "comment" : "Over the composer while the user corrects a sentence voice misheard",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在修改你说的话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在修改你說的話"
+          }
+        }
+      }
+    },
     "End it with … to fill the box instead of sending at once." : {
       "comment" : "Settings › Agent › Suggestions footer under the add field",
       "localizations" : {
@@ -6044,6 +6146,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "說話時他站在網址列上，讓你看到在做什麼。關掉他，字還在。"
+          }
+        }
+      }
+    },
+    "Go on" : {
+      "comment" : "Button beside Resting: goes on with the voice conversation that went quiet",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續"
           }
         }
       }
@@ -6279,6 +6398,40 @@
         }
       }
     },
+    "Microphone paused" : {
+      "comment" : "Voice bar state: the microphone is off because the user is typing in the chat; it comes back when the chat closes",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麦克风已暂停"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麥克風已暫停"
+          }
+        }
+      }
+    },
+    "Misheard? Edit" : {
+      "comment" : "Button under the sentence just spoken; opens it in the composer to correct it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听错了，改"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聽錯了，改"
+          }
+        }
+      }
+    },
     "Nothing is older than %lld days, so nothing was deleted." : {
       "comment" : "Keep history; the placeholder is the limit in days",
       "localizations" : {
@@ -6474,6 +6627,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 iPhone 的儲存空間不足。"
+          }
+        }
+      }
+    },
+    "Resting" : {
+      "comment" : "Above the bar, beside the button Go on: the conversation went quiet; the microphone and the connection are off",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在休息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在休息"
           }
         }
       }
@@ -9690,6 +9860,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Done, continue" : {
+      "comment" : "Your step card button for a password, code, payment or private field: the person filled it in on the page, the Agent resumes",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填好了，继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填好了，繼續"
           }
         }
       }
@@ -12927,19 +13114,19 @@
         }
       }
     },
-    "Live microphone audio while a voice session is active" : {
+    "Live microphone audio while a voice session is active, and what you type to correct it" : {
       "comment" : "Live voice consent: what is sent",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "语音会话进行时的实时麦克风音频"
+            "value" : "语音会话进行时的实时麦克风音频，以及你为改正它而输入的文字"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "語音對話進行時的即時麥克風音訊"
+            "value" : "語音對話進行時的即時麥克風音訊，以及你為更正它而輸入的文字"
           }
         }
       }
@@ -22842,6 +23029,23 @@
         }
       }
     },
+    "Tab closed. Nothing was sent." : {
+      "comment" : "Toast after closing a tab while a card asked to send something to another site: the request is void",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页已关闭。没有发送任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分頁已關閉。沒有傳送任何內容。"
+          }
+        }
+      }
+    },
     "Tabs" : {
       "comment" : "Browser bar button opening the tab overview",
       "localizations" : {
@@ -23521,6 +23725,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "操作已取消。"
+          }
+        }
+      }
+    },
+    "The page changed. Nothing was sent." : {
+      "comment" : "Toast when the page changed while a card asked to send something to another site: the request is void",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页面已变化。没有发送任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頁面已變更。沒有傳送任何內容。"
           }
         }
       }
@@ -26469,6 +26690,23 @@
         }
       }
     },
+    "Voice minutes left today: %lld" : {
+      "comment" : "Above the bar, beside the button Go on: asked before a resting conversation goes on; the placeholder is 1 or 2",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的语音还剩 %lld 分钟"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的語音還剩 %lld 分鐘"
+          }
+        }
+      }
+    },
     "Voice minutes · browser bar position" : {
       "localizations" : {
         "zh-Hans" : {
@@ -26631,6 +26869,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待允許使用 %@…"
+          }
+        }
+      }
+    },
+    "Waiting: the Agent reads this before its next step" : {
+      "comment" : "Under a message typed while the Agent works, until the Agent has it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待中：Agent 开始下一步前会看到"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待中：Agent 開始下一步前會看到"
           }
         }
       }
@@ -27184,23 +27439,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "國際新聞、專題報導與廣播。"
-          }
-        }
-      }
-    },
-    "Write your next message…" : {
-      "comment" : "Browser agent composer placeholder while a run is in progress",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输入下一条消息…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "輸入下一則訊息…"
           }
         }
       }
@@ -27990,6 +28228,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請在頁面上完成,然後點按「繼續」。代理看不到你輸入的內容。"
+          }
+        }
+      }
+    },
+    "Do it on the page, then press “Done, continue”. The Agent won't see what you type." : {
+      "comment" : "Your step card help line for a password, code, payment or private field; the quoted words are the button's",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在页面上完成,然后点按“填好了，继续”。代理看不到你输入的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在頁面上完成,然後點按「填好了，繼續」。代理看不到你輸入的內容。"
           }
         }
       }

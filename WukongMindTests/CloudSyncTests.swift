@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import WukongMind
 
@@ -385,12 +386,25 @@ final class CloudSyncTests: CloudSyncTestCase {
                 a.app.setKept(true, runID: try XCTUnwrap(UUID(uuidString: kept)))
                 a.app.deleteAgentRun(id: try XCTUnwrap(UUID(uuidString: deleted)))
             }
+            // Each batch is counted as the app publishes it. Awaiting the task is no measure of one batch: the next
+            // one can be done before the test is resumed. A block queued on the main queue at one batch has run by
+            // the next only if that one had a turn of its own.
+            let count: AnyPublisher<Int, Never> = kind == .session
+                ? a.app.$sessions.map(\.count).eraseToAnyPublisher()
+                : a.app.$agentRuns.map(\.count).eraseToAnyPublisher()
             var batches: [Int] = []
-            while let task = a.app.evictionTask {
-                let before = gone().count
-                await task.value
-                batches.append(gone().count - before)
+            var last: Int?
+            var otherWorkRan = true
+            let watch = count.sink { now in
+                defer { last = now }
+                guard let before = last, now < before else { return }
+                XCTAssertTrue(otherWorkRan, "\(kind): a turn of its own for each batch")
+                batches.append(before - now)
+                otherWorkRan = false
+                DispatchQueue.main.async { MainActor.assumeIsolated { otherWorkRan = true } }
             }
+            while let task = a.app.evictionTask { await task.value }
+            watch.cancel()
             // 60 over, less the first batch, the kept item and the deleted one.
             XCTAssertEqual(batches, [AppModel.evictionBatch, 8], "\(kind): later batches")
 

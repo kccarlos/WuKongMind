@@ -413,11 +413,16 @@ final class AppModel: ObservableObject {
     /// topic for navigation (AppModel+Navigation.swift).
     var topicOverviews: [String: ForumTopicOverview] = [:]
     /// Voice's hand-off to the Agent (`hand_off_to_agent`), targeting the active tab's session.
-    private(set) lazy var agentHandOff = AgentHandOff(sessionProvider: { [unowned self] in self.browserAgent })
+    private(set) lazy var agentHandOff: AgentHandOff = {
+        let handOff = AgentHandOff(sessionProvider: { [unowned self] in self.browserAgent })
+        handOff.secrets = { [unowned self] in self.browserAgentRuntimeConfig.redactedSecrets }
+        return handOff
+    }()
     /// Feeds the voice session's silent context (AppModel+Voice.swift).
     var voicePageSubscription: AnyCancellable?
     /// Starts voice sessions for the UI (Voice/VoiceController.swift).
-    private(set) lazy var voice = VoiceController(app: self)
+    /// Tests put one with their own clock here.
+    lazy var voice = VoiceController(app: self)
     private let injectedPodcastPlayer: PodcastPlayer?
     /// Read-aloud player and synthesis (Podcast/PodcastController.swift).
     private(set) lazy var podcast: PodcastController = {
@@ -474,6 +479,12 @@ final class AppModel: ObservableObject {
     /// Observable browser agent session (`BrowserAgent.swift`) for the active tab.
     var browserAgent: BrowserAgentSession { tabs.currentTab.agentSession }
     var agentRunSignals = AgentRunSignals()
+    /// Brings the card of a waiting request up over the page.
+    private(set) lazy var approvalCards = ApprovalCardRise(
+        raise: { [weak self] in self?.raiseApprovalCard() },
+        lower: { [weak self] in self?.router.closeDrawer() },
+        pushedDown: { [weak self] id in self?.agentConfirmations.onCardPushedDown?(id) }
+    )
 
     private static func makeBrowserTab(
         id: String,
@@ -515,7 +526,8 @@ final class AppModel: ObservableObject {
             if !(app.isAIViewShown && app.panelRoute == .topic), let words = AgentRingState.needsYou.accessibilityValue {
                 app.announce(words)
             }
-            if item.kind != nil {
+            // With the drawer closed the card comes up by itself and looks after the field (`ApprovalCardDrawer`).
+            if item.kind != nil, !app.router.usesDrawer || (app.isAIViewShown && app.router.drawerDetent != .card) {
                 // A Your step: the field must stay usable above the drawer, so it drops to its medium detent.
                 app.stepDownDrawerIfShown()
                 Task { await tabBrowser.agentBridge.revealPrivateField() }
@@ -525,6 +537,22 @@ final class AppModel: ObservableObject {
         }
         confirmations.onAnswer = { [weak sessionBox] tool, question, answer in
             sessionBox?.value?.recordConfirmation(tool: tool, question: question, answer: answer)
+        }
+        confirmations.onVoid = { [weak appBox] in
+            appBox?.value?.presentToast(TabClosedToastState(message: String(
+                localized: "The page changed. Nothing was sent.",
+                comment: "Toast when the page changed while a card asked to send something to another site: the request is void"
+            )))
+        }
+        confirmations.isSamePage = { [weak appBox] asked, now in
+            PageContext.samePage(asked, now) || appBox?.value?.isSameTopic(asked, now) == true
+        }
+        confirmations.pageWatch = tabBrowser.$currentURL.dropFirst().sink { [weak confirmations] url in
+            confirmations?.pageChanged(to: url)
+        }
+        tabBrowser.onPageTouch = { [weak appBox, weak tabBrowser] down in
+            guard let app = appBox?.value, !down || app.browser === tabBrowser else { return }
+            app.approvalCards.pageTouched(down)
         }
         let httpClient = AgentHTTPClient(
             pacer: forumService.pacer,
@@ -688,8 +716,10 @@ final class AppModel: ObservableObject {
                 }
             )
         }
-        agentSession.onAnswer = { [weak appBox] answer in
-            _ = appBox?.value?.saveAgentAnswer(answer)
+        agentSession.onAnswer = { [weak appBox, weak agentSession] answer in
+            guard let app = appBox?.value else { return }
+            let saved = app.saveAgentAnswer(answer) != nil
+            agentSession?.noteAnswer(startedAt: answer.startedAt, savedToHistory: saved)
         }
         agentSession.onRunEndedWithError = { [weak appBox] taskID, _ in
             guard let app = appBox?.value, app.settings.saveFailedTasksForFeedback else { return }
@@ -1562,6 +1592,7 @@ final class AppModel: ObservableObject {
         guard let closingIndex = tabs.index(of: id) else { return false }
         let closingTab = tabs.tabs[closingIndex]
         closingTab.agentSession.loadConversationIfNeeded()
+        let voidsSend = closingTab.confirmations.pending.contains { $0.sendsTo != nil }
         if closingTab.agentSession.isRunning {
             closingTab.agentSession.stop()
         }
@@ -1591,7 +1622,12 @@ final class AppModel: ObservableObject {
             recentlyClosed.removeLast(recentlyClosed.count - Self.recentlyClosedLimit)
         }
 
-        let toastMessage = hadConversation
+        let toastMessage = voidsSend
+            ? String(
+                localized: "Tab closed. Nothing was sent.",
+                comment: "Toast after closing a tab while a card asked to send something to another site: the request is void"
+            )
+            : hadConversation
             ? String(
                 localized: "Tab closed. Its conversation is in History.",
                 comment: "Toast shown for 5 seconds after closing a tab that had an Agent conversation"
@@ -1768,7 +1804,7 @@ final class AppModel: ObservableObject {
             let alreadySaved = agentRuns.contains {
                 abs($0.createdAt.timeIntervalSince(run.startedAt)) < 0.05 && $0.goal == run.prompt
             }
-            guard !alreadySaved else { continue }
+            guard !alreadySaved, !wasDeletedFromHistory(run) else { continue }
 
             let shapes = run.toolCalls.compactMap(\.shape)
             let sample = shapes.lazy.compactMap { shape -> URL? in
@@ -1970,6 +2006,13 @@ final class AppModel: ObservableObject {
             if let link = links.parse(url, basePath: basePath) { return link }
             return known[AgentSources.knownKey(url, links: links)].map { SiteLink(topicID: $0, slug: nil, postNumber: nil) }
         }
+    }
+
+    /// Two places in one topic of a forum the app knows.
+    func isSameTopic(_ lhs: URL, _ rhs: URL) -> Bool {
+        guard let siteURL = siteURL(containing: lhs) else { return false }
+        let parse = linkParser(siteURL: siteURL)
+        return parse(lhs) != nil && AgentSources.topicIdentity(of: lhs, parse: parse) == AgentSources.topicIdentity(of: rhs, parse: parse)
     }
 
     /// The forum a URL is on: a directory forum, else the page's forum.
@@ -2611,6 +2654,28 @@ final class AppModel: ObservableObject {
         return shouldSaveAnswer(text: text, sourceCount: cited.count)
     }
 
+    /// For a run that has no record: whether History had its answer, so it was removed there (deleted, cleared or
+    /// aged out) or moved to the archive. Either way it is not filed again.
+    func wasDeletedFromHistory(_ run: BrowserAgentRun) -> Bool {
+        if let saved = run.savedToHistory { return saved }
+        // A conversation saved before this was noted: a finished answer that History saves had a record.
+        guard case .completed = run.state else { return false }
+        return Self.shouldSaveAnswer(text: run.assistantText, shapes: run.toolCalls.compactMap(\.shape))
+    }
+
+    /// A closed tab keeps its conversation for Reopen: note there that History has had these answers, also the ones
+    /// the close itself filed.
+    private func noteRemovedFromHistory(_ removed: [AgentRun]) {
+        for entry in recentlyClosed.indices {
+            for index in recentlyClosed[entry].conversation.runs.indices {
+                let startedAt = recentlyClosed[entry].conversation.runs[index].startedAt
+                if removed.contains(where: { abs($0.createdAt.timeIntervalSince(startedAt)) < 0.05 }) {
+                    recentlyClosed[entry].conversation.runs[index].savedToHistory = true
+                }
+            }
+        }
+    }
+
     /// Saves one Agent turn's final answer as an `AgentRun` record (see
     /// design-one-loop "Agent answers in History"): the question, the answer
     /// and its sources, with the visited topics so retention keeps them. The
@@ -2728,6 +2793,7 @@ final class AppModel: ObservableObject {
         guard let run = agentRuns.first(where: { $0.id == id }), run.isFinished else {
             return
         }
+        noteRemovedFromHistory([run])
         agentRuns.removeAll { $0.id == id }
         historyArchive.delete(key: "a:" + id.uuidString)
         save()
@@ -3134,6 +3200,7 @@ final class AppModel: ObservableObject {
             aiService.summarySections.drop(job: id)
             sessions.removeValue(forKey: id)
         }
+        noteRemovedFromHistory(runs)
         agentRuns.removeAll { run in runs.contains { $0.id == run.id } }
         for record in activities where doomedRecords.contains(record.id) && record.type == .summary {
             aiService.summarySections.drop(job: record.topicKey)
@@ -3577,6 +3644,7 @@ final class AppModel: ObservableObject {
         }
         if old.voiceEnabled, !settings.voiceEnabled {
             voice.end()
+            voice.endRest()
         }
         if old.browserScriptsEnabled != settings.browserScriptsEnabled,
            scriptStore.isGlobalEnabled != settings.browserScriptsEnabled {

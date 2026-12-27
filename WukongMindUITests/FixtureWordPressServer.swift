@@ -210,6 +210,8 @@ final class FixtureWordPressServer: @unchecked Sendable {
             return (200, "text/plain", ["Content-Disposition": "attachment"], Data("Q3 rack power audit\nUPS notes: runtime 14 minutes.\n".utf8))
         case (_, "/power-budget.xlsx"):
             return (500, "application/octet-stream", ["Content-Disposition": "attachment"], Data("no".utf8))
+        case (_, "/approval/"):
+            return (200, "text/html; charset=utf-8", [:], Data(approvalPage.utf8))
         case (_, "/checkout/"):
             return (200, "text/html; charset=utf-8", [:], Data(checkoutPage.utf8))
         case (_, "/wp-json/"), (_, "/wp-json"):
@@ -269,6 +271,18 @@ final class FixtureWordPressServer: @unchecked Sendable {
         <h1>Payment</h1>
         <p><label for="cc">Card number</label><br>
         <input id="cc" type="text" autocomplete="cc-number" aria-label="Card number" style="width: 90%; font-size: 17px; height: 36px"></p>
+        </body></html>
+        """
+    }
+
+    /// A long page with a link near its top: it stays readable above an approval card, and can be left.
+    private var approvalPage: String {
+        """
+        <!doctype html><html><head><meta charset="utf-8"><title>Trip notes - Fixture</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"></head>
+        <body style="font: 17px -apple-system; padding: 70px 16px 0">
+        <h1 style="font-size: 24px">Trip notes</h1><p><a href="/checkout/">Next page</a></p>
+        \((1...30).map { "<p>Day \($0): walk to the harbour, then the market.</p>" }.joined())
         </body></html>
         """
     }

@@ -81,6 +81,61 @@ final class VoiceUITests: DCUITestCase {
         XCTAssertTrue(wukong.waitForExistence(timeout: 5), "He does not come back.")
     }
 
+    /// Quiet, voice rests: one tap goes on with the same conversation. On iPad the split layout, with the panel's row.
+    func testQuietVoiceRestsAndGoesOn() throws {
+        let quiet = ["-dc-voice-clock"]
+        let app = isPhone ? launch(page + quiet) : launch(["-dc-sample", "-dc-page-state", "topic", "-dc-voice-fake"] + quiet, orientation: .landscapeLeft)
+        if !isPhone { XCTAssertTrue(waitOrDump(any(app, "aiPanel"), timeout: 20, in: app)) }
+        startVoice(in: app)
+        let goOn = app.buttons[isPhone ? "voiceLine" : "drawerVoiceGoOn"]
+        let live = isPhone ? any(app, "voiceBand") : app.buttons["drawerVoiceEnd"]
+        let start = isPhone ? app.buttons["aiButton"] : app.buttons.matching(identifier: "voiceButton").firstMatch
+        XCTAssertTrue(live.waitForExistence(timeout: 15), "Voice did not start.")
+        moveVoiceClock()
+        XCTAssertTrue(waitOrDump(goOn, timeout: 20, in: app), "Nothing says that voice rests.")
+        XCTAssertTrue(waitForGone(live, timeout: 5), "Voice still looks live.")
+        capture("resting")
+        if isEnglish(app) { XCTAssertTrue((start.value as? String ?? "").contains("A conversation rests"), "\(start.value ?? "")") }
+        goOn.tap()
+        XCTAssertTrue(live.waitForExistence(timeout: 15), "The tap did not go on.")
+        if isPhone { assertSameConversation(in: app) }
+    }
+
+    /// The line over the page goes by itself; the ring goes on with the conversation after that.
+    func testTheRingGoesOnWhenTheRestingLineIsGone() throws {
+        try skipUnlessPhone("On iPad the panel's row stays.")
+        let app = launch(page + ["-dc-voice-clock"])
+        startVoice(in: app)
+        let line = app.buttons["voiceLine"], start = app.buttons["aiButton"], wukong = any(app, "wukong"), toast = any(app, "tabClosedToast")
+        XCTAssertTrue(wukong.waitForExistence(timeout: 10))
+        moveVoiceClock()
+        XCTAssertTrue(line.waitForExistence(timeout: 20), "Nothing says that voice rests.")
+        XCTAssertTrue(waitForGone(wukong, timeout: 5), "He stands on the bar with nobody talking.")
+        moveVoiceClock()
+        XCTAssertTrue(waitForGone(line, timeout: 5), "The line stays over the page.")
+        capture("resting-no-line")
+        if isEnglish(app) { XCTAssertTrue((start.value as? String ?? "").contains("A conversation rests"), "\(start.value ?? "")") }
+        // A notice shows as always.
+        openForumMenu(in: app)
+        app.buttons["Add Bookmark"].firstMatch.tap()
+        XCTAssertTrue(toast.waitForExistence(timeout: 15), "The rest holds a notice back.")
+        startVoice(in: app)
+        assertSameConversation(in: app)
+    }
+
+    /// Voice's clock stands still under `-dc-voice-clock` (`SteppedVoiceClock`); this moves it past the next wait.
+    private func moveVoiceClock() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("wukongmind.debug.voice-clock-step" as CFString), nil, nil, true
+        )
+    }
+
+    private func assertSameConversation(in app: XCUIApplication) {
+        guard isEnglish(app) else { return }
+        let transcript = any(app, "voiceTranscript")
+        XCTAssertTrue(wait(timeout: 15) { transcript.exists && transcript.label.contains("Where were we") }, "A new conversation, not the same.")
+    }
+
     /// A start that fails keeps the bar, says why, and goes away by itself.
     func testAFailedStartSaysWhyAndGoes() throws {
         try skipUnlessPhone("The iPhone bar.")
@@ -155,6 +210,63 @@ final class VoiceUITests: DCUITestCase {
     private func slide(on element: XCUIElement, by distance: CGFloat) {
         let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: .default, thenHoldForDuration: 0.2)
+    }
+
+    /// Voice misheard: the sentence is edited in the chat, its request goes away with its card, and the new one runs.
+    /// The microphone is off from the first key until the drawer closes.
+    func testAMisheardSentenceIsCorrectedInTheChat() throws {
+        try skipUnlessPhone("The drawer is an iPhone behavior.")
+        let server = FixtureWordPressServer()
+        try server.start()
+        defer { server.stop() }
+        let target = server.baseURL + "/wp-json/"
+        server.toolChatHandler = { messages in
+            let texts = messages.compactMap { $0["content"] as? String }
+            if texts.contains(where: { $0.hasSuffix("The user's message:\nOrder the toffee, no, coffee") }) {
+                return ["message": ["role": "assistant", "content": "Coffee it is."], "done": true, "done_reason": "stop"]
+            }
+            let call: [String: Any] = ["id": "call_post", "function": ["name": "http_request", "arguments": ["method": "POST", "url": target]]]
+            return ["message": ["role": "assistant", "content": "", "tool_calls": [call]], "done": true, "done_reason": "stop"]
+        }
+        let app = launch([
+            "-dc-open", server.postURL, "-dc-fixture-model", server.baseURL,
+            "-dc-browse-debug", "-dc-voice-fake", "-dc-voice-fake-hears", "Order the toffee"
+        ])
+        startVoice(in: app)
+        XCTAssertTrue(waitOrDump(any(app, "voiceBand"), timeout: 10, in: app), "Voice did not start.")
+        tapBarItem(app.buttons["aiButton"])
+
+        let deny = app.buttons["agentConfirmDeny"]
+        XCTAssertTrue(waitOrDump(deny, timeout: 20, in: app), "The spoken request did not reach the Agent.")
+        let correct = app.buttons["agentVoiceCorrect"]
+        XCTAssertTrue(waitOrDump(correct, timeout: 5, in: app), "The sentence cannot be corrected.")
+        // At medium the page's summary and the card leave no room for it.
+        dragDrawer(in: app, to: 0.08, settle: 0)
+        XCTAssertTrue(wait(timeout: 5) { drawerState(in: app).label == "detent=large" }, "The drawer did not go up.")
+        XCTAssertTrue(wait(timeout: 5) { any(app, "agentScroll").frame.contains(correct.frame) }, "The sentence is not in the drawer.")
+        captureIfRequested("6-spoken")
+        tapBarItem(correct)
+        XCTAssertTrue(waitOrDump(any(app, "correctionBanner"), timeout: 5, in: app))
+        let mute = app.buttons["drawerVoiceMute"]
+        if isEnglish(app) { XCTAssertTrue(wait(timeout: 5) { mute.label == "Unmute" }, "The microphone is still on: \(mute.label)") }
+        captureIfRequested("6-editing")
+        let input = app.textViews["agentPromptInput"]
+        XCTAssertEqual(input.value as? String, "Order the toffee")
+        input.typeText(", no, coffee")
+        app.buttons["agentSendButton"].tap()
+
+        XCTAssertTrue(waitForGone(deny, timeout: 10), "The old request's card stayed.")
+        XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 15, in: app), "The corrected request did not run.")
+        XCTAssertTrue(any(app, "agentVoiceEdited").exists)
+        captureIfRequested("6-corrected")
+        XCTAssertEqual(server.requests.filter { $0.path == "/wp-json/" && $0.method == "POST" }.count, 0)
+        if isEnglish(app) { XCTAssertEqual(mute.label, "Unmute", "Still in the chat, still off") }
+
+        app.buttons["drawerCollapse"].tap()
+        let band = any(app, "voiceBand")
+        XCTAssertTrue(waitOrDump(band, timeout: 10, in: app), "Voice did not go on after the chat.")
+        XCTAssertTrue(wait(timeout: 5) { band.label.hasSuffix(" on") }, "The microphone did not come back: \(band.label)")
+        captureIfRequested("6-listening-again")
     }
 
     /// Split layout: with History open in the AI panel, the voice status row
