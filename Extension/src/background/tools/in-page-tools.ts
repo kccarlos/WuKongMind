@@ -796,6 +796,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       const wrapped = buildRunJsWrapper(rawCode, sessionToken ? { token: sessionToken } : {});
       let injectionResults: Array<{ frameId?: number; result?: unknown; error?: string }>;
       try {
+        await ctx.noteStarted?.();
         const execPromise =
           environment === 'isolated'
             ? api.userScripts.execute({

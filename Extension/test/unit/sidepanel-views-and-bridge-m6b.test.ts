@@ -285,6 +285,26 @@ describe('M6b ConfirmationCard, ConsentDialog, ScriptReviewSheet, ReportDialog &
     void win.close();
   });
 
+  it('takes a voice question as declined when a task asks for its own consent meanwhile, and answers only the task afterwards', async () => {
+    const { win, doc } = makeDoc();
+    const dlg = doc.getElementById('dlg') as HTMLDialogElement;
+    const onResolve = vi.fn();
+    const consent = mountConsentDialog(dlg, { onResolve });
+    const voice = consent.askVoice({ providerId: 'gemini', alsoPageContent: false });
+    expect(dlg.textContent).toContain('Allow voice audio to Google Gemini');
+
+    consent.show({ requestId: 'c-task', providerId: 'openai' });
+    await expect(voice).resolves.toBe('declined');
+    expect(dlg.textContent).toContain('Allow sending to OpenAI');
+    Array.from(dlg.querySelectorAll('button'))
+      .find(b => b.textContent === 'Allow')
+      ?.click();
+    expect(onResolve.mock.calls).toEqual([[expect.objectContaining({ requestId: 'c-task' }), 'allowed']]);
+
+    consent.dispose();
+    void win.close();
+  });
+
   it('highlights *://*/*, @connect *, unsupported grants, and upstream host changes in cinnabar in ScriptReviewSheet', () => {
     const { win, doc } = makeDoc();
     const dlg = doc.getElementById('dlg') as HTMLDialogElement;

@@ -222,6 +222,13 @@ export interface ToolExecutionContext {
   isOfferedUrl?(url: string): boolean;
   /** True for a token (a topic id) that appeared in the prompt or in a page or forum result the agent read. */
   isOfferedText?(text: string): boolean;
+  /** Called once a call that may change something is allowed and about to run, with what it does ('Click “Save”'). */
+  onActionStarted?(action: string): void;
+  /**
+   * Set by `ToolRegistry.dispatch`. A handler with `ownsWriteConfirmation` calls it right before it acts, past its card
+   * and its own refusals: only the handler knows whether it asks, and a stop after this call may have come too late.
+   */
+  noteStarted?(): Promise<void>;
   /**
    * Set by `ToolRegistry.dispatch` from `decideToolAction`, for handlers with `ownsWriteConfirmation`. Anything but
    * 'go' means ask first, so a handler reached without the registry fails closed.
@@ -378,7 +385,10 @@ export interface ToolHandler {
   isVisible?(ctx: ToolVisibilityContext): boolean;
   readonly maxArgumentBytes?: number;
   readonly capturesPageFeedback?: boolean;
-  /** The handler shows its own, more specific confirmation card when `ctx.writeDecision` is not 'go'. */
+  /**
+   * The handler shows its own, more specific confirmation card when `ctx.writeDecision` is not 'go'. It must call
+   * `ctx.noteStarted` right before it acts.
+   */
   readonly ownsWriteConfirmation?: boolean;
   /** The page element the call acts on, as text for the permission check (click: its label, type and form action). */
   describeTarget?(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<string>;
@@ -920,6 +930,16 @@ export class ToolRegistry {
         : trustedResult(YOUR_STEP_DONE_MESSAGE, 'You did this step', false);
     }
     const writeDecision: ToolWriteDecision = decision;
+    let cardAction: ConfirmationAction | undefined;
+    const noteStarted = async (): Promise<void> => {
+      if (!ctx.onActionStarted || actionClass === 'read') {
+        return;
+      }
+      const action = cardAction ?? (await this.confirmationActionOf(call.name, validation.value, handler, ctx, secrets));
+      // Typed text stays out: the field may hold something private.
+      const shown = action?.verb === 'type' && action.value ? { ...action, value: '…' } : action;
+      ctx.onActionStarted(shown ? actionTitle(shown, 'en') : call.name);
+    };
     // The page can change while a card is open: check the site again once the user allows, for every card.
     let blockedAfterAsk: string | undefined;
     // Only this call's write card may offer the grant, keyed by this run, class and site; cookie, page-tool and Your
@@ -947,6 +967,7 @@ export class ToolRegistry {
     if (writeDecision === 'ask' && !handler.ownsWriteConfirmation) {
       const argumentsPreview = redactSecrets(JSON.stringify(validation.value), secrets, { scrubPatterns: true }).slice(0, 500);
       const action = await this.confirmationActionOf(call.name, validation.value, handler, ctx, secrets);
+      cardAction = action;
       // A card with a plain action says it in words: no classifier string, reversed text or raw JSON on it.
       const allowed = await askConfirmation({
         kind: 'write',
@@ -985,12 +1006,16 @@ export class ToolRegistry {
       }
     }
 
+    if (!handler.ownsWriteConfirmation) {
+      await noteStarted();
+    }
     let handlerOutput: ToolHandlerOutput;
     try {
       handlerOutput = await handler.execute(validation.value, {
         ...ctx,
         writeDecision,
         askConfirmation,
+        noteStarted,
         actionTarget: target,
         ...(granted ? { grantedSite: grantSite, grantedPlaintext: grantPlaintext } : {})
       });

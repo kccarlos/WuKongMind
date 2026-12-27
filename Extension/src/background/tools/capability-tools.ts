@@ -1088,6 +1088,7 @@ export function createCapabilityToolGroup(deps: CapabilityToolsDeps): ToolGroupR
       const iconUrl = runtimeApi?.getURL?.(NOTIFICATION_ICON_PATH) ?? NOTIFICATION_ICON_PATH;
       const notificationId = `agent-notify:${ctx.taskId}:${ctx.stepNumber}:${crypto.randomUUID().slice(0, 8)}`;
 
+      await ctx.noteStarted?.();
       try {
         await notificationsApi.create(notificationId, {
           type: 'basic',

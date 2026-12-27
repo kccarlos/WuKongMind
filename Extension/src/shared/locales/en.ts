@@ -382,6 +382,8 @@ export const en = {
   'voice.needsKey': 'Voice needs a Google Gemini API key.',
   'voice.addKey': 'Add Gemini key',
   'voice.micDictation': 'Dictate with Chrome speech. For voice conversations, add a Google Gemini API key.',
+  'voice.dictationNoKey': 'Live voice needs a Google Gemini API key, so this is dictation with Chrome speech.',
+  'voice.notAllowed': 'Voice did not start because voice audio is not allowed. No audio was sent. Press the microphone to be asked again.',
   'voice.providerGemini': 'Google Gemini',
   'voice.providerVertex': 'Google Vertex AI',
   'voice.errorKey': '{provider} rejected the API key. Check it in Settings.',

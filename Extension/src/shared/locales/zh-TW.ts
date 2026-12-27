@@ -371,6 +371,8 @@ export const zhTW = {
   'voice.needsKey': '語音需要 Google Gemini API 金鑰。',
   'voice.addKey': '新增 Gemini 金鑰',
   'voice.micDictation': '使用 Chrome 語音聽寫。如需語音對話，請新增 Google Gemini API 金鑰。',
+  'voice.dictationNoKey': '即時語音需要 Google Gemini API 金鑰，因此現在使用 Chrome 語音聽寫。',
+  'voice.notAllowed': '語音未啟動，因為尚未允許傳送語音音訊。沒有傳送任何音訊。再次點按麥克風即可重新選擇。',
   'voice.providerGemini': 'Google Gemini',
   'voice.providerVertex': 'Google Vertex AI',
   'voice.errorKey': '{provider} 拒絕了該 API 金鑰。請在設定中檢查。',

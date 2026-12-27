@@ -118,6 +118,8 @@ export type VoiceControllerEvent =
   | { readonly type: 'levels'; readonly levels: VoiceLevelSnapshot }
   | { readonly type: 'transcript'; readonly speaker: 'user' | 'assistant'; readonly text: string; readonly finished: boolean }
   | { readonly type: 'dictation'; readonly text: string; readonly isFinal: boolean }
+  /** Live voice has no key to use, so dictation started in its place. */
+  | { readonly type: 'dictationFallback' }
   | { readonly type: 'micPermissionRequired'; readonly tabOpened: boolean; readonly message: string }
   | {
       readonly type: 'ttsState';
@@ -572,23 +574,20 @@ export class VoiceController {
       if (!bootstrapRes.success || !bootstrapRes.data) {
         this.teardownCaptureMedia();
         const errCode = bootstrapRes.code;
-        if (
-          options?.fallbackToDictation
-          && (errCode === 'NO_VOICE_KEY'
-            || errCode === 'VOICE_DISABLED'
-            || errCode === 'CONSENT_REQUIRED'
-            || errCode === 'voice_consent_required')
-        ) {
+        // Only a missing key falls back: dictation sends audio to another service, so it never stands in for a missing consent.
+        if (options?.fallbackToDictation && errCode === 'NO_VOICE_KEY') {
           this.setState('idle');
           const dictResult = this.startDictation({
             onInterim: text => options.onDictationResult?.(text, false),
             onFinal: text => options.onDictationResult?.(text, true)
           });
           if (dictResult.ok) {
+            this.emit({ type: 'dictationFallback' });
             return { ok: true, mode: 'dictation' };
           }
         }
-        const safeErr = scrubVoiceSecrets(bootstrapRes.error || 'Unable to start voice session.');
+        const notAllowed = errCode === 'CONSENT_REQUIRED' || errCode === 'voice_consent_required';
+        const safeErr = notAllowed ? t('voice.notAllowed') : scrubVoiceSecrets(bootstrapRes.error || 'Unable to start voice session.');
         this.setState('error');
         this.emit({ type: 'error', message: safeErr });
         return { ok: false, error: safeErr };
