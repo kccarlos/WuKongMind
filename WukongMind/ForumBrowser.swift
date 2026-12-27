@@ -1389,6 +1389,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         else {
             return
         }
+        // Back or Forward to a route of the same document loads nothing, so WebKit calls no delegate for it. Still
+        // waiting for that navigation, the browser would take the next page's load for an old one and skip it.
+        if !activeNavigationStarted, !page.isLoading { activeNavigation = nil }
         if let probe {
             PerfProbe.hit("publish.browser.caller.routeMessageProbe")
             // Facts a previous document posted just before it was replaced can
