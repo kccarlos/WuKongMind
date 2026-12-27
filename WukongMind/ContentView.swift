@@ -350,6 +350,7 @@ private struct ContentWorkspaceStage: View {
                     max(8, safeBottom - 4) + 64
                 }
                 TabClosedUndoToast(message: toast.message, action: toast.action, symbol: toast.symbol, accentSymbol: toast.accentSymbol, onDismiss: { app.dismissTabClosedToast() }, onTap: toast.onTap)
+                .modifier(AboveVoiceWords(place: app.voice.wordsPlace))
                 .frame(maxWidth: isSplit ? 460 : .infinity)
                 .padding(.horizontal, 16)
                 .padding(.bottom, bottomOffset)

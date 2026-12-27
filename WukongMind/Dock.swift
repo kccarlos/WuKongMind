@@ -12,11 +12,15 @@ import SwiftUI
 enum BottomLayer: Equatable {
     /// The browser bar alone.
     case bar
+    /// The bar with a "Needs your answer" row: the Agent waits, and a tap on the ring may talk instead.
+    case barWithNeedsYou
     /// The bar with an "Answer ready" row.
     case barWithAnswerReady
     /// The bar with the AI drawer's hint row (DrawerHint): first-run tip,
     /// new replies, or AI to set up.
     case barWithHint(DrawerHint.Row)
+    /// The bar with the one-time tip for people who knew the ring as the chat's button.
+    case barWithRingTip
     /// The bar with voice's words above it (`VoiceWords`); the band is around the bar.
     case barWithVoice
     /// The drawer or the split panel is up: its status row carries voice
@@ -26,12 +30,16 @@ enum BottomLayer: Equatable {
     static func resolve(
         drawerOpen: Bool,
         voiceShowing: Bool,
+        needsYou: Bool = false,
         answerReady: Bool,
+        ringTip: Bool = false,
         hint: DrawerHint.Row? = nil
     ) -> BottomLayer {
         if drawerOpen { return .drawer }
         if voiceShowing { return .barWithVoice }
+        if needsYou { return .barWithNeedsYou }
         if answerReady { return .barWithAnswerReady }
+        if ringTip { return .barWithRingTip }
         if let hint { return .barWithHint(hint) }
         return .bar
     }
@@ -41,7 +49,7 @@ enum BottomLayer: Equatable {
     func showsNewRepliesDot(hint: DrawerHint.Row?) -> Bool {
         guard case .checkNew? = hint?.action else { return false }
         switch self {
-        case .barWithAnswerReady, .barWithVoice: return true
+        case .barWithAnswerReady, .barWithNeedsYou, .barWithRingTip, .barWithVoice: return true
         case .bar, .barWithHint, .drawer: return false
         }
     }
@@ -109,10 +117,14 @@ extension AppModel {
 
     /// What sits at the bottom of the page now (§8.1).
     var bottomLayer: BottomLayer {
+        // The Agent's rows open the drawer: not in the split layout, not over Home.
+        let agent = agentRingState(isAvailable: isDrawerAvailable)
         return BottomLayer.resolve(
             drawerOpen: isAIViewShown,
             voiceShowing: voice.showsLine,
-            answerReady: activeResearch == nil && readyAnswer != nil,
+            needsYou: agent == .needsYou,
+            answerReady: agent == .done || (activeResearch == nil && readyAnswer != nil),
+            ringTip: router.ringTipPending && isDrawerAvailable && ringFace == .talk,
             hint: drawerHint
         )
     }
@@ -213,8 +225,20 @@ struct DockLayer: View {
                 case .barWithVoice:
                     VoiceWords(app: app, voice: voice, live: voice.live)
                         .modifier(VoiceWordsFollowBar(app: app, browser: browser, progressModel: browser.barProgressModel))
+                case .barWithNeedsYou:
+                    DockAgentRow(symbol: "questionmark.circle.fill", text: AgentRingState.needsYou.accessibilityValue ?? "") {
+                        app.showAIView()
+                    }
+                    .modifier(DockSurface())
+                    .accessibilityIdentifier("dockNeedsYou")
                 case .barWithAnswerReady:
-                    DockAnswerReadyRow(app: app)
+                    DockAgentRow(symbol: "checkmark.circle.fill", text: AgentRingState.done.accessibilityValue ?? "") {
+                        if let record = app.readyAnswer { app.showAnswer(for: record) } else { app.showAIView() }
+                    }
+                    .modifier(DockSurface())
+                    .accessibilityIdentifier("dockAnswerReady")
+                case .barWithRingTip:
+                    DockRingTip(router: router, barOnTop: app.settings.browserBarPosition.resolved(isSplit: false) == .top)
                         .modifier(DockSurface())
                 case .barWithHint(let hint):
                     DockHintRow(app: app, hint: hint)
@@ -230,19 +254,22 @@ struct DockLayer: View {
 
 // MARK: - Rows
 
-private struct DockAnswerReadyRow: View {
-    @ObservedObject var app: AppModel
+/// The Agent waits or has answered; the whole row opens it.
+private struct DockAgentRow: View {
+    let symbol: String
+    let text: String
+    let open: () -> Void
 
     var body: some View {
         Button {
             DCHaptics.tap()
-            if let record = app.readyAnswer { app.showAnswer(for: record) }
+            open()
         } label: {
             HStack(spacing: DCTheme.spacingS) {
-                Image(systemName: "checkmark.circle.fill")
+                Image(systemName: symbol)
                     .foregroundStyle(DCTheme.goldInk)
                     .accessibilityHidden(true)
-                Text("Answer ready", comment: "AI drawer status row: an Ask the forum answer finished")
+                Text(verbatim: text)
                     .font(.subheadline.weight(.semibold))
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up")
@@ -255,7 +282,49 @@ private struct DockAnswerReadyRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("dockAnswerReady")
+    }
+}
+
+/// Once, after an update: what the gold ring does now.
+private struct DockRingTip: View {
+    let router: PresentationRouter
+    let barOnTop: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        // At the largest sizes the button goes below, so that the text has the whole width.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: DCTheme.spacingS))
+        layout {
+            Group {
+                if barOnTop {
+                    Text("Tap the gold ring to talk. Pull it down for the chat.", comment: "One-time tip above the browser bar after an update, with the address bar at the top")
+                } else {
+                    Text("Tap the gold ring to talk. Pull it up for the chat.", comment: "One-time tip above the browser bar after an update")
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                DCHaptics.tap()
+                router.ringTipDone()
+            } label: {
+                Text("Got it", comment: "Closes the one-time tip about the gold ring")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(DCTheme.goldInk)
+                    .frame(minWidth: DCTheme.controlHeight, minHeight: DCTheme.controlHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("dockRingTipDone")
+        }
+        .padding(.horizontal, DCTheme.spacingM)
+        .frame(minHeight: 48)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("dockRingTip")
+        .onAppear { router.ringTipShown() }
     }
 }
 

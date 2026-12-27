@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 
 // MARK: - Browser bar (shared morphing glass capsule on iPhone & iPad split)
@@ -155,6 +156,9 @@ struct PhoneBrowser<Page: View>: View {
                     increasedContrast: colorSchemeContrast == .increased
                 )
             }
+        }
+        .overlay {
+            if !isSplit { RingPullEdge(model: app.ringPull) }
         }
     }
 }
@@ -866,8 +870,22 @@ struct PhoneMorphingBar: View {
 
     /// Buttons after the address: a voice slide doesn't start on one.
     private var voiceTrailingButtons: Int {
-        guard browser.showsForumsHome || isSplit else { return 2 }
-        return 1 + (app.showsVoiceButton ? 1 : 0) + (isSplit || browser.currentURL != nil ? 1 : 0)
+        if isSplit { return 2 + (app.showsVoiceButton ? 1 : 0) }
+        return showsHomeRing || !browser.showsForumsHome ? 2 : 1
+    }
+
+    /// Home without a page has no chat: the ring is there only to talk.
+    private var showsHomeRing: Bool {
+        browser.currentURL != nil || (!voice.isActive && app.ringFace != .chat)
+    }
+
+    /// Opens the chat about the page, from Home over it too. Nil without a page and in the split layout.
+    private var openChat: (() -> Void)? {
+        guard !isSplit, browser.currentURL != nil else { return nil }
+        return {
+            browser.hideForumsHome()
+            actions.openAssistant()
+        }
     }
 
     var body: some View {
@@ -1005,7 +1023,7 @@ struct PhoneMorphingBar: View {
                     .accessibilityLabel(collapsedAccessibilityLabel)
                     .accessibilityAddTraits(.isButton)
                     .modifier(HistoryAccessibilityActions(browser: browser, isOn: !isSplit))
-                    .accessibilityActions { VoiceBarActions(voice: voice, openChat: isSplit ? nil : actions.openAssistant) }
+                    .accessibilityActions { VoiceBarActions(voice: voice, openChat: openChat) }
                     .accessibilityIdentifier("browserChromeStrip")
                 }
 
@@ -1043,7 +1061,8 @@ struct PhoneMorphingBar: View {
                 app: app, voice: voice, live: voice.live,
                 isPill: isCollapsedHalf, isSplit: isSplit, isTop: position == .top,
                 leadingButtons: isSplit ? 2 : 0,
-                trailingButtons: voiceTrailingButtons
+                trailingButtons: voiceTrailingButtons,
+                openChat: openChat
             )
             .frame(width: barWidth, height: barHeight)
         }
@@ -1102,25 +1121,19 @@ struct PhoneMorphingBar: View {
             .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
         if let split {
             if app.showsVoiceButton {
-                VoiceBarButton(voice: voice)
+                VoiceBarButton(voice: voice, live: voice.live)
             }
             SplitPanelToggle(app: app, isShown: split.panelShown, action: split.togglePanel)
         } else {
-            if app.showsVoiceButton {
-                VoiceBarButton(voice: app.voice)
-            }
-            if browser.currentURL != nil {
+            if showsHomeRing {
                 PhoneAIButton(
                     app: app,
                     voice: app.voice,
                     router: app.router,
                     podcast: app.podcast,
-                    // The drawer is for pages: a tap goes back to the page first.
-                    isAvailable: app.router.usesDrawer && !app.router.isTabOverviewPresented,
-                    onOpen: {
-                        browser.hideForumsHome()
-                        actions.openAssistant()
-                    }
+                    isAvailable: openChat != nil && !app.router.isTabOverviewPresented,
+                    pullsDown: position == .top,
+                    onOpen: { openChat?() }
                 )
             }
         }
@@ -1224,7 +1237,7 @@ struct PhoneMorphingBar: View {
 
             if let split {
                 if app.showsVoiceButton {
-                    VoiceBarButton(voice: voice)
+                    VoiceBarButton(voice: voice, live: voice.live)
                         .scaleEffect(btnScale)
                         .opacity(btnOpacity)
                         .frame(width: slotWidth, height: DCTheme.controlHeight)
@@ -1242,6 +1255,7 @@ struct PhoneMorphingBar: View {
                     router: app.router,
                     podcast: app.podcast,
                     isAvailable: app.isDrawerAvailable && browser.currentURL != nil,
+                    pullsDown: position == .top,
                     onOpen: actions.openAssistant
                 )
                 .scaleEffect(btnScale)
@@ -1912,29 +1926,46 @@ struct SiteViewMenuItems: View {
 
 // MARK: - AI button
 
-/// Opens the drawer at medium; a long press starts voice (when set up). A
-/// dot when the topic has new replies and another row holds the hint row's
-/// place (`BottomLayer.showsNewRepliesDot`).
+/// The gold ring (`RingFace`): with a microphone inside a tap talks, empty it opens the chat, struck out it says why
+/// voice can't start. Pulled up (down with the bar on top) it always opens the chat. While voice runs the ring is
+/// around the bar and its place is the chat's button.
 struct PhoneAIButton: View {
-    /// The Agent's mark in the bar: an open gold ring of `ring-width`, no icon.
+    /// The Agent's mark in the bar: an open gold ring of `ring-width`.
     static let ringSize: CGFloat = 40
     @ObservedObject var app: AppModel
     @ObservedObject var voice: VoiceController
     /// The layer's inputs, for the dot.
     @ObservedObject var router: PresentationRouter
     @ObservedObject var podcast: PodcastController
+    /// There is a chat to open.
     let isAvailable: Bool
+    let pullsDown: Bool
     let onOpen: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var browserAgent: BrowserAgentSession { app.browserAgent }
     private var showsNewRepliesDot: Bool { app.showsNewRepliesDot }
-    private var ringState: AgentRingState { app.agentRingState(isAvailable: isAvailable) }
 
-    private var accessibilityValueText: Text {
+    private func open() {
+        router.ringTipDone()
+        onOpen()
+    }
+
+    private func tap() {
+        if voice.isActive { open() } else { app.tapRing(openChat: open) }
+    }
+
+    private func accessibilityValueText(_ state: AgentRingState, _ face: RingFace) -> Text {
         var parts: [String] = []
-        if let stateWord = ringState.accessibilityValue {
+        if !voice.isActive {
+            switch face {
+            case .blocked(.microphoneDenied): parts.append(String(localized: "Microphone off", comment: "Accessibility value of the gold ring: iOS Settings has the microphone off for the app"))
+            case .blocked(.dailyLimit): parts.append(String(localized: "Today’s minutes are used up", comment: "Accessibility value of the gold ring: the daily voice limit is reached"))
+            case .talk, .chat: break
+            }
+        }
+        if let stateWord = state.accessibilityValue {
             parts.append(stateWord)
         }
         if showsNewRepliesDot {
@@ -1943,114 +1974,153 @@ struct PhoneAIButton: View {
         return Text(verbatim: parts.joined(separator: ", "))
     }
 
-    private var label: Text {
-        voice.isActive
-            ? Text("Open chat", comment: "Browser bar button in the Agent ring's place while voice runs")
-            : Text("Agent", comment: "Browser bar button that opens the Agent panel")
+    /// Says what a tap does.
+    private func label(_ face: RingFace) -> Text {
+        if voice.isActive { return Text("Open chat", comment: "Browser bar button in the Agent ring's place while voice runs") }
+        return face == .chat
+            ? Text("Chat", comment: "Browser menu row and the edge that follows the finger: the chat with the Agent")
+            : Text("Start talking", comment: "Browser bar: the gold ring with a microphone inside; a tap starts voice")
     }
 
-    @ViewBuilder
-    private var ringVisual: some View {
-        Group {
-            if voice.isActive {
-                // While voice runs the ring is around the bar, and its place opens the chat.
-                Image(systemName: "bubble.left")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(isAvailable ? DCTheme.ink : DCTheme.inkFaint)
-            } else {
+    private func symbol(_ face: RingFace) -> String? {
+        if voice.isActive { return "bubble.left" }
+        switch face {
+        case .talk: return "mic"
+        case .blocked: return "mic.slash"
+        case .chat: return nil
+        }
+    }
+
+    private func ringVisual(_ state: AgentRingState, symbol: String?) -> some View {
+        ZStack {
+            if !voice.isActive {
                 DCAgentRing(
-                    state: ringState,
+                    // The ring's middle is taken: what the Agent wants to say goes to the corner.
+                    state: symbol == nil || state == .working || state == .unavailable ? state : .idle,
                     size: Self.ringSize,
                     lineWidth: DCTheme.ringWidth,
                     panelVisible: app.isAIViewShown
                 )
             }
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(state == .unavailable ? DCTheme.inkFaint : DCTheme.ink)
+            }
         }
         .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
         .overlay(alignment: .topTrailing) {
-            if showsNewRepliesDot { NewRepliesDot() }
+            if symbol != nil, let mark = AgentCornerMark(state) {
+                mark
+            } else if showsNewRepliesDot {
+                NewRepliesDot()
+            }
         }
         .contentShape(Circle())
     }
 
-    @ViewBuilder
-    private var buttonControl: some View {
+    var body: some View {
+        let face = app.ringFace
+        let isEnabled = isAvailable || (!voice.isActive && face != .chat)
+        let state = app.agentRingState(isAvailable: isEnabled)
+        let symbol = symbol(face)
         Button {
-            guard isAvailable else { return }
-            onOpen()
+            guard isEnabled else { return }
+            tap()
         } label: {
-            ringVisual
+            ringVisual(state, symbol: symbol)
         }
         .buttonStyle(
             PhoneAIButtonStyle(
-                isAvailable: isAvailable,
-                allowLongPress: !dynamicTypeSize.isAccessibilitySize && !voice.isActive,
+                isEnabled: isEnabled,
+                chatAvailable: isAvailable,
+                pullsDown: pullsDown,
                 reduceMotion: reduceMotion,
                 onTouchDown: {
                     DCHaptics.tap()
                     PerfProbe.mark("haptic.done")
                 },
-                onLongPress: {
-                    DCHaptics.tap()
-                    voice.toggle()
-                }
+                onPull: { app.ringPull.show($0, reduceMotion: reduceMotion) },
+                onOpenChat: open
             )
         )
-        .accessibilityRemoveTraits(isAvailable ? [] : .isButton)
-    }
-
-    var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                buttonControl
-                    .accessibilityShowsLargeContentViewer {
-                        Label {
-                            label
-                        } icon: {
-                            Image(systemName: voice.isActive ? "bubble.left" : "circle")
-                        }
-                    }
-            } else {
-                buttonControl
-            }
-        }
-        .accessibilityLabel(label)
-        .accessibilityValue(accessibilityValueText)
-        .accessibilityHint(
-            isAvailable && !voice.isActive
-                ? Text("Hold to talk", comment: "Accessibility hint of the browser bar Agent ring button")
-                : Text(verbatim: "")
-        )
+        .accessibilityRemoveTraits(isEnabled ? [] : .isButton)
+        .modifier(LargeContent(isOn: dynamicTypeSize.isAccessibilitySize, label: label(face), symbol: symbol ?? "circle"))
+        .accessibilityLabel(label(face))
+        .accessibilityValue(accessibilityValueText(state, face))
         .accessibilityActions {
             if browserAgent.isRunning {
                 Button("Stop agent") { browserAgent.stop() }
             }
             if voice.isActive {
                 VoiceBarActions(voice: voice)
-            } else if isAvailable {
-                Button("Talk to WukongMind") { voice.toggle() }
+            } else if isAvailable, face != .chat {
+                Button("Open chat") { open() }
             }
         }
         .accessibilityIdentifier("aiButton")
     }
+
+    private struct LargeContent: ViewModifier {
+        let isOn: Bool
+        let label: Text
+        let symbol: String
+
+        func body(content: Content) -> some View {
+            if isOn {
+                content.accessibilityShowsLargeContentViewer {
+                    Label { label } icon: { Image(systemName: symbol) }
+                }
+            } else {
+                content
+            }
+        }
+    }
 }
 
-/// Dims and shrinks the AI button ring at touch-down, fires the tap haptic before
-/// lift, and keeps the 0.45 s long press for voice as a simultaneous gesture.
+/// The Agent waits, has answered or stopped, on the ring's corner while a microphone or the chat's bubble is inside.
+private struct AgentCornerMark: View {
+    private let symbol: String
+    private let isWarning: Bool
+
+    init?(_ state: AgentRingState) {
+        switch state {
+        case .needsYou: symbol = "questionmark"
+        case .done: symbol = "checkmark"
+        case .failed: symbol = "exclamationmark"
+        case .idle, .working, .unavailable: return nil
+        }
+        isWarning = state == .failed
+    }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 9, weight: .heavy))
+            .foregroundStyle(isWarning ? DCTheme.surface : DCTheme.onGold)
+            .frame(width: 16, height: 16)
+            .background(isWarning ? DCTheme.warning : DCTheme.gold, in: Circle())
+            .overlay { Circle().stroke(DCTheme.surface, lineWidth: 1.5) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Dims and shrinks the ring at touch-down, and tells a tap from a pull (`RingPull`). There is no wait for a second
+/// tap or a long press: a tap acts when the finger lifts.
 private struct PhoneAIButtonStyle: PrimitiveButtonStyle {
-    let isAvailable: Bool
-    let allowLongPress: Bool
+    let isEnabled: Bool
+    let chatAvailable: Bool
+    let pullsDown: Bool
     let reduceMotion: Bool
-    let onTouchDown: () -> Void
-    let onLongPress: () -> Void
+    let onTouchDown: @MainActor () -> Void
+    let onPull: @MainActor (RingPull?) -> Void
+    let onOpenChat: @MainActor () -> Void
 
     @Environment(\.isFocused) private var isFocused
     @State private var isPressing = false
-    @State private var didTouchDown = false
-    @State private var didLongPress = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let pressed = isAvailable && isPressing
+        let pressed = isEnabled && isPressing
         configuration.label
             .hoverEffect(.highlight)
             .dcFocusRing(isFocused, cornerRadius: DCTheme.controlHeight / 2)
@@ -2058,75 +2128,59 @@ private struct PhoneAIButtonStyle: PrimitiveButtonStyle {
             .scaleEffect(pressed && !reduceMotion ? 0.92 : 1)
             .animation(reduceMotion ? nil : DCMotion.press, value: pressed)
             .overlay {
-                TouchDownWatcher(
+                RingFingerWatcher(
+                    makePull: { RingPull(startToBottomEdge: $0, pullsDown: pullsDown, chatAvailable: chatAvailable) },
                     onTouchDown: {
-                        guard isAvailable, !didTouchDown else { return }
-                        didTouchDown = true
-                        didLongPress = false
+                        guard isEnabled else { return }
                         isPressing = true
                         onTouchDown()
                     },
-                    onTouchUp: {
+                    onMove: { pull, reached in
+                        if pull.phase != .still { isPressing = false }
+                        if reached { DCHaptics.tap() }
+                        onPull(pull)
+                    },
+                    onEnd: { outcome in
                         isPressing = false
+                        onPull(nil)
+                        guard isEnabled else { return }
+                        switch outcome {
+                        case .tap: configuration.trigger()
+                        case .openChat: onOpenChat()
+                        case .nothing: break
+                        }
                     }
                 )
             }
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onEnded { value in
-                        defer {
-                            didTouchDown = false
-                            isPressing = false
-                        }
-                        guard isAvailable else { return }
-                        if didLongPress {
-                            didLongPress = false
-                            return
-                        }
-                        if abs(value.translation.width) < DCTheme.controlHeight,
-                           abs(value.translation.height) < DCTheme.controlHeight {
-                            configuration.trigger()
-                        }
-                    }
-            )
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.45)
-                    .onEnded { _ in
-                        guard isAvailable, allowLongPress else { return }
-                        didLongPress = true
-                        isPressing = false
-                        onLongPress()
-                    }
-            )
     }
 }
 
-/// Fires `onTouchDown` immediately on `touchesBegan` without delaying or
-/// cancelling SwiftUI's tap or long-press gestures.
-private struct TouchDownWatcher: UIViewRepresentable {
-    let onTouchDown: () -> Void
-    let onTouchUp: () -> Void
+/// Follows one finger from the first `touchesBegan`, without delaying or cancelling any other gesture. When iOS takes
+/// the touch (the way to the Home Screen, a call), it ends as nothing.
+private struct RingFingerWatcher: UIViewRepresentable {
+    let makePull: @MainActor (_ startToBottomEdge: CGFloat) -> RingPull
+    let onTouchDown: @MainActor () -> Void
+    let onMove: @MainActor (RingPull, _ reachedOpening: Bool) -> Void
+    let onEnd: @MainActor (RingPull.Outcome) -> Void
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.backgroundColor = .clear
-        let recognizer = TouchDownRecognizer()
-        recognizer.onTouchDown = onTouchDown
-        recognizer.onTouchUp = onTouchUp
+        let recognizer = Recognizer()
+        recognizer.watcher = self
         view.addGestureRecognizer(recognizer)
         return view
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        for case let recognizer as TouchDownRecognizer in uiView.gestureRecognizers ?? [] {
-            recognizer.onTouchDown = onTouchDown
-            recognizer.onTouchUp = onTouchUp
-        }
+        for case let recognizer as Recognizer in uiView.gestureRecognizers ?? [] { recognizer.watcher = self }
     }
 
-    private final class TouchDownRecognizer: UIGestureRecognizer {
-        var onTouchDown: () -> Void = {}
-        var onTouchUp: () -> Void = {}
+    private final class Recognizer: UIGestureRecognizer {
+        var watcher: RingFingerWatcher?
+        private weak var touch: UITouch?
+        private var finger: RingFinger?
+        private var screen: CGSize { view?.window?.bounds.size ?? .zero }
 
         override init(target: Any? = nil, action: Selector? = nil) {
             super.init(target: target, action: action)
@@ -2136,18 +2190,39 @@ private struct TouchDownWatcher: UIViewRepresentable {
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            if let touch = touches.first { PerfProbe.touchDown(at: touch.timestamp) }
-            onTouchDown()
+            guard finger == nil, let touch = touches.first, let watcher else { return }
+            PerfProbe.touchDown(at: touch.timestamp)
+            self.touch = touch
+            let start = touch.location(in: nil)
+            let toBottomEdge = screen.height - start.y
+            finger = RingFinger(at: start, time: touch.timestamp, screen: screen, pull: watcher.makePull(toBottomEdge))
+            watcher.onTouchDown()
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let touch, touches.contains(touch), finger != nil else { return }
+            let reached = finger?.move(to: touch.location(in: nil), time: touch.timestamp, screen: screen) ?? false
+            if let pull = finger?.pull { watcher?.onMove(pull, reached) }
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-            onTouchUp()
+            guard let touch, touches.contains(touch), var finger else { return }
+            self.finger = nil
+            let outcome = finger.lift(at: touch.location(in: nil), time: touch.timestamp, screen: screen)
             state = .failed
+            watcher?.onEnd(outcome)
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-            onTouchUp()
+            guard finger != nil else { return }
+            finger = nil
             state = .failed
+            watcher?.onEnd(.nothing)
+        }
+
+        override func reset() {
+            super.reset()
+            finger = nil
         }
 
         override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -2210,6 +2285,21 @@ struct ForumMenuButton: View {
             // A palette keeps the menu open after a tap (the page would
             // change behind it, e.g. Back from Home); these are commands.
             .menuActionDismissBehavior(.enabled)
+            if app.router.usesDrawer, browser.currentURL != nil {
+                Button {
+                    browser.hideForumsHome()
+                    actions.openAssistant()
+                } label: {
+                    Text("Chat", comment: "Browser menu row and the edge that follows the finger: the chat with the Agent")
+                    if app.settings.browserBarPosition.resolved(isSplit: false) == .top {
+                        Text("Or pull the gold ring down", comment: "Browser menu: below Chat, the quicker way, with the address bar at the top")
+                    } else {
+                        Text("Or pull the gold ring up", comment: "Browser menu: below Chat, the quicker way")
+                    }
+                    Image(systemName: "bubble.left")
+                }
+                .accessibilityIdentifier("forumMenuChat")
+            }
             if standsForBack { historyAndScriptsSection }
             pageSection
             if let pageURL {

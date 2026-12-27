@@ -74,12 +74,14 @@ private final class LiveAppHolder: ObservableObject {
         #else
         let model = AppModel()
         #endif
+        model.prepareRingTip()
         return model
     }()
 
     /// Each time the app becomes active (see `AppModel.reloadedIfReadable`).
     func reloadSavedDataIfReadable() {
         guard let reloaded = model.reloadedIfReadable() else { return }
+        reloaded.prepareRingTip()
         objectWillChange.send()
         model = reloaded
     }

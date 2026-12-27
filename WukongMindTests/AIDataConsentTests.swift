@@ -213,10 +213,12 @@ final class AIDataConsentTests: XCTestCase {
         XCTAssertEqual(app.rootPresentation, .voiceConsent(.aiStudio))
         XCTAssertNil(app.voice.session)
 
-        // Declining keeps consent unset and clears the presentation.
+        // Declining keeps consent unset, clears the presentation and turns voice off.
         app.voice.declineConsent()
         XCTAssertNil(app.voice.consentProvider)
         XCTAssertFalse(VoiceConsent.isGranted(.aiStudio, in: app.settings))
+        XCTAssertFalse(app.settings.voiceEnabled)
+        app.settings.voiceEnabled = true
         if case .failure(let failure) = app.voiceConfiguration() {
             XCTAssertEqual(failure, .consentRequired)
         } else {

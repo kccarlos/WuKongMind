@@ -234,6 +234,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     case forums
     case watched
     case voice
+    case gestures
     case sync
     case data
     case help
@@ -252,6 +253,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .forums: String(localized: "Pinned sites", comment: "Settings page: pinned and visited sites")
         case .watched: String(localized: "Following", comment: "Settings page: followed topics and new-reply checks")
         case .voice: String(localized: "Voice", comment: "Settings page: the live voice conversation with Google Gemini")
+        case .gestures: String(localized: "How the gestures work", comment: "Settings page: the four gestures of voice, each with a small moving picture")
         case .sync: String(localized: "iCloud Sync")
         case .data: String(localized: "Data & privacy")
         case .help: String(localized: "Help & about")
@@ -270,6 +272,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .forums: "pin.fill"
         case .watched: "bell.fill"
         case .voice: "waveform"
+        case .gestures: "hand.draw"
         case .sync: "icloud.fill"
         case .data: "hand.raised.fill"
         case .help: "questionmark"

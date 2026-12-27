@@ -597,7 +597,7 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         }
         let ai = app.buttons["aiButton"]
         XCTAssertTrue(waitForBarItem(ai, timeout: 10), "The bar has neither a microphone nor an AI button.")
-        pressBarItem(ai, duration: 1.0)
+        tapBarItem(ai)
         allowMicrophoneIfPrompted()
     }
 

@@ -28,6 +28,15 @@ enum VoiceDebug {
         #endif
     }
 
+    /// `-dc-voice-mic-denied`: the fake session's microphone is refused.
+    static var deniesMicrophone: Bool {
+        #if DEBUG
+        AssistantDebug.has("-dc-voice-mic-denied")
+        #else
+        false
+        #endif
+    }
+
     /// `-dc-voice-speak-typed`: submitting `voiceTextField` synthesizes speech
     /// via `AVSpeechSynthesizer` and streams 16 kHz PCM16 frames through
     /// `CaptureGate` into `VoiceSession` instead of `realtimeInput.text`.

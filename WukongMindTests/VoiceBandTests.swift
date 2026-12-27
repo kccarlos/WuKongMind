@@ -99,6 +99,13 @@ final class VoiceBandTests: XCTestCase {
         XCTAssertEqual(S.listening.line(muted: true)?.action, .unmute)
         XCTAssertNil(S.listening.line(muted: false)?.action)
     }
+
+    @MainActor
+    func testAToastGoesUpOnlyAsFarAsTheWordsReach() {
+        XCTAssertEqual(AboveVoiceWords.offset(wordsTop: 700, restingBottom: 780), -80 - DCTheme.spacingS)
+        XCTAssertEqual(AboveVoiceWords.offset(wordsTop: 900, restingBottom: 780), 0, "Words below it leave it alone")
+        XCTAssertEqual(AboveVoiceWords.offset(wordsTop: nil, restingBottom: 780), 0)
+    }
 }
 
 /// What stays above the bar after voice, and what a finished slide does (`VoiceController`).

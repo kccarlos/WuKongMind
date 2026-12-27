@@ -7,10 +7,14 @@ import SwiftUI
 // MARK: - Browser bar button
 
 /// The microphone in the browser bar: starts a session on the current page,
-/// or ends the running one.
+/// or ends the running one. Grey and struck out while muted.
 struct VoiceBarButton: View {
     @ObservedObject var voice: VoiceController
+    @ObservedObject var live: VoiceLiveState
     var onTap: () -> Void = {}
+
+    private var isMuted: Bool { voice.isActive && live.isMuted }
+    private var symbol: String { isMuted ? "mic.slash.fill" : voice.isActive ? "mic.fill" : "mic" }
 
     var body: some View {
         Button {
@@ -18,12 +22,13 @@ struct VoiceBarButton: View {
             onTap()
             voice.toggle()
         } label: {
-            Image(systemName: voice.isActive ? "mic.fill" : "mic")
+            Image(systemName: symbol)
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(voice.isActive ? DCTheme.goldInk : DCTheme.ink)
+                .foregroundStyle(isMuted ? DCTheme.inkMuted : voice.isActive ? DCTheme.goldInk : DCTheme.ink)
         }
         .buttonStyle(DCIconButtonStyle())
         .accessibilityLabel(voice.isActive ? Text("End voice") : Text("Talk to WukongMind", comment: "Browser bar button: start a live voice session"))
+        .accessibilityValue(isMuted ? Text("Muted") : Text(verbatim: ""))
         .accessibilityShowsLargeContentViewer {
             Label {
                 if voice.isActive {
@@ -32,7 +37,7 @@ struct VoiceBarButton: View {
                     Text("Talk to WukongMind", comment: "Browser bar button: start a live voice session")
                 }
             } icon: {
-                Image(systemName: voice.isActive ? "mic.fill" : "mic")
+                Image(systemName: symbol)
             }
         }
         .accessibilityIdentifier("voiceButton")
@@ -167,6 +172,10 @@ struct SettingsVoicePage: View {
                 }
                 .tint(DCTheme.goldInk)
                 .accessibilityIdentifier("voiceEnabled")
+                NavigationLink(value: SettingsPage.gestures) {
+                    Label(SettingsPage.gestures.title, systemImage: SettingsPage.gestures.systemImage)
+                }
+                .accessibilityIdentifier("settingsRow-gestures")
             } footer: {
                 Text("Voice sends your audio, the title and host of each page you visit (never the full address) and page text when needed to Google Gemini Live, with your own Google Gemini or Vertex AI key. This setting is kept on this device.")
             }
