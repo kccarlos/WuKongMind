@@ -58,11 +58,9 @@ extension AppModel {
         )
     }
 
-    /// A finished answer that History saves (long, or citing a source) was deleted there when it has no record.
+    /// History had the answer and has no record of it now: the person deleted it there.
     private func isDeletedFromHistory(_ run: BrowserAgentRun) -> Bool {
-        guard case .completed = run.state,
-              Self.shouldSaveAnswer(text: run.assistantText, shapes: run.toolCalls.compactMap(\.shape)) else { return false }
-        return !agentRuns.contains { Self.isRecord($0, of: run) }
+        !agentRuns.contains { Self.isRecord($0, of: run) } && wasDeletedFromHistory(run)
     }
 
     /// By the start alone: the goal can differ from the prompt shown.

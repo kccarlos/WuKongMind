@@ -929,6 +929,9 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     var resumption: RunResumption?
     /// Typed while it ran, in order.
     var additions: [RunAddition]?
+    /// Whether History has had this answer: then a missing record means it was removed there, and it is not filed
+    /// again. Nil in a conversation saved before this was noted.
+    var savedToHistory: Bool? = nil
 
     init(
         id: UUID, prompt: String, toolCalls: [BrowserAgentToolCallRow], assistantText: String,
@@ -2225,6 +2228,13 @@ final class BrowserAgentSession {
         activeAuditTaskID = nil
         lastRecordedTaskState = nil
         healDanglingToolCallsInHistory()
+        onConversationChanged?()
+    }
+
+    /// Notes whether History took the answer of the run that started at `startedAt`.
+    func noteAnswer(startedAt: Date, savedToHistory: Bool) {
+        guard let idx = runs.firstIndex(where: { $0.startedAt == startedAt }) else { return }
+        runs[idx].savedToHistory = savedToHistory
         onConversationChanged?()
     }
 

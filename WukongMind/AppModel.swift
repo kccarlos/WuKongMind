@@ -716,8 +716,10 @@ final class AppModel: ObservableObject {
                 }
             )
         }
-        agentSession.onAnswer = { [weak appBox] answer in
-            _ = appBox?.value?.saveAgentAnswer(answer)
+        agentSession.onAnswer = { [weak appBox, weak agentSession] answer in
+            guard let app = appBox?.value else { return }
+            let saved = app.saveAgentAnswer(answer) != nil
+            agentSession?.noteAnswer(startedAt: answer.startedAt, savedToHistory: saved)
         }
         agentSession.onRunEndedWithError = { [weak appBox] taskID, _ in
             guard let app = appBox?.value, app.settings.saveFailedTasksForFeedback else { return }
@@ -1802,7 +1804,7 @@ final class AppModel: ObservableObject {
             let alreadySaved = agentRuns.contains {
                 abs($0.createdAt.timeIntervalSince(run.startedAt)) < 0.05 && $0.goal == run.prompt
             }
-            guard !alreadySaved else { continue }
+            guard !alreadySaved, !wasDeletedFromHistory(run) else { continue }
 
             let shapes = run.toolCalls.compactMap(\.shape)
             let sample = shapes.lazy.compactMap { shape -> URL? in
@@ -2652,6 +2654,28 @@ final class AppModel: ObservableObject {
         return shouldSaveAnswer(text: text, sourceCount: cited.count)
     }
 
+    /// For a run that has no record: whether History had its answer, so it was removed there (deleted, cleared or
+    /// aged out) or moved to the archive. Either way it is not filed again.
+    func wasDeletedFromHistory(_ run: BrowserAgentRun) -> Bool {
+        if let saved = run.savedToHistory { return saved }
+        // A conversation saved before this was noted: a finished answer that History saves had a record.
+        guard case .completed = run.state else { return false }
+        return Self.shouldSaveAnswer(text: run.assistantText, shapes: run.toolCalls.compactMap(\.shape))
+    }
+
+    /// A closed tab keeps its conversation for Reopen: note there that History has had these answers, also the ones
+    /// the close itself filed.
+    private func noteRemovedFromHistory(_ removed: [AgentRun]) {
+        for entry in recentlyClosed.indices {
+            for index in recentlyClosed[entry].conversation.runs.indices {
+                let startedAt = recentlyClosed[entry].conversation.runs[index].startedAt
+                if removed.contains(where: { abs($0.createdAt.timeIntervalSince(startedAt)) < 0.05 }) {
+                    recentlyClosed[entry].conversation.runs[index].savedToHistory = true
+                }
+            }
+        }
+    }
+
     /// Saves one Agent turn's final answer as an `AgentRun` record (see
     /// design-one-loop "Agent answers in History"): the question, the answer
     /// and its sources, with the visited topics so retention keeps them. The
@@ -2769,6 +2793,7 @@ final class AppModel: ObservableObject {
         guard let run = agentRuns.first(where: { $0.id == id }), run.isFinished else {
             return
         }
+        noteRemovedFromHistory([run])
         agentRuns.removeAll { $0.id == id }
         historyArchive.delete(key: "a:" + id.uuidString)
         save()
@@ -3175,6 +3200,7 @@ final class AppModel: ObservableObject {
             aiService.summarySections.drop(job: id)
             sessions.removeValue(forKey: id)
         }
+        noteRemovedFromHistory(runs)
         agentRuns.removeAll { run in runs.contains { $0.id == run.id } }
         for record in activities where doomedRecords.contains(record.id) && record.type == .summary {
             aiService.summarySections.drop(job: record.topicKey)
