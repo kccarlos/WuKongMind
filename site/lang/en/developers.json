@@ -167,10 +167,11 @@
     "g_run": "The run itself",
     "voice": "Not listed: the tools that only a voice session declares. The build compares this table with the registry in both directions, so a tool added to the source stops the build until it is listed here.",
     "what": {
-      "read_page": "Reads the open page as a structure summary, as visible text or as HTML.",
+      "read_page": "Reads the open page as a structure summary, as visible text, as HTML or as a list of what can be clicked.",
       "run_js": "Runs JavaScript in the open page. It can read and change the page, fill in forms and send same-origin requests.",
       "inject_css": "Adds or updates CSS on the open page and in its open shadow roots.",
       "wait_for": "Waits for a CSS selector to appear, or for a set time.",
+      "scroll": "Scrolls the page, or one scrolling area in it, and says whether the end was reached.",
       "script_save": "Saves JavaScript, CSS or both as a script for the pages its rules match, and applies it to the open page.",
       "script_update": "Changes a saved script and keeps the previous version for rollback.",
       "script_list": "Lists saved scripts, for one domain or for all.",

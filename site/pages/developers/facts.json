@@ -11,6 +11,7 @@
     {"name": "run_js", "group": "page", "src": "WukongMind/ToolRegistry.swift", "label": "Ran script", "ask": "no_js", "why": ["footer"]},
     {"name": "inject_css", "group": "page", "src": "WukongMind/ToolRegistry.swift", "label": "Styled page", "ask": "no"},
     {"name": "wait_for", "group": "page", "src": "WukongMind/ToolRegistry.swift", "label": "Waited for page", "ask": "no"},
+    {"name": "scroll", "group": "page", "src": "WukongMind/ToolRegistry+PageActions.swift", "label": "Scrolled page", "ask": "no"},
     {"name": "script_save", "group": "scripts", "src": "WukongMind/ToolRegistry.swift", "label": "Saved script", "ask": "approve", "why": ["approve", "save_ask"]},
     {"name": "script_update", "group": "scripts", "src": "WukongMind/ToolRegistry.swift", "label": "Updated script", "ask": "update", "why": ["update_ask"]},
     {"name": "script_list", "group": "scripts", "src": "WukongMind/ToolRegistry.swift", "label": "Listed scripts", "ask": "no"},
