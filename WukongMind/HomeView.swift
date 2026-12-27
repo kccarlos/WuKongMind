@@ -82,6 +82,7 @@ private struct HomeList: View {
     let actions: BrowserActions
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var forumToRemove: Forum?
     /// A bookmark's address, or "" for the Sites title.
     @AccessibilityFocusState private var focusedBookmark: String?
@@ -97,8 +98,11 @@ private struct HomeList: View {
         let tiles = tiles
         ScrollView {
             LazyVStack(alignment: .leading, spacing: DCTheme.spacingL) {
-                header
-                    .padding(.horizontal, 4)
+                VStack(alignment: .leading, spacing: 0) {
+                    if app.homeCoversPage, let currentURL { backToPageRow(currentURL) }
+                    header
+                }
+                .padding(.horizontal, 4)
 
                 if tiles.isEmpty {
                     suggestedCard
@@ -125,6 +129,30 @@ private struct HomeList: View {
     }
 
     // MARK: Header
+
+    /// Home over a page, where the bar has no Back button: the way back to the page.
+    private func backToPageRow(_ url: URL) -> some View {
+        let host = BrowserAddress.host(url)
+        return Button {
+            DCHaptics.tap()
+            withAnimation(DCMotion.respecting(reduceMotion)) { browser.hideForumsHome() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.backward")
+                    .accessibilityHidden(true)
+                Text("Back to \(host.isEmpty ? BrowserAddress.display(url) : host)", comment: "Home over a page: the row that returns to it; placeholder is the website domain")
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .truncationMode(.middle)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(DCTheme.goldInk)
+            .frame(maxWidth: .infinity, minHeight: DCTheme.controlHeight, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityIdentifier("homeBackToPage")
+    }
 
     private var header: some View {
         HStack(alignment: .center, spacing: DCTheme.spacingS) {
@@ -764,4 +792,63 @@ private struct NewRepliesBadge: View {
 enum HomeStyle {
     /// The podcast card: warm ink in light, raised warm surface in dark.
     static let podcastCard = Color(light: 0x1A1612, dark: 0x2A251E)
+}
+
+// MARK: - Back from Home to the page
+
+extension AppModel {
+    /// Home covers a page and the bar has no Back button (iPhone, narrow iPad).
+    var homeCoversPage: Bool {
+        router.usesDrawer && browser.isForumsHomeRequested && browser.currentURL != nil && !browser.isEditingAddress
+    }
+}
+
+/// The swipe from the screen's leading edge that goes back on a web page, for Home over a page. On the window, so
+/// nothing lies over Home's own rows; off while a sheet is up.
+struct LeadingEdgeSwipe: UIViewRepresentable {
+    let isOn: Bool
+    let onSwipe: () -> Void
+
+    func makeUIView(context: Context) -> EdgeView { EdgeView() }
+
+    func updateUIView(_ view: EdgeView, context: Context) {
+        view.recognizer.isEnabled = isOn
+        view.recognizer.edges = context.environment.layoutDirection == .rightToLeft ? .right : .left
+        view.onSwipe = onSwipe
+    }
+
+    final class EdgeView: UIView {
+        let recognizer = UIScreenEdgePanGestureRecognizer()
+        var onSwipe: () -> Void = {}
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            recognizer.addTarget(self, action: #selector(panned))
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func willMove(toWindow newWindow: UIWindow?) {
+            super.willMove(toWindow: newWindow)
+            recognizer.view?.removeGestureRecognizer(recognizer)
+            newWindow?.addGestureRecognizer(recognizer)
+        }
+
+        /// Like the web page's: far enough, or let go while moving inwards.
+        static func goesBack(distance: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool {
+            distance > width / 2 || (distance > 20 && velocity > 300)
+        }
+
+        @objc private func panned() {
+            guard recognizer.state == .ended, let window, window.rootViewController?.presentedViewController == nil else { return }
+            let inwards: CGFloat = recognizer.edges == .right ? -1 : 1
+            if Self.goesBack(
+                distance: recognizer.translation(in: window).x * inwards,
+                velocity: recognizer.velocity(in: window).x * inwards,
+                width: window.bounds.width
+            ) { onSwipe() }
+        }
+    }
 }

@@ -6,10 +6,10 @@ import WebKit
 // The page sits in a NavigationStack (no navigation bar) with one floating glass
 // capsule driven continuously by scroll progress `p ∈ [0, 1]` (`BrowserBarMorph.swift`):
 // - Expanded (`p = 0`):
-//   - iPhone / narrow iPad (`split == nil`): Back (tap goes back, long press opens
-//     history with Forward), address field (Page menu at leading edge, middle-truncated
-//     domain or "Search or enter address" on Home, Reload at trailing edge on pages),
-//     Tabs, and the Agent ring. On Home, the bar stays expanded (`p = 0`).
+//   - iPhone / narrow iPad (`split == nil`): address field (Page menu at leading edge,
+//     middle-truncated domain or "Search or enter address" on Home, Reload at trailing
+//     edge on pages), Tabs, and the Agent ring. Going back is the left edge swipe, the
+//     Page menu and a VoiceOver action. On Home, the bar stays expanded (`p = 0`).
 //   - iPad split (`split != nil`): `pageColumnWidth - 24 × 52 pt` across the top
 //     of the page column (`top safe area + 6 pt`), holding Back, Forward, centred
 //     address field (Page menu, domain, Reload, max 520 pt), Tabs, Mic (when available),
@@ -987,6 +987,7 @@ struct PhoneMorphingBar: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(collapsedAccessibilityLabel)
                     .accessibilityAddTraits(.isButton)
+                    .modifier(HistoryAccessibilityActions(browser: browser, isOn: !isSplit))
                     .accessibilityIdentifier("browserChromeStrip")
                 }
 
@@ -1031,9 +1032,9 @@ struct PhoneMorphingBar: View {
         let rowHeight = max(DCTheme.controlHeight, visualFieldHeight)
         let maxFieldWidth: CGFloat = isSplit ? BrowserBarMorphMetrics.maxBarWidth : .infinity
 
-        PhoneBackButton(browser: browser, isActive: true)
-            .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
         if isSplit {
+            PhoneBackButton(browser: browser, isActive: true)
+                .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
             PhoneForwardButton(browser: browser)
         }
         HStack(spacing: 0) {
@@ -1041,7 +1042,8 @@ struct PhoneMorphingBar: View {
                 app: app,
                 browser: browser,
                 actions: actions,
-                avatarSize: (!isSplit && isLandscape) ? 22 : 26
+                avatarSize: (!isSplit && isLandscape) ? 22 : 26,
+                standsForBack: !isSplit
             )
             .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
 
@@ -1055,6 +1057,7 @@ struct PhoneMorphingBar: View {
                 isActive: true,
                 onEdit: onEdit
             )
+            .modifier(HistoryAccessibilityActions(browser: browser, isOn: !isSplit))
             .frame(maxWidth: .infinity, minHeight: rowHeight)
         }
         .frame(maxWidth: maxFieldWidth, minHeight: rowHeight, maxHeight: rowHeight)
@@ -1083,7 +1086,8 @@ struct PhoneMorphingBar: View {
                     voice: app.voice,
                     router: app.router,
                     podcast: app.podcast,
-                    isAvailable: app.isDrawerAvailable,
+                    // The drawer is for pages: a tap goes back to the page first.
+                    isAvailable: app.router.usesDrawer && !app.router.isTabOverviewPresented,
                     onOpen: {
                         browser.hideForumsHome()
                         actions.openAssistant()
@@ -1115,20 +1119,18 @@ struct PhoneMorphingBar: View {
             ? BrowserBarMorphMetrics.lerp(BrowserBarMorphMetrics.maxBarWidth, collapsedW, p)
             : .infinity
 
-        if isExpandedHalf {
+        if isExpandedHalf, isSplit {
             PhoneBackButton(browser: browser, isActive: isExpandedHalf)
                 .scaleEffect(btnScale)
                 .opacity(btnOpacity)
                 .frame(width: slotWidth, height: DCTheme.controlHeight)
                 .allowsHitTesting(sideButtonsHitTarget)
 
-            if isSplit {
-                PhoneForwardButton(browser: browser)
-                    .scaleEffect(btnScale)
-                    .opacity(btnOpacity)
-                    .frame(width: slotWidth, height: DCTheme.controlHeight)
-                    .allowsHitTesting(sideButtonsHitTarget)
-            }
+            PhoneForwardButton(browser: browser)
+                .scaleEffect(btnScale)
+                .opacity(btnOpacity)
+                .frame(width: slotWidth, height: DCTheme.controlHeight)
+                .allowsHitTesting(sideButtonsHitTarget)
         }
 
         HStack(spacing: 0) {
@@ -1137,7 +1139,8 @@ struct PhoneMorphingBar: View {
                     app: app,
                     browser: browser,
                     actions: actions,
-                    avatarSize: (!isSplit && isLandscape) ? 22 : 26
+                    avatarSize: (!isSplit && isLandscape) ? 22 : 26,
+                    standsForBack: !isSplit
                 )
                 .scaleEffect(btnScale)
                 .opacity(btnOpacity)
@@ -1154,6 +1157,7 @@ struct PhoneMorphingBar: View {
                 isActive: isExpandedHalf,
                 onEdit: onEdit
             )
+            .modifier(HistoryAccessibilityActions(browser: browser, isOn: !isSplit))
             .frame(maxWidth: .infinity, minHeight: rowHeight)
 
             if isExpandedHalf {
@@ -1304,7 +1308,24 @@ private struct PhoneBarGlassSurface: ViewModifier {
     }
 }
 
-/// UIKit-backed Back button: short tap navigates back immediately without menu delay,
+/// VoiceOver's way back and forward where the bar has no Back button; no action without a page to go to.
+private struct HistoryAccessibilityActions: ViewModifier {
+    @ObservedObject var browser: ForumBrowserModel
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        content.accessibilityActions {
+            if isOn, browser.canNavigateBack {
+                Button("Back") { browser.navigateBack() }
+            }
+            if isOn, browser.canNavigateForward {
+                Button("Forward") { browser.goForward() }
+            }
+        }
+    }
+}
+
+/// The iPad split bar's Back button, UIKit-backed: short tap navigates back immediately without menu delay,
 /// long press presents the Back/Forward history menu (including Forward even when
 /// `canNavigateBack` is false), and at accessibility Dynamic Type sizes long press shows
 /// the system Large Content Viewer.
@@ -1332,7 +1353,7 @@ struct PhoneBackButton: UIViewRepresentable {
 
     private func configure(_ view: ControlView) {
         let canBack = browser.canNavigateBack
-        let canForward = browser.canGoForward && !browser.showsForumsHome
+        let canForward = browser.canNavigateForward
         let reduceMotion = reduceMotion
         view.browser = browser
         view.canNavigateBack = canBack
@@ -1357,7 +1378,7 @@ struct PhoneBackButton: UIViewRepresentable {
         if canForward {
             view.accessibilityCustomActions = [
                 UIAccessibilityCustomAction(name: String(localized: "Forward")) { [weak browser] _ in
-                    guard let browser, browser.canGoForward, !browser.showsForumsHome else { return false }
+                    guard let browser, browser.canNavigateForward else { return false }
                     browser.goForward()
                     return true
                 }
@@ -1536,46 +1557,17 @@ struct PhoneBackButton: UIViewRepresentable {
             guard let browser else {
                 return UIMenu(children: [])
             }
-            let back = Array(browser.backHistory.prefix(12))
-            let forward = browser.showsForumsHome ? [] : Array(browser.forwardHistory.prefix(12))
             var children: [UIMenuElement] = []
-            if !forward.isEmpty {
+            for (title, pages, symbol) in [
+                (String(localized: "Forward"), Array(browser.pagesAfter.reversed()), "chevron.forward"),
+                (String(localized: "Back"), browser.pagesBefore, "chevron.backward"),
+            ] where !pages.isEmpty {
                 children.append(
-                    UIMenu(
-                        title: String(localized: "Forward"),
-                        options: .displayInline,
-                        children: forward.reversed().map {
-                            historyAction($0, systemImage: "chevron.forward", browser: browser)
+                    UIMenu(title: title, options: .displayInline, children: pages.map { page in
+                        UIAction(title: page.title, subtitle: page.address, image: UIImage(systemName: symbol)) { [weak browser] _ in
+                            browser?.open(page)
                         }
-                    )
-                )
-            }
-            var backActions: [UIMenuElement] = []
-            if browser.isForumsHomeRequested, let url = browser.currentURL {
-                let title = browser.pageTitle.isEmpty ? BrowserAddress.host(url) : browser.pageTitle
-                let subtitle = BrowserAddress.display(url)
-                backActions.append(
-                    UIAction(
-                        title: title,
-                        subtitle: subtitle,
-                        image: UIImage(systemName: "chevron.backward")
-                    ) { [weak browser] _ in
-                        browser?.hideForumsHome()
-                    }
-                )
-            }
-            backActions.append(
-                contentsOf: back.map {
-                    historyAction($0, systemImage: "chevron.backward", browser: browser)
-                }
-            )
-            if !backActions.isEmpty {
-                children.append(
-                    UIMenu(
-                        title: String(localized: "Back"),
-                        options: .displayInline,
-                        children: backActions
-                    )
+                    })
                 )
             }
             if children.isEmpty {
@@ -1591,32 +1583,13 @@ struct PhoneBackButton: UIViewRepresentable {
             }
             return UIMenu(children: children)
         }
-
-        @MainActor
-        private func historyAction(
-            _ item: WKBackForwardListItem,
-            systemImage: String,
-            browser: ForumBrowserModel
-        ) -> UIAction {
-            let title = (item.title?.isEmpty == false) ? (item.title ?? "") : BrowserAddress.host(item.url)
-            let subtitle = BrowserAddress.display(item.url)
-            return UIAction(
-                title: title,
-                subtitle: subtitle,
-                image: UIImage(systemName: systemImage)
-            ) { [weak browser] _ in
-                browser?.go(to: item)
-            }
-        }
     }
 }
 
 private struct PhoneForwardButton: View {
     @ObservedObject var browser: ForumBrowserModel
 
-    private var isEnabled: Bool {
-        browser.canGoForward && !browser.showsForumsHome
-    }
+    private var isEnabled: Bool { browser.canNavigateForward }
 
     var body: some View {
         Button {
@@ -1938,9 +1911,6 @@ struct PhoneAIButton: View {
         if showsNewRepliesDot {
             parts.append(String(localized: "New replies", comment: "Accessibility value of the iPhone AI button while its dot says the topic has new replies"))
         }
-        if let scriptDesc = app.toolbarScriptAccessibilityDescription {
-            parts.append(scriptDesc)
-        }
         return Text(verbatim: parts.joined(separator: ", "))
     }
 
@@ -1962,12 +1932,7 @@ struct PhoneAIButton: View {
         }
         .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
         .overlay(alignment: .topTrailing) {
-            let badge = app.toolbarScriptBadgeSummary
-            if badge.isVisible {
-                ScriptCountBadge(summary: badge)
-            } else if showsNewRepliesDot {
-                NewRepliesDot()
-            }
+            if showsNewRepliesDot { NewRepliesDot() }
         }
         .contentShape(Circle())
     }
@@ -2174,8 +2139,12 @@ struct ForumMenuButton: View {
     @ObservedObject var browser: ForumBrowserModel
     let actions: BrowserActions
     var avatarSize: CGFloat = 28
+    /// The bar has no Back button (iPhone): the menu lists the pages before and after, and holds the page's scripts,
+    /// whose count sits on this button.
+    var standsForBack = false
 
     @State private var showsShare = false
+    @State private var showsScripts = false
     private var showsHome: Bool { browser.showsForumsHome }
     private var pageURL: URL? { showsHome ? nil : browser.currentURL }
     private var topic: ForumTopic? { showsHome ? nil : browser.pageContext.topic }
@@ -2187,7 +2156,7 @@ struct ForumMenuButton: View {
                 Button(action: goBack) { Label("Back", systemImage: "chevron.backward") }
                     .disabled(!browser.canNavigateBack)
                 Button(action: browser.goForward) { Label("Forward", systemImage: "chevron.forward") }
-                    .disabled(!browser.canGoForward || showsHome)
+                    .disabled(!browser.canNavigateForward)
                 if browser.isLoading, !showsHome {
                     Button(action: browser.stopLoading) { Label("Stop loading", systemImage: "xmark") }
                 } else {
@@ -2203,6 +2172,7 @@ struct ForumMenuButton: View {
             // A palette keeps the menu open after a tap (the page would
             // change behind it, e.g. Back from Home); these are commands.
             .menuActionDismissBehavior(.enabled)
+            if standsForBack { historyAndScriptsSection }
             pageSection
             if let pageURL {
                 if Bookmark.isSavable(pageURL) {
@@ -2255,8 +2225,15 @@ struct ForumMenuButton: View {
                     .presentationDetents([.medium, .large])
             }
         }
+        .popover(isPresented: $showsScripts) {
+            PageCapabilitiesView(
+                app: app, pageURL: pageURL, isPresented: $showsScripts, onFixScript: { app.startScriptRepair($0) }
+            )
+            .presentationCompactAdaptation(.popover)
+        }
         .pagePDFExport(app.pdfExport)
         .accessibilityLabel(Text("Page menu", comment: "Browser bar button opening the page and site menu"))
+        .accessibilityValue(Text(verbatim: standsForBack ? app.toolbarScriptAccessibilityDescription ?? "" : ""))
         .accessibilityShowsLargeContentViewer {
             Label {
                 Text("Page menu", comment: "Browser bar button opening the page and site menu")
@@ -2280,6 +2257,9 @@ struct ForumMenuButton: View {
             .frame(width: avatarSize, height: avatarSize)
             .accessibilityHidden(true)
         .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
+        .overlay(alignment: .topTrailing) {
+            if standsForBack { ScriptCountBadge(summary: app.toolbarScriptBadgeSummary) }
+        }
         .contentShape(Rectangle())
     }
 
@@ -2305,6 +2285,49 @@ struct ForumMenuButton: View {
                 }
                 .accessibilityIdentifier("forumMenuSite")
             }
+        }
+    }
+
+    private var historyAndScriptsSection: some View {
+        Section {
+            let after = browser.pagesAfter, before = browser.pagesBefore
+            if !(after.isEmpty && before.isEmpty) {
+                Menu {
+                    if !after.isEmpty {
+                        Section("Forward") {
+                            ForEach(after.reversed()) { historyRow($0, systemImage: "chevron.forward") }
+                        }
+                    }
+                    if !before.isEmpty {
+                        Section("Back") {
+                            ForEach(before) { historyRow($0, systemImage: "chevron.backward") }
+                        }
+                    }
+                } label: {
+                    Label {
+                        Text("Pages before and after", comment: "Page menu row: a submenu with the pages to go back or forward to")
+                    } icon: {
+                        Image(systemName: "list.bullet")
+                    }
+                }
+                .accessibilityIdentifier("forumMenuPages")
+            }
+            if pageURL != nil {
+                Button { showsScripts = true } label: {
+                    Text("Scripts on this page")
+                    if let count = app.toolbarScriptAccessibilityDescription { Text(verbatim: count) }
+                    Image(systemName: "curlybraces")
+                }
+                .accessibilityIdentifier("forumMenuScripts")
+            }
+        }
+    }
+
+    private func historyRow(_ page: BrowserHistoryPage, systemImage: String) -> some View {
+        Button { browser.open(page) } label: {
+            Text(verbatim: page.title)
+            Text(verbatim: page.address)
+            Image(systemName: systemImage)
         }
     }
 

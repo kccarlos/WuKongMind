@@ -146,8 +146,9 @@ enum BrowserBarMorphMetrics {
         sealWidth: CGFloat = 0
     ) -> (centerX: CGFloat, maxWidth: CGFloat) {
         // Full bar: 6 pt padding, 44 pt buttons, 2 pt gaps; the field holds menu, 2 pt inset, text, reload.
+        // Before the field: Back and Forward in the iPad split, nothing on iPhone.
         let button = DCTheme.controlHeight
-        let leading = CGFloat(isSplit ? 2 : 1) * (button + 2)
+        let leading = isSplit ? 2 * (button + 2) : 0
         let trailing = CGFloat(isSplit && showsSplitVoice ? 3 : 2) * (button + 2)
         let space = expandedWidth - 12 - leading - trailing
         let field = isSplit ? min(space, maxBarWidth) : space

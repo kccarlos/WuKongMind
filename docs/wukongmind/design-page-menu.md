@@ -40,6 +40,8 @@ Status: **decided by the owner 2026-12-09** (one Home, the house in the icon row
 | 3 | Icon row | Icon row |
 | 4 | Topic rows, page rows, library rows | unchanged |
 
+On iPhone, where the bar has no Back button since December 2026, two rows follow the icon row: "Pages before and after" (a list, only when there are any) and "Scripts on this page".
+
 **Inside the site row**, top to bottom: "<forum> home" (forum only); divider; Block Ads on This Site, Open links in apps on this site, Open in app (https only); divider (as today); Request Desktop Site, Text Size.
 
 States: the start page, or a tab with no page, has no site row and no account row. A sign-in page has no Block Ads switch (nothing is blocked there, `isBlockingHere` is nil). With blocking off, the switch shows off, as today. A forum with no sign-in or account page has no account row. A last forum is never named on a page that is not that forum (`ForumMenuHeader`, unchanged).

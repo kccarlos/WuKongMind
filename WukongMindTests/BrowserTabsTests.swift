@@ -2501,6 +2501,67 @@ final class BrowserTabsTests: XCTestCase {
         }
     }
 
+    /// The iPhone bar has no Back button: VoiceOver goes back and forward with actions on the address and on the pill.
+    func testVoiceOverActionsGoBackAndForwardOnlyWithAPageThere() async throws {
+        // SwiftUI builds its accessibility elements only while an assistive technology or automation is on.
+        typealias Switch = @convention(c) (Int32) -> Void
+        let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW)
+        let setAutomation = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled")), to: Switch.self)
+        setAutomation(1)
+        defer { setAutomation(0) }
+
+        // SwiftUI's elements have an identifier but do not conform to `UIAccessibilityIdentification`.
+        func accessibilityElement(_ name: String, in object: NSObject) -> NSObject? {
+            if object.isAccessibilityElement, object.responds(to: #selector(getter: UIView.accessibilityIdentifier)),
+               object.value(forKey: "accessibilityIdentifier") as? String == name { return object }
+            let children = (object.accessibilityElements ?? []) + ((object as? UIView)?.subviews ?? [])
+            return children.lazy.compactMap { ($0 as? NSObject).flatMap { accessibilityElement(name, in: $0) } }.first
+        }
+
+        let tab = app.tabs.currentTab
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        func actions(progress: CGFloat) throws -> [UIAccessibilityCustomAction] {
+            let bar = PhoneMorphingBar(
+                app: app, browser: tab.browser, browserAgent: app.browserAgent, scriptStore: app.scriptStore,
+                voice: app.voice,
+                actions: BrowserActions(addForum: {}, openForum: { _ in }, showForumsHome: {}),
+                position: .bottom, containerWidth: 390, safeAreaBottom: 34, isLandscape: false,
+                progress: progress, reduceMotion: false, reduceTransparency: false, increasedContrast: false, onEdit: {}
+            )
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+            let host = UIHostingController(rootView: bar)
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true }
+            host.view.frame = window.bounds
+            host.view.layoutIfNeeded()
+            let name = progress == 0 ? "browserTitle" : "browserChromeStrip"
+            let element = try XCTUnwrap(accessibilityElement(name, in: host.view), name)
+            return element.accessibilityCustomActions ?? []
+        }
+        func expect(_ names: [String], _ message: String, line: UInt = #line) throws {
+            for progress in [CGFloat(0), 1] {
+                XCTAssertEqual(try actions(progress: progress).map(\.name), names, "\(message), p \(progress)", line: line)
+            }
+        }
+
+        try await loadTall(1, in: tab)
+        try expect([], "No history")
+        try await loadTall(2, in: tab)
+        try await waitUntil(description: "a page to go back to") { tab.browser.canGoBack }
+        try expect(["Back"], "One page behind")
+
+        let back = try XCTUnwrap(try actions(progress: 0).first)
+        XCTAssertEqual(back.actionHandler?(back), true)
+        try await waitForTall(1, in: tab)
+        try await waitUntil(description: "a page to go forward to") { tab.browser.canGoForward }
+        try expect(["Forward"], "One page ahead")
+
+        tab.browser.showForumsHome()
+        XCTAssertEqual(try actions(progress: 0).map(\.name), ["Back"], "Home over a page: only back to it")
+    }
+
     /// Runs `start` and returns once the load it begins has ended.
     private func awaitLoadEnd(of browser: ForumBrowserModel, _ start: () -> Void) async throws {
         var states: [Bool] = []
