@@ -523,6 +523,34 @@ final class BrowserBarMorphTests: XCTestCase {
         XCTAssertEqual(scrollView.contentInset.bottom, 0, accuracy: 0.5, "Inset switches to 0 once resting at p = 1.")
     }
 
+    /// WebKit puts a page that is at its top to 0 when the page's height changes, which is under a bar at the top.
+    func testThePagesTopStaysBelowABarAtTheTop() {
+        for (isSplit, position, top) in [(true, BrowserBarPosition.top, 58.0), (false, .bottom, 0)] {
+            let coordinator = BrowserBarScrollCoordinator()
+            let scrollView = MockTrackingScrollView(frame: CGRect(x: 0, y: 0, width: 710, height: 802))
+            scrollView.contentSize = CGSize(width: 710, height: 2600)
+            coordinator.attach(to: scrollView)
+            coordinator.updateLayoutConfiguration(
+                managesInsets: true,
+                isSplit: isSplit,
+                position: position,
+                safeAreaBottom: 20,
+                isLandscape: false,
+                isLockedExpanded: false,
+                reduceMotion: false
+            )
+            XCTAssertEqual(scrollView.contentOffset.y, -top, "\(position)")
+            for (before, finger, after) in [(-top, false, -top), (500, false, -top), (-top, true, 0)] {
+                scrollView.mockIsTracking = finger
+                scrollView.contentOffset.y = before
+                coordinator.scrollViewDidScroll(scrollView)
+                scrollView.contentOffset.y = 0
+                coordinator.scrollViewDidScroll(scrollView)
+                XCTAssertEqual(scrollView.contentOffset.y, after, "\(position), from \(before), finger \(finger)")
+            }
+        }
+    }
+
     func testSplitLayoutWithoutInsetManagementStillUpdatesIsChromeMinimized() {
         let coordinator = BrowserBarScrollCoordinator()
         let scrollView = MockTrackingScrollView(frame: CGRect(x: 0, y: 0, width: 1180, height: 760))
