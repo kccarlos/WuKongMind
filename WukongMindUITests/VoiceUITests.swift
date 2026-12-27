@@ -269,6 +269,60 @@ final class VoiceUITests: DCUITestCase {
         captureIfRequested("6-listening-again")
     }
 
+    func testAMisheardSentenceOpensTheBoxOverTheOrdinaryCard() throws {
+        try editSpokenSentence(over: "agentConfirmDeny", tool: "http_request") { ["method": "POST", "url": $0 + "/wp-json/"] }
+    }
+
+    func testAMisheardSentenceOpensTheBoxOverTheCrossSiteCard() throws {
+        // A refused port on another host.
+        try editSpokenSentence(over: "agentCrossSiteDeny", tool: "http_request") { _ in ["method": "POST", "url": "http://localhost:1/save", "body": "{}"] }
+    }
+
+    func testAMisheardSentenceOpensTheBoxOverTheYourStepCard() throws {
+        try editSpokenSentence(over: "agentYourStepContinue", tool: "run_js") { _ in ["code": "document.getElementById('cc').focus();"] }
+    }
+
+    /// The app froze when the box took the keyboard under a waiting card. At the largest text size.
+    private func editSpokenSentence(over card: String, tool: String, arguments: (String) -> [String: Any]) throws {
+        let server = FixtureWordPressServer()
+        try server.start()
+        defer { server.stop() }
+        // Asked with the chat open, so the card waits in the conversation instead of coming up alone over the page.
+        let askNow = DispatchSemaphore(value: 0)
+        defer { askNow.signal() }
+        let call: [String: Any] = ["id": "call_card", "function": ["name": tool, "arguments": arguments(server.baseURL)]]
+        server.toolChatHandler = { _ in
+            askNow.wait()
+            askNow.signal()
+            return ["message": ["role": "assistant", "content": "", "tool_calls": [call]], "done": true, "done_reason": "stop"]
+        }
+        let app = launch([
+            "-dc-open", server.baseURL + "/checkout/", "-dc-fixture-model", server.baseURL, "-dc-browse-debug",
+            "-dc-voice-fake", "-dc-voice-fake-hears", "Order the toffee",
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue
+        ])
+        startVoice(in: app)
+        XCTAssertTrue(waitOrDump(any(app, "voiceBand"), timeout: 10, in: app), "Voice did not start.")
+        tapBarItem(app.buttons["aiButton"])
+        let chat = any(app, "agentScroll"), correct = app.buttons["agentVoiceCorrect"]
+        XCTAssertTrue(waitOrDump(correct, timeout: 20, in: app), "The sentence cannot be corrected.")
+        askNow.signal()
+        XCTAssertTrue(waitOrDump(any(app, card), timeout: 20, in: app), "No \(card).")
+        if usesDrawerLayout(app), drawerState(in: app).label != "detent=large" {
+            dragDrawer(in: app, to: 0.08, settle: 0)
+            XCTAssertTrue(wait(timeout: 5) { drawerState(in: app).label == "detent=large" }, "The drawer did not go up: \(drawerState(in: app).label)")
+        }
+        for _ in 0..<8 where !(correct.exists && chat.frame.contains(CGPoint(x: correct.frame.midX, y: correct.frame.midY))) {
+            chat.swipeDown(velocity: .slow)
+        }
+        tapBarItem(correct)
+        XCTAssertTrue(waitOrDump(any(app, "correctionBanner"), timeout: 5, in: app), "The box did not open.")
+        let input = app.textViews["agentPromptInput"]
+        input.typeText(", no, coffee")
+        XCTAssertEqual(input.value as? String, "Order the toffee, no, coffee")
+        captureIfRequested("correct-\(card)")
+    }
+
     /// Split layout: with History open in the AI panel, the voice status row
     /// stays above it with Mute and End (audit A7).
     func testVoiceCanBeMutedAndEndedOverHistoryInThePanel() throws {

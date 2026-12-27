@@ -23,6 +23,15 @@ final class ComposerTextViewTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.3))
     }
 
+    /// Runs the main loop until the state is there; the limit only ends a test that fails.
+    private func wait(for what: String, _ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let limit = Date().addingTimeInterval(10)
+        while !condition(), Date() < limit {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertTrue(condition(), "Still waiting for \(what).", file: file, line: line)
+    }
+
     private func host(_ draft: ComposerDraft, isRunning: Bool = false, room: CGFloat? = nil) throws -> UITextView {
         let box = VStack {
             Spacer()
@@ -159,6 +168,20 @@ final class ComposerTextViewTests: XCTestCase {
         settle()
         XCTAssertFalse(draft.isFocused)
         XCTAssertFalse(editor.isFirstResponder)
+    }
+
+    /// Taking the keyboard inside SwiftUI's own update froze the app (`applyFocusAfterUpdate`).
+    func testTheKeyboardIsTakenAndGivenUpAfterTheUpdate() throws {
+        let draft = ComposerDraft()
+        let editor = try XCTUnwrap(host(draft) as? ComposerUITextView)
+        for wants in [true, false] {
+            draft.isFocused = wants
+            window.rootViewController?.view.setNeedsLayout()
+            window.rootViewController?.view.layoutIfNeeded()
+            XCTAssertEqual(editor.wantsFocus, wants, "The update did not run.")
+            XCTAssertEqual(editor.isFirstResponder, !wants, "Changed inside the update.")
+            wait(for: "the keyboard \(wants ? "taken" : "given up")") { editor.isFirstResponder == wants }
+        }
     }
 
     func testTheBoxKeepsItsNameAndKeyboard() throws {
