@@ -521,11 +521,11 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertEqual(fromHN, fromForum, "Byte-identical declarations across forum platforms")
 
         let voice = app.voiceToolRegistry(browse: BrowseToolContext(navigator: app, site: app.voiceSite))
-        XCTAssertEqual(fromForum.map(\.name), voice.definitions.map(\.name) + ["end", "hand_off_to_agent", "look_up_chats"])
+        XCTAssertEqual(fromForum.map(\.name), voice.definitions.map(\.name) + ["end", "hand_off_to_agent", "look_up_chats", "open_chat"])
         XCTAssertEqual(Set(voice.definitions.map(\.name)), [
             "read_page", "open_page", "open_link", "search_forum", "read_topic", "summarize_topic", "read_aloud", "watch_topic",
             "browse_open", "browse_move", "browse_focus", "read_post"
-        ], "15 with end, the hand-off and the chat look-up; navigate, heavy tools, notify and inject_css stay text-only")
+        ], "16 with end, the hand-off, the chat look-up and open_chat; navigate, heavy tools, notify and inject_css stay text-only")
         XCTAssertNil(voice.tool(named: "navigate"), "navigate stays text-only")
         XCTAssertNil(voice.tool(named: "read_page")?.definition.parameters.first { $0.name == "mode" }, "structure only")
 

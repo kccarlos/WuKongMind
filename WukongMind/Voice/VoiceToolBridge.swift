@@ -368,6 +368,8 @@ final class VoiceToolBridge {
     /// Passages of the user's older chats for `look_up_chats`; nil from it when they may not be read. Without it the
     /// tool is not declared.
     var lookUpChats: ((String) -> [VoiceChatPassage]?)?
+    /// Brings the chat forward for `open_chat`; false where there is none to open. Without it the tool is not declared.
+    var openChat: (() -> Bool)?
     /// The answer to a call made before the user said anything.
     static let unaskedOutcome = VoiceToolOutcome(
         response: ["status": "unavailable", "shown": "Nothing was done.", "message": "The user has not asked for anything yet. Say nothing and wait for them."],
@@ -393,6 +395,7 @@ final class VoiceToolBridge {
     func declare(for _: VoiceSite = SiteRegistry.standard.voiceFallback) -> [GeminiLive.FunctionDeclaration] {
         let (_, registry) = makeRegistry(eyesFree: false)
         declarations = VoiceDeclarations.all(registry: registry) + (lookUpChats == nil ? [] : [VoiceChatLookUp.declaration])
+            + (openChat == nil ? [] : [VoiceOpenChat.declaration])
         declaredNames = Set(declarations.map(\.name))
         return declarations
     }
@@ -418,6 +421,10 @@ final class VoiceToolBridge {
         if call.name == VoiceChatLookUp.name {
             guard let passages = lookUpChats?(call.args["words"]?.textValue ?? "") else { return refusal("The older chats may not be read.") }
             return VoiceToolOutcome(response: VoiceChatLookUp.response(passages), scheduling: .whenIdle)
+        }
+        if call.name == VoiceOpenChat.name {
+            guard openChat?() == true else { return refusal(VoiceOpenChat.noChatMessage) }
+            return VoiceToolOutcome(response: ["status": "opened", "message": "The chat is on screen; the conversation goes on."], scheduling: .whenIdle)
         }
         if let tool = VoiceTool(rawValue: call.name) {
             switch tool {

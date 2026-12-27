@@ -549,7 +549,8 @@ around it, a light in its background, and above it the caption and one line
 with the state, the Agent's step or why voice didn't start (`VoiceBandLayer`,
 `VoiceBarLight`, `VoiceWords`; they read the bar's frame and never lay it out).
 Sliding right on the site's name mutes, left ends (140 pt, on release); the
-ring's place opens the chat. The audio health (echo cancellation and what is
+ring's place opens the chat, and so does saying so (`open_chat`, only once
+the user has spoken, only about a page). The audio health (echo cancellation and what is
 missing, underruns and the buffer target, the route, the microphone rate and
 level) is in Settings › Voice. `-dc-voice-type` (DEBUG) adds a field that sends
 `realtimeInput.text`.

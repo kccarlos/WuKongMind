@@ -827,8 +827,9 @@ final class VoiceSession: ObservableObject {
             id: call.id, name: call.name, serial: serial, calledAt: now, turnAtCall: turnCompleteCount
         ))
         let eyesFree = eyesFree
-        // The user has not spoken yet, so the call can only come from what the chat note quotes.
-        let isUnasked = !chatLines.isEmpty && !userTookATurn
+        // The user has not spoken yet, so the call can only come from what the chat note quotes. Nor can they have
+        // asked for the chat.
+        let isUnasked = !userTookATurn && (!chatLines.isEmpty || call.name == VoiceOpenChat.name)
         Task { @MainActor [weak self] in
             guard let self else { return }
             let outcome = isUnasked ? VoiceToolBridge.unaskedOutcome : await self.tools.handle(call, eyesFree: eyesFree)

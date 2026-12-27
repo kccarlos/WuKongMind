@@ -302,10 +302,10 @@ extension ToolRegistry {
                 name: "read_page",
                 description: """
                 Read the page on screen as a short structure list (headings, text, links, controls): for a page that isn't a \
-                forum topic, or what is on screen. Answer only from what it returns.
+                forum topic, or what is on screen.
                 """,
                 parameters: [
-                    ToolParameterSchema(name: "selector", type: .string, description: "Optional CSS selector for part of the page.", minLength: 1)
+                    ToolParameterSchema(name: "selector", type: .string, description: "CSS selector for part of the page.", minLength: 1)
                 ]
             ),
             summarizeArguments: { $0["selector"]?.stringValue ?? "structure" },
