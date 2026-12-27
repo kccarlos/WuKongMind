@@ -580,6 +580,7 @@ runs are labeled as Apple Intelligence runs and it is the selected provider.
 | `-dc-voice-fake` | Voice without a key, microphone or network: a scripted Gemini Live session (`Voice/VoiceDebug.swift`) and silent audio. |
 | `-dc-voice-mic-denied` | With `-dc-voice-fake`: the microphone is refused, so the gold ring is struck out. |
 | `-dc-ring-tip` | Shows the gold ring's one-time tip again. Other `-dc-` launches never show it. |
+| `-dc-no-wukong` | With `-dc-bar-morph-fixture`: Settings > Voice > Show Wukong is off. |
 | `-dc-add-forum` | Opens the Add forum sheet. |
 | `-dc-bar top\|bottom` | Browser bar position for this launch. |
 | `-dc-content-blocking off` | Turns ad and tracker blocking off for this launch (settings unchanged). Blocking is off by default; turn it on in Settings › Browser or from the address-bar shield. |

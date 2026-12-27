@@ -65,6 +65,22 @@ final class VoiceUITests: DCUITestCase {
         XCTAssertEqual(pill.frame, pillFrame)
     }
 
+    /// He is gone before a notice shows, above the words, and comes back after it.
+    func testWukongDucksBeforeANoticeShows() throws {
+        try skipUnlessPhone("The iPhone bar.")
+        let app = launch(page)
+        startVoice(in: app)
+        let wukong = any(app, "wukong"), toast = any(app, "tabClosedToast")
+        XCTAssertTrue(wukong.waitForExistence(timeout: 10))
+        openForumMenu(in: app)
+        app.buttons["Add Bookmark"].firstMatch.tap()
+        XCTAssertTrue(toast.waitForExistence(timeout: 15), "No notice.")
+        XCTAssertFalse(wukong.exists, "He stands in the notice.")
+        XCTAssertTrue(wait(timeout: 3) { toast.frame.maxY <= any(app, "voiceWords").frame.minY + 1 }, "The notice is on the words.")
+        XCTAssertTrue(waitForGone(toast, timeout: 15))
+        XCTAssertTrue(wukong.waitForExistence(timeout: 5), "He does not come back.")
+    }
+
     /// A start that fails keeps the bar, says why, and goes away by itself.
     func testAFailedStartSaysWhyAndGoes() throws {
         try skipUnlessPhone("The iPhone bar.")
@@ -111,24 +127,27 @@ final class VoiceUITests: DCUITestCase {
         XCTAssertTrue(wait(timeout: 8) { let size = app.windows.firstMatch.frame.size; return (size.width > size.height) == isWide }, "The window did not turn.")
     }
 
-    /// One band, around the bar and on the screen, and one place that says the state: above the iPhone bar, or in the
-    /// split layout's panel.
+    /// One band, around the bar and on the screen, and one place that says the state: above the iPhone bar, with
+    /// Wukong on its edge, or in the split layout's panel.
     private func assertOneVoice(in app: XCUIApplication, says label: String, line: UInt = #line) {
         let bands = app.descendants(matching: .any).matching(identifier: "voiceBand")
         let words = app.descendants(matching: .any).matching(identifier: "voiceWords")
         let row = app.buttons.matching(identifier: "drawerVoiceMute")
         let bar = any(app, "browserBar"), pill = app.buttons["browserChromeStrip"]
+        let wukongs = app.descendants(matching: .any).matching(identifier: "wukong")
         let holds = wait(timeout: 8) {
             guard bands.count == 1, bands.firstMatch.label == label else { return false }
             let inside = pill.exists ? pill.frame.insetBy(dx: 0, dy: 10) : bar.frame
             let band = bands.firstMatch.frame
             guard band.insetBy(dx: -1, dy: -1).contains(inside), band.width <= inside.width + 14,
                   app.windows.firstMatch.frame.contains(band) else { return false }
-            return usesDrawerLayout(app) ? words.count == 1 && row.count == 0 : words.count == 0 && row.count == 1
+            guard usesDrawerLayout(app) else { return words.count == 0 && row.count == 1 && wukongs.count <= 1 }
+            // He is back on the edge, once.
+            return words.count == 1 && row.count == 0 && wukongs.count == 1 && abs(wukongs.firstMatch.frame.maxY - band.minY) < 1.5
         }
         XCTAssertTrue(
             holds,
-            "\(bands.count) bands \(bands.firstMatch.exists ? "\(bands.firstMatch.label) \(bands.firstMatch.frame)" : ""), bar \(bar.exists ? bar.frame : .null), \(words.count) words, \(row.count) rows",
+            "\(bands.count) bands \(bands.firstMatch.exists ? "\(bands.firstMatch.label) \(bands.firstMatch.frame)" : ""), bar \(bar.exists ? bar.frame : .null), \(words.count) words, \(row.count) rows, \(wukongs.count) Wukongs \(wukongs.firstMatch.exists ? wukongs.firstMatch.frame : .null)",
             line: line
         )
     }

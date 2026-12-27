@@ -231,7 +231,8 @@ final class VoiceSession: ObservableObject {
     private var modelSpeaking = false
     private var lastModelOutputAt: Date?
     private var turnCompleteCount = 0
-    private var gateOpen = false
+    /// The capture gate is open: the person speaks.
+    @Published private(set) var gateOpen = false
     private var sentAudioThisTurn = false
     private var lastUserSpeechAt: Date?
     /// The server transcribed words in the current user turn: a reply is

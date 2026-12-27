@@ -31,6 +31,10 @@ final class VoiceController: ObservableObject {
     @Published var consentProvider: VoiceProvider?
     /// Why a session couldn't start (no key, voice off), shown in the bar.
     @Published private(set) var startFailure: VoiceSession.Failure?
+    /// The session's moment, for the band and for Wukong.
+    let mood = VoiceMood()
+    /// Wukong on the bar's upper edge.
+    let wukong = WukongStage()
     /// Called once a session is over or a session couldn't start (the
     /// podcast's "Ask about this" resumes then).
     var onFinished: (() -> Void)?
@@ -218,6 +222,7 @@ final class VoiceController: ObservableObject {
                 self?.live.session = state
                 if state.isOver { self?.sessionEnded() }
             }
+            mood.follow(session, levels: audioEngine?.levels)
             audioEngine?.onStopped = { [weak session] _ in session?.audioFailed() }
             let previous = resumption
             resumption = nil

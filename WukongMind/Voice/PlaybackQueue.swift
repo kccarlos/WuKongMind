@@ -108,7 +108,7 @@ struct PlaybackQueue {
     /// authoritative "is the node dry" clock — computed from chunk
     /// durations, not from completion callbacks, which are late enough on
     /// iOS to make a poor detector.
-    private var playheadEndsAt: TimeInterval?
+    private(set) var playheadEndsAt: TimeInterval?
     private var lastPushAt: TimeInterval?
     /// Set when a drain is observed; cleared once the following gap (or
     /// lack of one) has been folded into the underrun/decay bookkeeping.
@@ -166,6 +166,21 @@ struct PlaybackQueue {
             seconds += max(0, endsAt - now) * rate
         }
         return seconds * 1000
+    }
+
+    /// How loud the chunks just handed out are, in 40 ms pieces, and when each is heard at the current rate.
+    func loudness(of chunks: [Chunk]) -> [VoiceLevels.Output] {
+        guard let end = playheadEndsAt else { return [] }
+        var start = end - duration(of: chunks.reduce(0) { $0 + $1.frameCount }) / rate
+        let size = Int(sampleRate * 0.04)
+        return chunks.flatMap { chunk in
+            stride(from: 0, to: chunk.frameCount, by: size).map { first in
+                let piece = Array(chunk.samples[first..<min(first + size, chunk.frameCount)])
+                let from = start
+                start += duration(of: piece.count) / rate
+                return VoiceLevels.Output(start: from, end: start, level: Float(PCMLevel.peak(of: piece)) / 32_768)
+            }
+        }
     }
 
     // MARK: - Time-stretch
