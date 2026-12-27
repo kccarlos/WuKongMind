@@ -103,8 +103,9 @@ op run --env-file=test/bench/voice/trial/trial.env.example -- pnpm voice-bench:t
 
 Same commit, same clips, same tier of the Gemini key, one trial right after the other. Then:
 
-- One run each decides nothing. Two rounds of the same model on 2026-12-26 both had 18 passes of 24, and 6 of the 24 variants
-  still ended differently. Play each variant at least three times with each model before you call one better.
+- One run each decides nothing. Two rounds of the same model on 2026-12-26, with one small change to the product in between,
+  both had 18 passes of 24, and still 6 variants went from pass to fail or back. Play each variant at least three times with
+  each model before you call one better.
 - The product's instructions were improved on this bench with 3.8 Live, so another model starts with a handicap.
 - Read the failures of a new model first for `voice_closed` in the log: there Google ended the line, and the run says
   something about the protocol, not about how well the model listens.
