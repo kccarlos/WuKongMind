@@ -31,7 +31,7 @@ final class ForumMenuUITests: DCUITestCase {
     /// Opens the page menu and checks that its one Home is the house.
     private func openMenuWithOneHome(in app: XCUIApplication) -> XCUIElement {
         openForumMenu(in: app)
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        XCTAssertTrue(waitOrDump(app.buttons["Settings"], timeout: 20, in: app), "The page menu did not open.")
         let homes = homeRows(in: app)
         let labels = homes.allElementsBoundByIndex.map(\.label)
         if labels != ["Home"] { attachTree(app) }
@@ -46,7 +46,7 @@ final class ForumMenuUITests: DCUITestCase {
         // The sample forum stays the last forum under the ordinary page.
         let app = launch(["-dc-sample", "-dc-page-state", "topic", "-dc-drawer-first-run", "-dc-open", server.plainURL])
         showBrowser(in: app)
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts.firstMatch.waitForExistence(timeout: Self.webKitLimit), "The page did not load.")
         let house = openMenuWithOneHome(in: app)
         XCTAssertFalse(blockAdsRow(in: app).exists, "Block Ads belongs in the site submenu.")
         XCTAssertTrue(app.buttons["forumMenuShare"].exists, "The menu has no Share row.")

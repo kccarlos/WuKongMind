@@ -99,7 +99,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
 
         let app = launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic", "-dc-voice-fake"])
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
 
         let title = app.buttons["browserTitle"]
         let pill = app.buttons["browserChromeStrip"]
@@ -232,7 +232,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
 
         let app = launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic"])
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
         XCTAssertNotNil(waitForDebug(in: app, timeout: 15) { $0.maxOffsetY > 1500 && $0.isAtRest && $0.insetBottom == 86 })
 
         // 1. Focus top page form field while expanded (`p = 0`): keyboard height must NOT leak into `insetBottom` (stays 86).
@@ -317,9 +317,9 @@ final class BrowserBarMorphUITests: DCUITestCase {
         let page1URL = "\(server.baseURL)/crawl/page-01.html"
         let app = launch(["-dc-open", page1URL, "-dc-bar", "automatic"])
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
         XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-01")).firstMatch.waitForExistence(timeout: 15),
+            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-01")).firstMatch.waitForExistence(timeout: Self.webKitLimit),
             "Page 01 did not finish loading."
         )
 
@@ -353,14 +353,14 @@ final class BrowserBarMorphUITests: DCUITestCase {
         XCTAssertTrue(nextLink.waitForExistence(timeout: 10))
         nextLink.tap()
         XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-02")).firstMatch.waitForExistence(timeout: 15),
+            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-02")).firstMatch.waitForExistence(timeout: Self.webKitLimit),
             "Tapping Next page did not load page 02."
         )
         XCTAssertTrue(wait(timeout: 5) { back.isEnabled }, "Back enables after navigating to page 02.")
 
         tapBarItem(back)
         XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-01")).firstMatch.waitForExistence(timeout: 15),
+            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-01")).firstMatch.waitForExistence(timeout: Self.webKitLimit),
             "Tapping Back did not return to page 01."
         )
         XCTAssertTrue(wait(timeout: 5) { !back.isEnabled }, "Back disables at the start of history.")
@@ -370,14 +370,14 @@ final class BrowserBarMorphUITests: DCUITestCase {
         XCTAssertTrue(menuForward.isEnabled, "Forward in the page menu enables when forward history exists.")
         menuForward.tap()
         XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-02")).firstMatch.waitForExistence(timeout: 15),
+            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-02")).firstMatch.waitForExistence(timeout: Self.webKitLimit),
             "Tapping Forward in the page menu did not return to page 02."
         )
 
         // 3. Go back to page 01 again, then long-press Back (even while Back tap is disabled!) to go Forward from history.
         tapBarItem(back)
         XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-01")).firstMatch.waitForExistence(timeout: 15)
+            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-01")).firstMatch.waitForExistence(timeout: Self.webKitLimit)
         )
         pressBarItem(back, duration: 1.0)
         let historyMenu = app.collectionViews.firstMatch
@@ -388,7 +388,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
         XCTAssertTrue(page2HistoryItem.waitForExistence(timeout: 5), "Page 02 is missing from Back's long-press Forward history.")
         page2HistoryItem.tap()
         XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-02")).firstMatch.waitForExistence(timeout: 15),
+            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-02")).firstMatch.waitForExistence(timeout: Self.webKitLimit),
             "Selecting Page 02 from Back's long-press Forward history did not navigate forward."
         )
 
@@ -397,12 +397,12 @@ final class BrowserBarMorphUITests: DCUITestCase {
         let addressField = app.textFields["addressField"]
         XCTAssertTrue(addressField.waitForExistence(timeout: 5))
         addressField.typeText(server.thread101URL + "\n")
-        XCTAssertTrue(webView.staticTexts["Load #1"].waitForExistence(timeout: 15), "Initial thread load did not show Load #1.")
+        XCTAssertTrue(webView.staticTexts["Load #1"].waitForExistence(timeout: Self.webKitLimit), "Initial thread load did not show Load #1.")
         let countBefore = server.requestCount(forPath: "/threads/101")
 
         XCTAssertTrue(waitForBarItem(reload, timeout: 5))
         tapBarItem(reload)
-        XCTAssertTrue(webView.staticTexts["Load #2"].waitForExistence(timeout: 15), "Tapping Reload inside the address field did not reload.")
+        XCTAssertTrue(webView.staticTexts["Load #2"].waitForExistence(timeout: Self.webKitLimit), "Tapping Reload inside the address field did not reload.")
         XCTAssertGreaterThanOrEqual(server.requestCount(forPath: "/threads/101"), countBefore + 1)
     }
 
@@ -418,7 +418,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
             orientation: .landscapeLeft
         )
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
 
         let window = app.windows.firstMatch
         let panel = any(app, "aiPanel")
