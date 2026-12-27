@@ -13,6 +13,8 @@ final class BrowserTabsUITests: DCUITestCase {
             ["-dc-browser-agent-demo", "run-limit", "-dc-drawer-detent", "medium"],
             orientation: isPhone ? .portrait : .landscapeLeft
         )
+        // Four pages load at once here.
+        XCTAssertTrue(waitForReadablePage(in: app), "The page in front never became readable.")
         showAssistant(in: app)
 
         let input = app.textViews["agentPromptInput"].firstMatch
@@ -164,7 +166,8 @@ final class BrowserTabsUITests: DCUITestCase {
         // Long-press and drag card1 onto card2 to reorder (`t2` moves before `t1`).
         let startDrag = card1.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let endDrag = card2.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
-        startDrag.press(forDuration: 0.85, thenDragTo: endDrag)
+        // The card must lift before the finger moves, and the other card must see the finger before it lets go.
+        startDrag.press(forDuration: 1.5, thenDragTo: endDrag, withVelocity: .slow, thenHoldForDuration: 1)
         XCTAssertTrue(
             wait(timeout: 20) { card2.frame.minX < card1.frame.minX },
             "Long-press drag should reorder card2 before card1 (card1=\(card1.frame), card2=\(card2.frame))."
