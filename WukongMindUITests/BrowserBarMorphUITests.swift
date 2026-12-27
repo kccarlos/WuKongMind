@@ -213,7 +213,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
         try skipUnlessPhone("The iPhone bar; the split bar is covered by the panel's tests.")
         let app = launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic", "-dc-voice-fake"])
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
         let title = app.buttons["browserTitle"], pill = app.buttons["browserChromeStrip"], ring = app.buttons["aiButton"]
         let atTop: (BarDebugSnapshot) -> Bool = { $0.maxOffsetY > 1500 && $0.isAtRest && $0.progress <= 0.001 }
         let collapsed: (BarDebugSnapshot) -> Bool = { $0.isAtRest && $0.progress >= 0.999 && $0.insetBottom == 0 }
