@@ -1015,6 +1015,7 @@ extension AppModel {
 
     /// Loads deterministic in-memory HTML fixtures (`-dc-bar-morph-fixture long|short|agent-running|result-cards|autofocus`)
     /// without touching saved settings, forums, or scripts on disk.
+    /// `-dc-no-wukong`: "Show Wukong" is off.
     func applyBarMorphDebugArguments() {
         guard let mode = AssistantDebug.value("-dc-bar-morph-fixture") else { return }
         settings.hasCompletedOnboarding = true
@@ -1022,6 +1023,7 @@ extension AppModel {
         if AssistantDebug.value("-dc-bar") == nil {
             settings.browserBarPosition = .automatic
         }
+        settings.showsWukong = !AssistantDebug.has("-dc-no-wukong")
         browser.onPageContextChanged = { _ in }
         browser.ignoresNavigationFailures = true
         browser.hideForumsHome()

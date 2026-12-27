@@ -19,6 +19,10 @@ final class WukongStage {
         var reduceMotion = false
         /// The tab overview is over the panel.
         var covered = false
+        /// Something takes his place (a notice): he ducks, quickly.
+        var isAway = false
+        /// Nothing has happened for a while: he finishes what he does and holds that pose.
+        var holdsStill = false
     }
 
     struct Picture: Equatable {
@@ -60,6 +64,7 @@ final class WukongStage {
     /// Tests move their own clock and call `advance`.
     @ObservationIgnored private let wakesItself: Bool
     @ObservationIgnored private var inBackground = false
+    @ObservationIgnored private var isSettled = false
     @ObservationIgnored private var pausedAt: TimeInterval?
     @ObservationIgnored private var pausedFor: TimeInterval = 0
     @ObservationIgnored private var wake: Task<Void, Never>?
@@ -88,6 +93,7 @@ final class WukongStage {
             asked = .none
         }
         conditions = new
+        isSettled = false
         setPaused()
         advance()
     }
@@ -102,7 +108,7 @@ final class WukongStage {
     }
 
     private func setPaused() {
-        let paused = conditions.covered || inBackground
+        let paused = conditions.covered || inBackground || isSettled
         if paused, pausedAt == nil {
             pausedAt = clock()
         } else if !paused, let since = pausedAt {
@@ -112,6 +118,8 @@ final class WukongStage {
     }
 
     func arrived(_ view: WukongSpriteView) {
+        // Another layout took over (a turned iPad): never two of him.
+        if let old = views[view.spot]?.view, old !== view { old.clear(fading: false) }
         views[view.spot] = WeakSprite(view: view)
         advance()
         render(force: true)
@@ -145,7 +153,7 @@ final class WukongStage {
             wakeAt = min(wakeAt ?? time, time)
         }
 
-        let (wish, until) = director.wish(for: conditions.scene, at: now)
+        let (wish, until) = director.wish(for: conditions.isAway ? WukongScene() : conditions.scene, at: now)
         wake(by: until)
         let inMiddle = views[.middle]?.view != nil && wish == .none
 
@@ -155,7 +163,7 @@ final class WukongStage {
             launchDeadline = nil
             if inMiddle {
                 picture = still(.hello, at: .middle)
-            } else if wish == .none || conditions.keyboardUp {
+            } else if wish == .none || conditions.keyboardUp || views[.composer]?.view == nil {
                 picture = nil
             } else {
                 // The jump has no still of its own: he stands.
@@ -163,6 +171,10 @@ final class WukongStage {
             }
         } else if inMiddle || views[.composer]?.view != nil, preparePlayer() {
             movePlayer(toward: wish, inMiddle: inMiddle, now: now, wake: wake(by:))
+            if conditions.holdsStill, until == nil, player?.segment?.isLoop == true, player?.nextEvent == nil {
+                isSettled = true
+                setPaused()
+            }
             picture = player?.segment.map { segment in
                 Picture(spot: spot(of: segment.clip), clip: segment.clip, row: segment.row,
                         segment: isPaused ? nil : segment, frame: player?.frame(at: now) ?? 0)
@@ -220,7 +232,7 @@ final class WukongStage {
         player?.step(at: now)
         if wish != asked {
             asked = wish
-            player?.ask(wish, at: now)
+            player?.ask(wish, inHurry: conditions.isAway, at: now)
         }
         player?.step(at: now)
     }
@@ -335,7 +347,7 @@ final class WukongSpriteView: UIView {
     let spot: WukongStage.Spot
     private weak var stage: WukongStage?
     private let sprite = CALayer()
-    private var info: WukongClipInfo?
+    private var drawnHeight: CGFloat = 0
 
     init(spot: WukongStage.Spot, stage: WukongStage?) {
         self.spot = spot
@@ -353,9 +365,14 @@ final class WukongSpriteView: UIView {
     private var feet: CGPoint {
         switch spot {
         case .middle: CGPoint(x: bounds.midX, y: bounds.maxY - 1.5)
-        case .composer: CGPoint(x: 36, y: bounds.maxY)
+        case .composer: CGPoint(x: bounds.midX, y: bounds.maxY)
         case .flight: .zero
         }
+    }
+
+    /// Of the picture he is drawn in.
+    private var height: CGFloat {
+        spot == .composer ? (bounds.height > 0 ? bounds.height : WukongStage.smallHeight) : WukongStage.bigHeight
     }
 
     var feetInWindow: CGPoint? { window == nil ? nil : convert(feet, to: nil) }
@@ -374,6 +391,8 @@ final class WukongSpriteView: UIView {
         super.layoutSubviews()
         guard spot != .flight else { return }
         withoutActions { sprite.position = feet }
+        // Its height is his: a turned phone makes him smaller.
+        if spot == .composer, sprite.contents != nil, drawnHeight != height { stage?.arrived(self) }
     }
 
     func clear(fading: Bool) {
@@ -401,7 +420,8 @@ final class WukongSpriteView: UIView {
     }
 
     func show(_ image: CGImage, info: WukongClipInfo, picture: WukongStage.Picture, elapsed: TimeInterval, path: Path?) {
-        let height = spot == .composer ? WukongStage.smallHeight : WukongStage.bigHeight
+        let height = height
+        drawnHeight = height
         let (x, y, width, tall) = (info.rect[0], info.rect[1], info.rect[2], info.rect[3])
         withoutActions {
             sprite.removeAllAnimations()
@@ -500,15 +520,16 @@ struct WukongSpot: UIViewRepresentable {
 }
 
 extension WukongScene {
-    /// The panel's part of the scene. A deletion or cross-site question is not acted out: he stands.
+    /// A deletion or cross-site question is not acted out: he stands.
     @MainActor
-    init(session: BrowserAgentSession, confirmations: [AgentConfirmation]) {
+    init(session: BrowserAgentSession, confirmations: [AgentConfirmation], voice: Voice) {
         self.init(
             runState: session.runState,
             runningTool: session.runs.last?.toolCalls.last(where: \.isRunning),
             needsYou: confirmations.contains { $0.kind != nil },
             isPaused: !confirmations.isEmpty
         )
+        self.voice = voice
     }
 
     init(runState: BrowserAgentRunState, runningTool: BrowserAgentToolCallRow?, needsYou: Bool, isPaused: Bool) {
@@ -534,15 +555,18 @@ extension WukongScene {
 struct WukongStand: View {
     let session: BrowserAgentSession
     let gate: AgentConfirmationGate
+    let mood: VoiceMood
     let keyboardUp: Bool
     @Environment(\.wukongStage) private var stage
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.agentRingsCovered) private var covered
 
     var body: some View {
+        let scene = WukongScene(session: session, confirmations: session.isRunning ? gate.pending : [], voice: mood.voice)
         let conditions = WukongStage.Conditions(
-            scene: WukongScene(session: session, confirmations: session.isRunning ? gate.pending : []),
-            session: ObjectIdentifier(session), keyboardUp: keyboardUp, reduceMotion: reduceMotion, covered: covered
+            scene: scene, session: ObjectIdentifier(session), keyboardUp: keyboardUp,
+            reduceMotion: reduceMotion || (mood.voice != .off && mood.isStill), covered: covered,
+            holdsStill: mood.holdsStill(scene)
         )
         WukongSpot(spot: .composer)
             .frame(width: 72, height: WukongStage.smallHeight)

@@ -81,11 +81,17 @@ final class DockTests: XCTestCase {
         XCTAssertEqual(DockText.clock(-3), "0:00")
     }
 
-    func testLevelsGoQuietWhenTheVoiceStops() {
+    func testTheVoicesLevelIsTheOneHeardNow() {
+        // Two seconds of voice arrive at once: a loud one, then a soft one.
+        var queue = PlaybackQueue(sampleRate: 1_000)
+        let chunks = queue.push([Int16](repeating: 16_384, count: 1_000) + [Int16](repeating: 3_277, count: 1_000), now: 100)
         let levels = VoiceLevels()
-        levels.setOutput(0.8, at: 100)
-        XCTAssertEqual(levels.output(at: 100.1), 0.8, accuracy: 0.001)
-        XCTAssertEqual(levels.output(at: 101), 0)
+        levels.addOutput(queue.loudness(of: chunks), at: 100)
+        XCTAssertEqual(levels.output(at: 100.5), 0.5, accuracy: 0.001)
+        XCTAssertEqual(levels.output(at: 101.5), 0.1, accuracy: 0.001)
+        XCTAssertEqual(levels.output(at: 102.1), 0, "nothing plays any more")
+        levels.clearOutput()
+        XCTAssertEqual(levels.output(at: 100.5), 0, "it was cut off")
     }
 
     @MainActor

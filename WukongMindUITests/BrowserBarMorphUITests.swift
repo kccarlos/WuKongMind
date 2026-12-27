@@ -260,6 +260,37 @@ final class BrowserBarMorphUITests: DCUITestCase {
         XCTAssertTrue(wait(timeout: 5) { words.exists && words.frame.maxY <= band.frame.minY }, "The words are behind the keyboard.")
     }
 
+    /// Wukong stands on the bar's edge, goes down with it and never sideways; the bar is where it is without him.
+    func testWukongStandsOnTheBarAndMovesNothing() throws {
+        try skipUnlessPhone("The iPhone bar.")
+        var bars: [[CGRect]] = []
+        for showsHim in [true, false] {
+            let app = launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic", "-dc-voice-fake"] + (showsHim ? [] : ["-dc-no-wukong"]))
+            let webView = app.webViews.firstMatch, ring = app.buttons["aiButton"]
+            let band = any(app, "voiceBand"), wukong = any(app, "wukong"), words = any(app, "voiceWords")
+            XCTAssertNotNil(waitForDebug(in: app, timeout: 15) { $0.maxOffsetY > 1500 && $0.isAtRest && $0.progress <= 0.001 })
+            XCTAssertTrue(waitForBarItem(ring))
+            tapBarItem(ring)
+            XCTAssertTrue(wait(timeout: 10) { band.exists && band.label == "listening on" }, "Voice did not start.")
+            let whole = any(app, "browserBar").frame
+            XCTAssertTrue(words.waitForExistence(timeout: 5))
+            XCTAssertLessThanOrEqual(words.frame.maxY, whole.minY + 1)
+            XCTAssertEqual(wukong.waitForExistence(timeout: showsHim ? 5 : 1), showsHim)
+            let place = showsHim ? wukong.frame : .zero
+            if showsHim { XCTAssertEqual(place.maxY, band.frame.minY, accuracy: 1.5) }
+
+            controlledDrag(on: webView, fromNormalizedY: 0.6, toNormalizedY: 0.3)
+            XCTAssertNotNil(waitForDebug(in: app, timeout: 8) { $0.isAtRest && $0.progress >= 0.999 })
+            bars.append([whole, band.frame])
+            if showsHim {
+                XCTAssertEqual(wukong.frame.minX, place.minX, accuracy: 0.5, "He went sideways.")
+                XCTAssertEqual(wukong.frame.maxY, band.frame.minY, accuracy: 1.5)
+            }
+            app.terminate()
+        }
+        XCTAssertEqual(bars[0], bars[1])
+    }
+
     func testPageFormKeyboardFreezesProgressAndKeepsRestBottomInset() throws {
         try skipUnlessPhone("Covers iPhone page-form keyboard safe-area isolation and progress freeze.")
 

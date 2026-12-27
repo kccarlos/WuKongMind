@@ -32,7 +32,7 @@ Judged on four things. **UX:** does it tell the user something they can't alread
 
 ### The motion rule becomes
 
-> **Motion shows a live signal or a cause, never decoration.** Continuous motion is allowed only where it displays something happening now: the turning ring (the Agent is working), Wukong in the Agent panel (only while the Agent works, waits for the person, or has just finished; section 2a), the band around the bar (voice connects, or the Agent works), the composer's recording pulse (the microphone is on), and progress (the app's progress bar and the system's own activity spinner). The ring also has one one-shot motion: its gap closes into the check when work is done or saved. The functional transitions stay as they are (a suggestion into the input box, a result rising, the browser bar morph, Home appearing over the page, system sheets): each within 250 ms, no bounce. That limit is for words, cards and controls, which never wait for him; his own joins between two poses take 0.24 to 0.5 s. Every state is also a still picture and a word. With Reduce Motion, transitions fade and continuous motion stands still, with one exception: a progress bar with no known value keeps a slow opacity pulse, so a long job never looks frozen.
+> **Motion shows a live signal or a cause, never decoration.** Continuous motion is allowed only where it displays something happening now: the turning ring (the Agent is working), Wukong in the Agent panel (only while the Agent works, waits for the person, or has just finished; section 2a) and on the bar during voice (section 2b), the band around the bar (voice connects, the Agent works, or the microphone is on: section 2b), the composer's recording pulse (the microphone is on), and progress (the app's progress bar and the system's own activity spinner). The ring also has one one-shot motion: its gap closes into the check when work is done or saved. The functional transitions stay as they are (a suggestion into the input box, a result rising, the browser bar morph, Home appearing over the page, system sheets): each within 250 ms, no bounce. That limit is for words, cards and controls, which never wait for him, but for one: a notice over the bar comes when he has ducked out of its place, within 1 s; his own joins between two poses take 0.24 to 0.5 s. Every state is also a still picture and a word. With Reduce Motion, transitions fade and continuous motion stands still, with one exception: a progress bar with no known value keeps a slow opacity pulse, so a long job never looks frozen.
 
 What changes against today's rule ("the turning ring is the only continuous animation"):
 
@@ -40,7 +40,7 @@ What changes against today's rule ("the turning ring is the only continuous anim
 
   | Loop in the code today | Verdict |
   |---|---|
-  | The band around the bar (`VoiceBandViews.swift`) | Named in the rule: it turns while voice connects or the Agent works. Its 0.46 s way out of the ring is the owner's decision |
+  | The band around the bar (`VoiceBandViews.swift`) | Named in the rule: it turns while voice connects or the Agent works, and breathes or follows the voices while the microphone is on (section 2b). Its 0.46 s way out of the ring is the owner's decision |
   | `AssistantProgressBar` sweep and sheen; with Reduce Motion its indeterminate form pulses in opacity (`AssistantStates.swift` 351 to 356) | Named: a job in progress. The Reduce Motion pulse is kept on purpose and the rule says so |
   | System `ProgressView()` spinners (29 uses) | Named: the system's own progress control, left as it is |
   | Summary placeholder's opacity pulse (`PulseModifier`, a `phaseAnimator` in `SummaryPanel.swift`) | **Delete the pulse**, keep the still placeholder and its "Writing summary…" label; the progress bar beside it is the live signal |
@@ -83,11 +83,11 @@ What changes against today's rule ("the turning ring is the only continuous anim
 
 ## 2a. One Wukong in the Agent panel
 
-Step 1 (2026-12-25): the panel. Step 2 (not built): voice moves from the panel's top row to him, and he shows above the browser bar. The player already has the states `hear` and `say`, and their clips ship.
+Step 1 (2026-12-25): the panel. Step 2 (2026-12-27): he hears and speaks with voice, in the panel and on the browser bar (section 2b).
 
 **Where he is.** Empty panel: in the middle, large; he waves once, then stands. First message: a 1 s tumble down to the composer, shrinking on the way. Then on the composer's top edge at the left, feet on the edge, about 47 pt tall in a 66 pt picture. He is an overlay: his head may stand out of the strip, which keeps its height. Status words and suggestions are at his right; when he has gone the suggestions take his place.
 
-**What he does.** `WukongScene.state` picks one state, the most important first: speaking, the person speaking, waiting for the person (`ask`), working, voice on and quiet, just finished, nothing.
+**What he does.** `WukongScene.state` picks one state, the most important first: speaking, the person speaking, waiting for the person (`ask`), working, voice thinking or listening, voice deaf (muted), just finished, nothing.
 
 | State | From | Clip |
 |---|---|---|
@@ -98,6 +98,10 @@ Step 1 (2026-12-25): the panel. Step 2 (not built): voice moves from the panel's
 | `cheer` | the run completed in front of the person | jumps once (1.75 s), stands, hides 4.8 s after the end |
 | `rest` | failed, stopped, out of steps | stands 1.2 s, then hides; the words explain |
 | `rest` | a deletion or cross-site question | stands: errors and deletions are never acted out |
+| `say` | Wukong's voice is heard | speaks |
+| `hear` | voice listens, or the person speaks | a hand at his ear |
+| `think` | voice works on a reply | thinks |
+| `rest` | voice is muted or reconnects | stands |
 | `none` | nothing to do | behind the composer |
 
 **How he changes** (`WukongPlayer`).
@@ -112,6 +116,29 @@ Step 1 (2026-12-25): the panel. Step 2 (not built): voice moves from the panel's
 **Cost.** Core Animation steps the frames (one keyframe animation per clip), so there is no per-frame work on the main thread and no SwiftUI update per frame; the main thread wakes only between clips, and ten times during the tumble. Sheets are decoded off the main thread, and only the one on screen and the next are kept. Joins are stored one file per moment of leaving. The two large clips are held only from the empty panel to the end of the tumble.
 
 **Not measured:** panel open time, frame rate while working and memory on the iPhone 13 (Release), before and after.
+
+## 2b. Voice around the bar: the breath and Wukong
+
+**The breath** (`VoiceBreath.swift`). The band's brightness and width come from one value, `VoicePulse.look`.
+
+| When | What |
+|---|---|
+| Nobody speaks | one breath takes 4.6 s: in 1.9, hold 0.3, out 2.4; 30 % to 72 %, a sine |
+| Three breaths without a word | the next ones get smaller for 4 s, then the band stays at 30 % and not one frame is asked for |
+| The person or Wukong speaks | the band follows the voice that is heard: up in 80 ms, down in 260 ms; the line goes from 2 to 4.2 pt; 30 frames a second at most |
+| The Agent works, or voice thinks | no breath: the turning light says it |
+| The microphone is off, Low Power Mode, Reduce Motion | the band stands still at 30 %, also while Wukong speaks |
+
+Gemini sends a reply about four times faster than it plays, so `VoiceLevels` keeps the loudness of each piece with the time it is heard.
+
+**Wukong on the bar** (`WukongPerch`). While voice is on he stands on the upper edge of the bar, 50 pt tall, 40 in landscape. His feet are 36 pt before the bar's middle, where the narrowest pill still reaches under them, so he goes up and down with the bar and never sideways. He is an overlay that gives no size back: the bar does not know about him. The words are at his right; without him they are in the middle; with an accessibility text size they are over his head. With the bar at the top, and in the split layout, he stands at the bottom beside the words. Right to left mirrors him.
+
+- He shows what section 2a says, with the Agent's work and voice in one scene. While the panel is open he is there and not here.
+- When the device turns or the window changes, he goes on in the same clip on the new edge; an iPad that changes to the split bar takes him from the old place first, so there is never a second one.
+- When the breath has come to rest he holds his pose too: `hear`, `rest` and `ask` stop where they are and go on from there, so a quiet session draws nothing.
+- Before a notice he ducks, in under 1 s from any clip. It comes when he is gone, above the words.
+- While a finger slides on the pill, the slide's words stand in his place.
+- Settings > Voice > Show Wukong (`AppSettings.showsWukong`, on) takes him off the bar. The Agent panel keeps him.
 
 ## 3. The address bar shows Home (owner decision)
 
