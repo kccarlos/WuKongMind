@@ -4646,6 +4646,23 @@
         }
       }
     },
+    "Back to %@" : {
+      "comment" : "Home over a page: the row that returns to it; placeholder is the website domain",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到 %@"
+          }
+        }
+      }
+    },
     "Back to assistant" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4724,6 +4741,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "之前"
+          }
+        }
+      }
+    },
+    "Before chat text is sent, anything that looks like a password, key, or verification code is taken out. This can miss some." : {
+      "comment" : "Live voice consent: below the list of what may be sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送聊天文字前，会先去掉看着像密码、密钥或验证码的内容。可能会有漏掉的。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送聊天文字前，會先去掉看起來像密碼、金鑰或驗證碼的內容。可能會有遺漏。"
           }
         }
       }
@@ -6415,6 +6449,40 @@
         }
       }
     },
+    "Scrolled page" : {
+      "comment" : "Tool row label after the Agent scrolled the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已滚动页面"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已捲動頁面"
+          }
+        }
+      }
+    },
+    "Scrolling page" : {
+      "comment" : "Tool row label while the Agent scrolls the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在滚动页面"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在捲動頁面"
+          }
+        }
+      }
+    },
     "Shown above the message box on every page, after the Agent's own next steps. Syncs with iCloud." : {
       "comment" : "Settings › Agent › Suggestions footer under the list",
       "localizations" : {
@@ -7199,6 +7267,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "網頁"
+          }
+        }
+      }
+    },
+    "Pages before and after" : {
+      "comment" : "Page menu row: a submenu with the pages to go back or forward to",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前后的页面"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前後的頁面"
           }
         }
       }
@@ -22887,6 +22972,23 @@
         }
       }
     },
+    "The last three rounds of your typed chat, with the answers" : {
+      "comment" : "Live voice consent: what may be sent when voice starts; a round is one message and its answer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天里最近三轮你打的字和回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天中最近三輪你輸入的文字和回答"
+          }
+        }
+      }
+    },
     "The link" : {
       "comment" : "Section header above the URL that failed to import",
       "localizations" : {
@@ -23207,6 +23309,23 @@
         }
       }
     },
+    "The title and site name of each page you view while voice is on" : {
+      "comment" : "Live voice consent: what is sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音开着时，你看的每个网页的标题和网站名"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語音開啟時，你看的每個網頁的標題和網站名稱"
+          }
+        }
+      }
+    },
     "The topic-read budget (%lld) is used up; answer with what you have." : {
       "comment" : "Ask the forum step error; the number is the maximum topic reads per run",
       "localizations" : {
@@ -23290,19 +23409,19 @@
         }
       }
     },
-    "The web page content you ask about" : {
+    "The web page content you ask about, and on forums the topic you have open" : {
       "comment" : "Live voice consent: what is sent",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你提问涉及的网页内容"
+            "value" : "你提问涉及的网页内容；在论坛上，还有你打开的话题"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你提問涉及的網頁內容"
+            "value" : "你提問涉及的網頁內容；在論壇上，還有你開啟的話題"
           }
         }
       }
@@ -23897,6 +24016,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提示"
+          }
+        }
+      }
+    },
+    "Titles of up to eight older chats, and the passages found when you ask about one" : {
+      "comment" : "Live voice consent: what may be sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多八条更早聊天的标题；你问起更早的聊天时，查到的那几段"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多八則較早聊天的標題；你問起較早的聊天時，查到的那幾段"
           }
         }
       }
@@ -26207,6 +26343,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同步的內容"
+          }
+        }
+      }
+    },
+    "What WukongMind may send" : {
+      "comment" : "Live voice consent: heading above the list of what may be sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WukongMind 可能发送的内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WukongMind 可能傳送的內容"
           }
         }
       }

@@ -15,6 +15,7 @@ import {
   type VoiceAudioContextLike,
   VoiceController
 } from '@/sidepanel/voice-controller';
+import type { VoiceTurn } from '@/shared/types/voice';
 import { encodeBase64Bytes } from '@/shared/voice/live-protocol';
 import {
   CAPTURE_FRAME_BYTES,
@@ -934,6 +935,53 @@ describe('Speaking over read_aloud in a live voice session', () => {
       'Make it dark',
       undefined,
       'Never mind. Only bigger text'
+    ]);
+    await s.controller.dispose();
+  });
+
+  it('sends a hand-off what was said before this turn, so the question a "yes" answers is known', async () => {
+    const s = await startSessionWithReader();
+    const reply = (text: string) => s.receive({ serverContent: { outputTranscription: { text } } });
+    const turnComplete = () => s.receive({ serverContent: { turnComplete: true } });
+    const call = (name: string) => s.receive({ toolCall: { functionCalls: [{ id: `c${s.dispatched.length}`, name, args: {} }] } });
+
+    s.hear('Archive this');
+    call('hand_off_to_agent');
+    turnComplete();
+    s.hear('Is it solved?');
+    call('read_page');
+    reply(`${'Long. '.repeat(100)}Yes. `);
+    reply('Should I follow it?');
+    turnComplete();
+    s.hear('Yes');
+    reply('On it.');
+    call('hand_off_to_agent');
+    turnComplete();
+    // A cut-off reply is kept as far as it was spoken, and once.
+    s.hear('What else?');
+    reply('There is');
+    s.hear('Stop. ');
+    s.interrupt();
+    turnComplete();
+    s.hear('Bigger text');
+    call('hand_off_to_agent');
+
+    const earlier = s.dispatched.map(d => (d as { earlierTurns?: VoiceTurn[] }).earlierTurns);
+    const asked = `${'Long. '.repeat(100)}Yes. Should I follow it?`.slice(-300);
+    expect(earlier).toEqual([
+      undefined,
+      undefined,
+      [
+        { speaker: 'user', text: 'Archive this' },
+        { speaker: 'user', text: 'Is it solved?' },
+        { speaker: 'assistant', text: asked }
+      ],
+      [
+        { speaker: 'user', text: 'Yes' },
+        { speaker: 'assistant', text: 'On it.' },
+        { speaker: 'user', text: 'What else?' },
+        { speaker: 'assistant', text: 'There is' }
+      ]
     ]);
     await s.controller.dispose();
   });

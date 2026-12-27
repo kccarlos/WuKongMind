@@ -318,10 +318,34 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertTrue(turn.contains("exactly one there sounds like it, use that one and name it in your answer. If several could fit, do not pick one: ask which."), turn)
     }
 
+    /// The Agent can tell a change the user asked for from one the voice model added: it gets what was said, with the
+    /// question a "yes" answers, and the rule to ask first. Whether the models follow it is for the live voice bench.
+    func testAHandOffLetsTheAgentAskBeforeAChangeTheUserDidNotAskFor() async throws {
+        let conversations: [(request: String, said: [(BrowserAgentMessage.Role, String)])] = [
+            ("Archive the thread", [(.voiceUser, "Is this thread solved?")]),
+            ("Archive the thread", [(.voiceUser, "Archive this thread")]),
+            ("Archive the thread", [(.voiceUser, "Is this thread solved?"), (.voiceReply, "Yes. Should I archive it?"), (.voiceUser, "Yes please")])
+        ]
+        for (request, said) in conversations {
+            let turn = try await handedOffTurn(request, said: said)
+            let words = said.map { ($0.0 == .voiceUser ? "User: " : "Voice assistant: ") + $0.1 }.joined(separator: "\n")
+            let heard = try XCTUnwrap(turn.range(of: words), turn)
+            let rule = try XCTUnwrap(turn.range(of: AgentHandOff.askFirstRule), turn)
+            XCTAssertLessThan(heard.lowerBound, rule.lowerBound)
+        }
+        XCTAssertTrue(AgentHandOff.askFirstRule.contains("If they plainly did not, do the rest without that step and end your answer by asking whether to do it."))
+        XCTAssertTrue(AgentHandOff.askFirstRule.contains("Whatever they did ask for, with the steps it needs, do without asking whether to."))
+    }
+
     /// The Agent's user turn for one handed-off request.
-    private func handedOffTurn(_ request: String) async throws -> String {
+    private func handedOffTurn(_ request: String, said: [(BrowserAgentMessage.Role, String)] = []) async throws -> String {
         let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Done."))])
-        let handOff = AgentHandOff(agent: Self.agentSession(client: client))
+        let agent = Self.agentSession(client: client)
+        let start = Date()
+        for (index, turn) in said.enumerated() {
+            agent.appendVoiceTurn(turn.0, text: turn.1, at: start.addingTimeInterval(Double(index) * 0.001))
+        }
+        let handOff = AgentHandOff(agent: agent)
         XCTAssertNil(handOff.start(request))
         _ = await handOff.outcome()
         guard case .user(let turn)? = client.recordedRequests.first?.messages.last else {
@@ -352,13 +376,159 @@ final class VoiceSessionTests: XCTestCase {
         let stopped = await bridge.handle(cancel, eyesFree: false).response
         XCTAssertEqual(stopped["status"], "cancelled")
         let content = try XCTUnwrap(stopped["content"]?.stringValue)
-        XCTAssertTrue(content.hasPrefix("Request: Mute this thread\nSteps before it stopped:\n- read_page: "), content)
+        XCTAssertTrue(content.hasPrefix("Request: Mute this thread\nSteps before it stopped:\n- read_page structure: "), content)
         XCTAssertTrue(stopped["message"]?.stringValue?.contains("what it had and hadn't done") ?? false)
 
         let nothing = await bridge.handle(cancel, eyesFree: false).response
         XCTAssertEqual(nothing["status"], "unavailable")
         XCTAssertEqual(nothing["shown"], "No hand-off is running, so nothing was cancelled.")
         bridge.stop()
+    }
+
+    // The next five run the real `run_js` tool, so the voice hears of the steps as they really are.
+
+    /// "Never mind" can name what a script acted on, not only what it returned; text it typed stays out.
+    func testCancelNamesWhatAScriptActedOnWithoutTheTextItTyped() async throws {
+        let page = try await newsletterPage()
+        let (handOff, next) = heldHandOff(on: page, turns: [
+            "const note = document.querySelector('#note'); note.value = 'Dear Ada, private words'; return note.value;",
+            "const code = document.querySelector('#note'); code.value = 123; return code.value;",
+            "[...document.querySelectorAll('button')].find(b => b.textContent === 'Weekly').click(); return 'ok';",
+            nil
+        ])
+        XCTAssertNil(handOff.start("Write a note, choose weekly and save it"))
+        await next()
+        let report = try XCTUnwrap(handOff.cancel())
+        let clicked = try await page.runJS(code: "return document.querySelector('#out').textContent").valueJSON
+        XCTAssertEqual(clicked, "\" weekly\"")
+        let lines = report.split(separator: "\n")
+        XCTAssertEqual(lines.count, 5, report)
+        XCTAssertTrue(lines[2].contains("querySelector('#note'); note.value = …"), report)
+        XCTAssertTrue(lines[3].hasSuffix("code.value = …; return code.value;: …"), report)
+        XCTAssertTrue(lines[4].contains(#"b.textContent === 'Weekly').click()"#) && lines[4].hasSuffix(#": "ok""#), report)
+        XCTAssertFalse(report.contains("private"), report)
+        XCTAssertFalse(report.contains("Save"), report)
+    }
+
+    /// While the Agent works, the voice hears what its latest script does, shortened, without the text it types.
+    func testProgressSaysWhatAScriptDoesWithoutTheTextItTypes() async throws {
+        let page = try await newsletterPage()
+        let rows = [
+            (code: "document.querySelector('#note').value = 'private words'", step: "document.querySelector('#note').value = …"),
+            (code: "document.querySelector('#note').value = '4111 private'; \(String(repeating: "document.title; ", count: 20))document.querySelector('#save').click()",
+             step: "document.querySelector('#note').value = … t.title; document.title; document.title; document.querySelector('#save').click()")
+        ]
+        for row in rows {
+            let (handOff, next) = heldHandOff(on: page, turns: [row.code, nil])
+            navigator.agentHandOff = handOff
+            let bridge = VoiceToolBridge(navigator: navigator)
+            bridge.progressInterval = .milliseconds(10)
+            var heard: [VoiceBriefing] = []
+            bridge.onBriefing = { heard.append($0) }
+            _ = await bridge.handle(.init(id: "h", name: "hand_off_to_agent", args: ["request": "Write a note"]), eyesFree: false)
+            await next()
+            try await waitUntil(timeout: 30, for: "the progress") { !heard.isEmpty }
+            XCTAssertFalse("\(heard)".contains("private"), "\(heard)")
+            XCTAssertEqual(heard.map { $0.facts["step"] }, [.string("Step 1, run_js \(row.step)")])
+            _ = handOff.cancel()
+            bridge.stop()
+        }
+        let typed = try await page.runJS(code: "return document.querySelector('#note').value + document.querySelector('#out').textContent").valueJSON
+        XCTAssertEqual(typed, "\"4111 private save\"")
+    }
+
+    /// A script can fail after it clicked: its step is reported, as one that may have had an effect.
+    func testCancelReportsAFailedStepAsOneThatMayHaveTakenEffect() async throws {
+        let page = try await newsletterPage()
+        let (handOff, next) = heldHandOff(on: page, turns: [
+            "document.querySelector('#save').click(); throw new Error('answer lost');", nil
+        ])
+        XCTAssertNil(handOff.start("Save it"))
+        await next()
+        let report = try XCTUnwrap(handOff.cancel())
+        let clicked = try await page.runJS(code: "return document.querySelector('#out').textContent").valueJSON
+        XCTAssertEqual(clicked, "\" save\"")
+        XCTAssertTrue(report.contains("- run_js document.querySelector('#save').click()"), report)
+        XCTAssertTrue(report.contains("failed, may still have taken effect (Error: "), report)
+        XCTAssertFalse(report.contains("No step was done"), report)
+    }
+
+    /// The report covers the hand-off that this one replaced, and no hand-off before that chain.
+    func testCancelIncludesWhatTheReplacedHandOffHadDone() async throws {
+        let page = try await newsletterPage()
+        let (handOff, next) = heldHandOff(on: page, turns: [
+            "document.querySelector('#save').click(); return 'ok';", nil, nil, nil
+        ])
+        XCTAssertNil(handOff.start("Save it and tell me the price"))
+        await next()
+        XCTAssertNil(handOff.start("In euros"))
+        await next()
+        let report = try XCTUnwrap(handOff.cancel())
+        XCTAssertTrue(report.hasPrefix("Request: Save it and tell me the price / In euros\nSteps before it stopped:\n"), report)
+        XCTAssertTrue(report.contains("- run_js document.querySelector('#save').click()"), report)
+
+        XCTAssertNil(handOff.start("Read the title"))
+        await next()
+        XCTAssertEqual(handOff.cancel(), "Request: Read the title\nNo step was done before it stopped.")
+    }
+
+    /// A long run's latest steps reach the voice, and it hears that earlier ones are left out.
+    func testCancelKeepsTheLatestStepsOfALongRun() async throws {
+        let page = try await newsletterPage()
+        let padding = String(repeating: "document.title; ", count: 20)
+        let (handOff, next) = heldHandOff(on: page, turns: (1...40).map { "\(padding)document.querySelector('#item-\($0)-'); return 1;" } + [nil])
+        navigator.agentHandOff = handOff
+        XCTAssertNil(handOff.start("Tidy the page"))
+        await next()
+        let bridge = VoiceToolBridge(navigator: navigator)
+        let stopped = await bridge.handle(.init(id: "c", name: "hand_off_to_agent", args: ["action": "cancel"]), eyesFree: false).response
+        let content = try XCTUnwrap(stopped["content"]?.stringValue)
+        XCTAssertTrue(content.hasSuffix("document.querySelector('#item-40-'); return 1;: 1"), content)
+        XCTAssertFalse(content.contains("#item-1-"), content)
+        XCTAssertTrue(content.contains(" earlier ones not listed):\n"), content)
+        XCTAssertTrue(stopped["message"]?.stringValue?.contains("only if no step there could have caused it") ?? false)
+    }
+
+    /// Two buttons that write down their clicks, and a text field.
+    private func newsletterPage() async throws -> AgentBridge {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = Self.sharedDataStore
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first.map(UIWindow.init(windowScene:))
+            ?? UIWindow(frame: webView.frame)
+        let controller = UIViewController()
+        controller.view.addSubview(webView)
+        window.rootViewController = controller
+        window.isHidden = false
+        addTeardownBlock { @MainActor in
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        webView.loadHTMLString("""
+        <title>Newsletter</title><textarea id="note"></textarea><p id="out"></p>
+        <button onclick="out.textContent += ' weekly'">Weekly</button>
+        <button id="save" onclick="out.textContent += ' save'">Save choice</button>
+        """, baseURL: URL(string: "https://fixture.local/newsletter"))
+        try await waitUntil(timeout: 30, for: "the page") { !webView.isLoading && webView.title == "Newsletter" }
+        return AgentBridge(webView: webView)
+    }
+
+    /// A hand-off over a real Agent session: each turn runs a script on the page, or (nil) thinks until it is stopped.
+    /// `next` waits until the next such turn.
+    private func heldHandOff(on page: AgentBridge, turns: [String?]) -> (handOff: AgentHandOff, next: () async -> Void) {
+        let client = RecordedModelClient(turns.enumerated().map { index, code in
+            .success(AgentModelTurnResponse(text: "", toolCalls: code.map {
+                [AgentModelToolCall(id: "c\(index)", name: "run_js", arguments: ["code": .string($0)])]
+            } ?? []))
+        })
+        let (thinking, thinks) = AsyncStream.makeStream(of: Void.self)
+        client.onRequest = { turn in
+            guard turns[turn - 1] == nil else { return }
+            thinks.yield()
+            try await Task.sleep(for: .seconds(600)) // Until Stop cancels it.
+        }
+        let agent = Self.agentSession(client: client, page: page, maxSteps: turns.count)
+        return (AgentHandOff(agent: agent), { for await _ in thinking { return } })
     }
 
     func testTheSessionDeclaresTheRegistrysVoiceToolsAndRefusesOthers() async throws {
@@ -403,15 +573,15 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(turns.suffix(3), ["voiceReply: Half a", "voiceUser: Stop, go back", "voiceReply: Going back."])
     }
 
-    static func agentSession(client: RecordedModelClient) -> BrowserAgentSession {
+    static func agentSession(client: RecordedModelClient, page: AgentPageDriving? = nil, maxSteps: Int = 6) -> BrowserAgentSession {
         BrowserAgentSession(
-            pageDriver: FixturePageDriver(page: .init(url: "https://forum.example/t/fan-noise/42", title: "Fan noise")),
+            pageDriver: page ?? FixturePageDriver(page: .init(url: "https://forum.example/t/fan-noise/42", title: "Fan noise")),
             modelClient: client,
             configProvider: {
                 var cfg = ProviderConfiguration(provider: .ollama); cfg.model = "agent-model"
                 return BrowserAgentRuntimeConfig(
                     selection: ModelSelection(provider: .ollama, model: "agent-model"), configuration: cfg,
-                    maxSteps: 6, truncationLimit: 20_000, customInstructions: "", redactedSecrets: []
+                    maxSteps: maxSteps, truncationLimit: 20_000, customInstructions: "", redactedSecrets: []
                 )
             }
         )

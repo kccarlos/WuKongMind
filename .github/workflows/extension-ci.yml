@@ -5,10 +5,14 @@ on:
     branches: [main]
     paths:
       - 'Extension/**'
+      - 'WukongMind/PageActions/**'
+      - 'docs/wukongmind/page-action-cases.json'
       - '.github/workflows/extension-ci.yml'
   pull_request:
     paths:
       - 'Extension/**'
+      - 'WukongMind/PageActions/**'
+      - 'docs/wukongmind/page-action-cases.json'
       - '.github/workflows/extension-ci.yml'
   workflow_dispatch:
 

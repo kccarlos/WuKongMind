@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 
 /// The morphing bar over a real page: drag to the pill and back, the keyboard from a page field, the Voice dock,
-/// the page menu and Back's history, and the iPad split top bar. Progress, settling, geometry, short pages and
+/// going back without a Back button, the page menu, and the iPad split top bar. Progress, settling, geometry, short pages and
 /// VoiceOver metadata are BrowserBarMorphTests.
 final class BrowserBarMorphUITests: DCUITestCase {
     override var disablesAnimations: Bool { false }
@@ -103,7 +103,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
 
         let title = app.buttons["browserTitle"]
         let pill = app.buttons["browserChromeStrip"]
-        let back = app.buttons["browserBack"]
+        let reload = app.buttons["browserReload"]
         let aiButton = app.buttons["aiButton"]
 
         guard let initial = waitForDebug(
@@ -136,7 +136,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
 
         XCTAssertTrue(pill.waitForExistence(timeout: 3), "Collapsed pill button exists.")
         XCTAssertTrue(pill.label.contains("news.example.org"), "Collapsed pill label names the domain: \(pill.label)")
-        XCTAssertFalse(back.exists, "Side buttons are removed past p >= 0.5.")
+        XCTAssertFalse(reload.exists, "Side buttons are removed past p >= 0.5.")
         XCTAssertFalse(aiButton.exists, "Agent button is removed past p >= 0.5.")
         XCTAssertEqual(collapsedAfterDrag.insetBottom, 0)
         XCTAssertEqual(collapsedAfterDrag.adjustedBottom, 0)
@@ -306,93 +306,132 @@ final class BrowserBarMorphUITests: DCUITestCase {
         XCTAssertNotNil(waitForDebug(in: app, timeout: 5) { $0.isAtRest && $0.progress <= 0.001 && $0.insetBottom == 86 })
     }
 
-    func testPageMenuInsideAddressFieldForwardInMenuAndBackLongPressAndReloadWorks() throws {
-        try skipUnlessPhone("B2 covers the iPhone address field's page menu, reload, and back/forward history.")
-        try requireSharedFileSystem()  // The crawl pages are read from the Mac's source tree.
+    // MARK: Going back without a Back button
 
+    /// The crawl fixture's page `number` is on screen.
+    private func isShown(_ number: Int, in app: XCUIApplication) -> Bool {
+        app.webViews.firstMatch.staticTexts.matching(label(contains: "CRAWL-MARKER-0\(number)")).firstMatch
+            .waitForExistence(timeout: Self.webKitLimit)
+    }
+
+    /// Opens the crawl fixture and taps "Next page" until page `last` shows.
+    private func launchCrawl(upTo last: Int) throws -> (app: XCUIApplication, server: FixtureSpaForumServer) {
+        try requireSharedFileSystem()  // The crawl pages are read from the Mac's source tree.
         let server = FixtureSpaForumServer()
         try server.start()
-        defer { server.stop() }
+        addTeardownBlock { server.stop() }
+        let app = launch(["-dc-open", "\(server.baseURL)/crawl/page-01.html", "-dc-bar", "automatic"])
+        XCTAssertTrue(isShown(1, in: app), "Page 01 did not finish loading.")
+        for number in 1..<last {
+            let next = app.webViews.firstMatch.links["Next page"].firstMatch
+            XCTAssertTrue(next.waitForExistence(timeout: 10))
+            next.tap()
+            XCTAssertTrue(isShown(number + 1, in: app), "Next page did not load page \(number + 1).")
+        }
+        return (app, server)
+    }
 
-        let page1URL = "\(server.baseURL)/crawl/page-01.html"
-        let app = launch(["-dc-open", page1URL, "-dc-bar", "automatic"])
-        let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
-        XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-01")).firstMatch.waitForExistence(timeout: Self.webKitLimit),
-            "Page 01 did not finish loading."
+    /// A finger drawn in from a screen edge. A flick by default: a slow drag of XCUITest slows down before it lifts,
+    /// and the web view then stays on its page (Safari too).
+    private func swipe(
+        in app: XCUIApplication, from start: CGFloat, to end: CGFloat, velocity: XCUIGestureVelocity = 2000
+    ) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.5)).press(
+            forDuration: 0.05,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.5)),
+            withVelocity: velocity,
+            thenHoldForDuration: 0
         )
+    }
 
-        let back = app.buttons["browserBack"]
+    func testEdgeSwipesGoBackAndForward() throws {
+        try skipUnlessPhone("The iPhone bar has no Back button; the edge swipe stands for it.")
+        let (app, _) = try launchCrawl(upTo: 2)
+        XCTAssertFalse(app.buttons["browserBack"].exists, "The iPhone bar has no Back button.")
+        swipe(in: app, from: 0, to: 0.5)
+        XCTAssertTrue(isShown(1, in: app), "The swipe from the left edge did not go back.")
+        swipe(in: app, from: 1, to: 0.5)
+        XCTAssertTrue(isShown(2, in: app), "The swipe from the right edge did not go forward.")
+    }
+
+    /// Home over a page: its first row, the left edge swipe and the gold ring all lead back to that page.
+    func testHomeOverAPageLeadsBackToThatPage() throws {
+        try skipUnlessPhone("On iPad the bar keeps its Back button.")
+        let (app, _) = try launchCrawl(upTo: 2)
+        let home = any(app, "home")
+        let row = app.buttons["homeBackToPage"]
+
+        openForumsHomeFromSwitcher(in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Home over a page has no row that leads back to it.")
+        XCTAssertEqual(row.label, "Back to 127.0.0.1")
+        captureIfRequested("home-over-page")
+        row.tap()
+        XCTAssertTrue(waitForGone(home, timeout: 5) && isShown(2, in: app), "The row did not lead back to the page.")
+
+        openForumsHomeFromSwitcher(in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        swipe(in: app, from: 0, to: 0.2, velocity: 100)
+        XCTAssertTrue(home.exists, "A short, slow swipe must not leave Home.")
+        swipe(in: app, from: 0, to: 0.5)
+        XCTAssertTrue(waitForGone(home, timeout: 5) && isShown(2, in: app), "The edge swipe did not lead back to the page.")
+
+        openForumsHomeFromSwitcher(in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let ring = app.buttons["aiButton"]
+        XCTAssertTrue(waitForBarItem(ring))
+        tapBarItem(ring)
+        XCTAssertTrue(drawerState(in: app).waitForExistence(timeout: 10), "The ring on Home did not open the chat.")
+        XCTAssertTrue(!home.exists && isShown(2, in: app), "The chat did not open over the page.")
+    }
+
+    func testPageMenuInsideTheAddressFieldListsPagesBothWaysAndReloadWorks() throws {
+        try skipUnlessPhone("B2 covers the iPhone address field's page menu, reload, and back/forward history.")
+        let (app, server) = try launchCrawl(upTo: 4)
+        let webView = app.webViews.firstMatch
         let pageMenu = app.buttons["forumSwitcher"]
         let title = app.buttons["browserTitle"]
         let reload = app.buttons["browserReload"]
         let ai = app.buttons["aiButton"]
-
         XCTAssertTrue(waitForBarItem(title, timeout: 10))
-        XCTAssertTrue(back.exists && pageMenu.exists && reload.exists && ai.exists)
+        XCTAssertTrue(pageMenu.exists && reload.exists && ai.exists)
 
-        // Page menu and Reload sit strictly inside the address field between Back and Agent.
-        XCTAssertLessThanOrEqual(back.frame.maxX, pageMenu.frame.minX + 1, "Page menu sits after Back.")
+        // Page menu and Reload sit inside the address field, which now starts at the bar's left end.
+        XCTAssertLessThan(pageMenu.frame.minX, 24, "The address field starts at the bar's left end.")
         XCTAssertLessThanOrEqual(pageMenu.frame.maxX, title.frame.minX + 1, "Page menu leads the domain inside the address field.")
         XCTAssertLessThanOrEqual(title.frame.maxX, reload.frame.minX + 1, "Reload trails the domain inside the address field.")
         XCTAssertLessThanOrEqual(reload.frame.maxX, ai.frame.minX + 1, "Reload sits inside the address field before Agent.")
 
-        // 1. Page menu opens from inside the address field and exposes Forward (disabled before forward history).
-        tapBarItem(pageMenu)
-        let menuCollection = app.collectionViews.firstMatch
-        XCTAssertTrue(menuCollection.waitForExistence(timeout: 5), "Tapping Page menu inside the address field did not open the menu.")
-        let menuForward = menuCollection.buttons["Forward"]
-        XCTAssertTrue(menuForward.waitForExistence(timeout: 5), "Forward is missing from the page menu.")
-        XCTAssertFalse(menuForward.isEnabled, "Forward is disabled before going back.")
-        dismissMenu(in: app)
-        XCTAssertTrue(waitForGone(menuCollection, timeout: 5))
+        let menu = app.collectionViews.firstMatch
+        func openMenu() {
+            tapBarItem(pageMenu)
+            XCTAssertTrue(menu.buttons["Forward"].waitForExistence(timeout: 5), "The page menu did not open.")
+        }
+        func pick(_ page: String) {
+            let pages = menu.buttons["Pages before and after"]
+            XCTAssertTrue(pages.waitForExistence(timeout: 5) && pages.isEnabled, "The page menu lists no pages.")
+            pages.tap()
+            let item = app.collectionViews.buttons.matching(label(contains: page)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5), "\(page) is missing from the list.")
+            item.tap()
+        }
 
-        // 2. Navigate to page 02, tap Back to return to page 01, then use Forward in the Page menu.
-        let nextLink = webView.links["Next page"].firstMatch
-        XCTAssertTrue(nextLink.waitForExistence(timeout: 10))
-        nextLink.tap()
-        XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-02")).firstMatch.waitForExistence(timeout: Self.webKitLimit),
-            "Tapping Next page did not load page 02."
-        )
-        XCTAssertTrue(wait(timeout: 5) { back.isEnabled }, "Back enables after navigating to page 02.")
+        // 1. The third page back, then one forward from the list, then the menu's own Back and Forward.
+        openMenu()
+        XCTAssertFalse(menu.buttons["Forward"].isEnabled, "Forward is disabled before going back.")
+        pick("page 01")
+        XCTAssertTrue(isShown(1, in: app), "The list did not go three pages back.")
+        openMenu()
+        XCTAssertFalse(menu.buttons["Back"].isEnabled, "Back is disabled on the first page.")
+        pick("page 02")
+        XCTAssertTrue(isShown(2, in: app), "The list did not go forward.")
+        openMenu()
+        menu.buttons["Back"].tap()
+        XCTAssertTrue(isShown(1, in: app), "Back in the page menu did not go back.")
+        openMenu()
+        menu.buttons["Forward"].tap()
+        XCTAssertTrue(isShown(2, in: app), "Forward in the page menu did not go forward.")
 
-        tapBarItem(back)
-        XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-01")).firstMatch.waitForExistence(timeout: Self.webKitLimit),
-            "Tapping Back did not return to page 01."
-        )
-        XCTAssertTrue(wait(timeout: 5) { !back.isEnabled }, "Back disables at the start of history.")
-
-        tapBarItem(pageMenu)
-        XCTAssertTrue(menuForward.waitForExistence(timeout: 5))
-        XCTAssertTrue(menuForward.isEnabled, "Forward in the page menu enables when forward history exists.")
-        menuForward.tap()
-        XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-02")).firstMatch.waitForExistence(timeout: Self.webKitLimit),
-            "Tapping Forward in the page menu did not return to page 02."
-        )
-
-        // 3. Go back to page 01 again, then long-press Back (even while Back tap is disabled!) to go Forward from history.
-        tapBarItem(back)
-        XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-01")).firstMatch.waitForExistence(timeout: Self.webKitLimit)
-        )
-        pressBarItem(back, duration: 1.0)
-        let historyMenu = app.collectionViews.firstMatch
-        XCTAssertTrue(historyMenu.waitForExistence(timeout: 5), "Long-pressing Back did not open the history menu.")
-        let forwardSection = historyMenu.descendants(matching: .any)["Forward"].firstMatch
-        XCTAssertTrue(forwardSection.exists, "Back's long-press history menu has no Forward section.")
-        let page2HistoryItem = historyMenu.buttons.matching(label(contains: "page 02")).firstMatch
-        XCTAssertTrue(page2HistoryItem.waitForExistence(timeout: 5), "Page 02 is missing from Back's long-press Forward history.")
-        page2HistoryItem.tap()
-        XCTAssertTrue(
-            webView.staticTexts.matching(label(contains: "CRAWL-MARKER-02")).firstMatch.waitForExistence(timeout: Self.webKitLimit),
-            "Selecting Page 02 from Back's long-press Forward history did not navigate forward."
-        )
-
-        // 4. Open /threads/101 and verify the trailing Reload button inside the address field reloads the page.
+        // 2. Reload inside the address field reloads the page.
         tapBarItem(title)
         let addressField = app.textFields["addressField"]
         XCTAssertTrue(addressField.waitForExistence(timeout: 5))
@@ -404,6 +443,27 @@ final class BrowserBarMorphUITests: DCUITestCase {
         tapBarItem(reload)
         XCTAssertTrue(webView.staticTexts["Load #2"].waitForExistence(timeout: Self.webKitLimit), "Tapping Reload inside the address field did not reload.")
         XCTAssertGreaterThanOrEqual(server.requestCount(forPath: "/threads/101"), countBefore + 1)
+    }
+
+    /// The page's scripts: counted on the page menu's button, no longer on the ring, and listed from a row in the menu.
+    func testScriptsOfThePageAreOnThePageMenu() throws {
+        try skipUnlessPhone("On iPad the count stays on the panel button.")
+        let app = launch(["-dc-bar-morph-fixture", "short", "-dc-scripts-sample", "manager"])
+        let pageMenu = app.buttons["forumSwitcher"]
+        XCTAssertTrue(waitForBarItem(pageMenu, timeout: 15))
+        XCTAssertTrue(
+            wait(timeout: 10) { (pageMenu.value as? String)?.hasSuffix("on this page") == true },
+            "The page menu does not say the script count: \(pageMenu.value ?? "")"
+        )
+        XCTAssertFalse((app.buttons["aiButton"].value as? String ?? "").contains("script"), "The ring still says the scripts.")
+        captureIfRequested("script-count")
+        tapBarItem(pageMenu)
+        let row = app.collectionViews.buttons.matching(label(contains: "Scripts on this page")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "The page menu has no row for the page's scripts.")
+        captureIfRequested("page-menu")
+        row.tap()
+        XCTAssertTrue(app.buttons["pageScriptsManage"].waitForExistence(timeout: 5), "The row did not open the page's scripts.")
+        captureIfRequested("page-scripts")
     }
 
     func testIPadSplitScrollingCollapsesTopBarToPillCentredOnPageColumnAndTapExpands() throws {

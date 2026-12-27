@@ -717,4 +717,39 @@ final class TabsToolTests: XCTestCase {
         )
         XCTAssertTrue(row.resultSummary.hasSuffix("· in the background"), row.resultSummary)
     }
+
+    /// A new tab's address can carry typed text in its query; the voice, which handed the work off, hears it without one.
+    func testTheVoiceHearsOfANewTabWithoutItsQuery() async throws {
+        let tab = app.tabs.currentTab
+        _ = try await tab.browser.agentLoad(server.url("/guide"), wait: true, timeout: 10)
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: "js", name: "run_js", arguments: [
+                "code": .string("window.open('\(server.url("/popup").absoluteString)?text=private', '_blank'); return 'opened';"), "environment": "page"
+            ])])),
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: "tab", name: "tabs", arguments: [
+                "action": "open", "url": .string("\(server.url("/share").absoluteString)?text=private words")
+            ])])),
+            .success(AgentModelTurnResponse(text: ""))
+        ])
+        let (thinking, thinks) = AsyncStream.makeStream(of: Void.self)
+        client.onRequest = { turn in
+            guard turn == 3 else { return }
+            thinks.finish()
+            try await Task.sleep(for: .seconds(600)) // Until Stop cancels it.
+        }
+        tab.agentSession.configureDebugModelClient(client)
+        let handOff = AgentHandOff(agent: tab.agentSession)
+        XCTAssertNil(handOff.start("Share this"))
+        for await _ in thinking {}
+
+        let rows = tab.agentSession.toolCalls
+        XCTAssertEqual(rows.map { $0.resultSummary.contains("?text=private") }, [true, true], "\(rows.map(\.resultSummary))")
+        let host = "127.0.0.1:\(server.port)"
+        XCTAssertEqual(handOff.progress, "Step 2, tabs \(host)/share")
+        let report = try XCTUnwrap(handOff.cancel())
+        XCTAssertTrue(report.hasSuffix("""
+        - run_js window.open(…, …); return …;: \(host)/popup · in the background
+        - tabs \(host)/share: \(host)/share · in the background
+        """), report)
+    }
 }

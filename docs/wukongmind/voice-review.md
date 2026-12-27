@@ -205,6 +205,13 @@ This is deliberate. Forums are where the app has structured data, so voice is ri
 | 4 | The spike (task 1) needs live Gemini Live calls with `GEMINI_LIVE_KEY`. Allowed? | **Yes** (as recommended). The owner authorized the Gemini and Anthropic keys on both Macs. The spike uses the same small harness as the One loop spike. |
 | 5 | Should voice follow links itself ("open the third link", "open the one about tariffs")? | **Yes: voice follows links itself.** This changes the recommendation, which was to go through the Agent first. The design is in [Following a link](#following-a-link), with the injection guard in code, and it is task 4. |
 
+**Added 2026-12-26: voice asks before a change the user did not ask for.** What the user asked for is handed off at once, with no question. When voice wants to change something they did not ask for (save, send, delete, archive, follow, buy, edit), it asks first. Two layers do this, on iOS and in Chrome:
+
+1. The `request` parameter of `hand_off_to_agent` tells the voice model to ask, and to hand off only after a yes. In Chrome the voice instruction says it too; on iOS the instruction is at its size limit (`VoicePromptSizeTests`).
+2. The Agent gets what the user said, with the voice's last question, and checks the request against it. A change the user plainly did not ask for is left out, and the answer ends by asking whether to do it. That question reaches the user as the briefing.
+
+Tests cover what each model is told. Whether the models follow it needs a live run of the voice bench.
+
 ## 5. Task split (approved design, nothing started)
 
 Six tasks in the project's pattern. Sizes count changed lines, tests included. The rules for every task in [design-one-loop.md](design-one-loop.md#task-split) apply (regenerate the project when files change, strings in `Localizable.xcstrings`, recorded model calls in tests).

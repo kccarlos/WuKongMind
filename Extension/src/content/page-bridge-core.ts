@@ -929,6 +929,16 @@ async function runWalkInBatches<T>(walk: Walk<T>, doc: Document, failOnTear = fa
   }
 }
 
+// Words that make a field private besides the shared list: the iPhone app's longer one (ios-page-actions.ts).
+let morePrivateWords: RegExp | undefined;
+
+export function setMorePrivateWords(words: RegExp | undefined): void {
+  morePrivateWords = words;
+}
+
+const isPrivateFieldText = (text: string): boolean =>
+  isSensitiveFieldText(text) || (morePrivateWords !== undefined && isSensitiveFieldText(text, morePrivateWords));
+
 // A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, a
 // short code field (numeric with 3, 4 or 6 digits, named or labelled "code" with 4 to 8 characters, or one box of a
 // split code), or a value shaped like a card number or SSN.
@@ -949,7 +959,7 @@ function isSensitiveField(el: Element): boolean {
     || sinNumber
     || (isCodeBox(el) && isInCodeBoxGroup(el))
     || values.some(value => looksLikeSecretValue(value, text))
-    || isSensitiveFieldText(text)
+    || isPrivateFieldText(text)
   );
 }
 
@@ -1365,6 +1375,24 @@ export function readPageInBatches(request: ReadPageRequest = {}, doc: Document =
   return run;
 }
 
+/** read_page's interactive mode alone, for the iPhone app: it takes no snapshot, which would send events the page can see. */
+export function readInteractiveInBatches(
+  request: Pick<ReadPageRequest, 'selector' | 'maxChars'> = {},
+  doc: Document = document
+): Promise<{ content: string; refScope: string }> {
+  function* steps(): Walk<{ content: string; refScope: string }> {
+    const selector = request.selector?.trim();
+    const root = readRoot(selector, doc);
+    const maxChars = Math.max(1, Math.floor(request.maxChars ?? DEFAULT_INTERACTIVE_MAX_CHARS));
+    const content = root ? (yield* interactiveSteps(doc, root, maxChars, Boolean(selector))).content : '';
+    return { content, refScope: getDocState(doc).refScope };
+  }
+  const read = (): Promise<{ content: string; refScope: string }> => runWalkInBatches(steps(), doc);
+  const run = (pendingReads.get(doc) ?? Promise.resolve()).then(read, read);
+  pendingReads.set(doc, run);
+  return run;
+}
+
 const SNAPSHOT_BATCHED_TRIES = 2;
 const snapshotStats = { batched: 0, torn: 0, fallback: 0 };
 
@@ -1398,6 +1426,22 @@ export async function capturePageStateSnapshotInBatches(doc: Document = document
   return capturePageStateSnapshot(doc);
 }
 
+function readRoot(selector: string | undefined, doc: Document): Element | null {
+  if (!selector) {
+    return doc.documentElement ?? doc.body;
+  }
+  let root: Element | null;
+  try {
+    root = doc.querySelector(selector);
+  } catch (error) {
+    throw new PageBridgeError('invalidSelector', `Invalid CSS selector: ${selector}`, { cause: error });
+  }
+  if (!root) {
+    throw new PageBridgeError('notFound', `No element matched selector: ${selector}`);
+  }
+  return root;
+}
+
 function* readPageSteps(request: ReadPageRequest, doc: Document, preparedSnapshot?: PageStateSnapshot): Walk<ReadPageResult> {
   const mode: ReadPageMode = request.mode ?? 'structure';
   if (mode !== 'structure' && mode !== 'text' && mode !== 'html' && mode !== 'interactive') {
@@ -1409,19 +1453,7 @@ function* readPageSteps(request: ReadPageRequest, doc: Document, preparedSnapsho
   const maxChars = Math.max(1, Math.floor(rawMaxChars));
 
   const selector = request.selector?.trim();
-  let root: Element | null = null;
-  if (selector) {
-    try {
-      root = doc.querySelector(selector);
-    } catch (error) {
-      throw new PageBridgeError('invalidSelector', `Invalid CSS selector: ${selector}`, { cause: error });
-    }
-    if (!root) {
-      throw new PageBridgeError('notFound', `No element matched selector: ${selector}`);
-    }
-  } else {
-    root = doc.documentElement ?? doc.body;
-  }
+  const root = readRoot(selector, doc);
 
   const win = doc.defaultView;
   const url = String(win?.location?.href ?? doc.URL ?? '');
@@ -2652,7 +2684,7 @@ function privateMark(el: Element, submit: boolean): string {
   const fields = Array.from(form?.elements ?? []).filter(field => !field.matches('input[type=hidden]'));
   // isSensitiveField covers form controls only; a listbox (or an option in one) is judged on its own text signals.
   const listbox = el.closest('[role=listbox]');
-  const privateList = listbox !== null && isSensitiveFieldText(fieldText(listbox));
+  const privateList = listbox !== null && isPrivateFieldText(fieldText(listbox));
   return privateList || [el, ...fields].some(isSensitiveField) ? `${PRIVATE_FIELD_MARK} ` : '';
 }
 
@@ -2885,7 +2917,7 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     }
   };
   // isSensitiveField covers form controls only; a listbox is judged on the same text signals.
-  if (native ? isSensitiveField(el) : isSensitiveFieldText(fieldText(owner))) {
+  if (native ? isSensitiveField(el) : isPrivateFieldText(fieldText(owner))) {
     throw notSelected('SENSITIVE_FIELD', 'this is a card, security-question or other private choice: the user makes it');
   }
   refuse();
@@ -4053,7 +4085,8 @@ function pickElement(doc: Document): Promise<PickedElement> {
 
 type PageBridgeHandler = (payload: unknown, doc: Document) => unknown | Promise<unknown>;
 
-const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = Object.freeze({
+// Pure, so the iPhone app's page script (ios-page-actions.ts) is built without the actions it never offers.
+const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = /* @__PURE__ */ Object.freeze({
   'pageBridge.ping': () => ({ ready: true }),
   'pageBridge.readPage': (payload, doc) => readPageInBatches((payload as ReadPageRequest | undefined) ?? {}, doc),
   'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshotInBatches(doc),

@@ -123,6 +123,11 @@ content_blocking = app_group.new_reference("ContentBlocking")
 content_blocking.last_known_file_type = "folder"
 app_target.resources_build_phase.add_file_reference(content_blocking)
 
+# The page script built from the extension's sources (pnpm build:ios-page-actions in Extension/).
+page_actions = app_group.new_reference("PageActions")
+page_actions.last_known_file_type = "folder"
+app_target.resources_build_phase.add_file_reference(page_actions)
+
 # Wukong's clips in the Agent panel (WukongStage.swift), a folder reference for the same reason.
 wukong_clips = app_group.new_reference("Wukong")
 wukong_clips.last_known_file_type = "folder"

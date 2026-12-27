@@ -768,6 +768,18 @@ scripts/adblock/run_tests.sh        # converter tests
 Then run the unit tests and commit `WukongMind/ContentBlocking/`. See
 [AD_BLOCKING.md](AD_BLOCKING.md).
 
+## Updating the page script
+
+The Agent reads and acts on pages with the extension's own code. `WukongMind/PageActions/page-actions.js` is built from
+`Extension/src/content/ios-page-actions.ts` and committed, so building the app needs no Node. After a change to that file or to
+anything it imports, build it again and commit the result (a unit test in `Extension` fails while it is out of date):
+
+```bash
+cd Extension && pnpm install && pnpm build:ios-page-actions
+```
+
+Both sides run the same cases, from `docs/wukongmind/page-action-cases.json`.
+
 ## Refreshing the Vertex AI model list
 
 Vertex AI has no model list an API key can read, so the picker uses the

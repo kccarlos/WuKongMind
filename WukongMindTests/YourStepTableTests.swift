@@ -68,6 +68,63 @@ final class YourStepTableTests: XCTestCase {
         XCTAssertGreaterThan(ran["run_js"] ?? 0, 70)
     }
 
+    /// A script as a report shows it: what it looks up stays, the text it may type goes; unsure, no code at all.
+    func testAScriptIsReportedWithoutTheTextItTypes() {
+        let rows: [(code: String, shown: String?)] = [
+            ("document.querySelector('#save').click()", "document.querySelector('#save').click()"),
+            ("if (/^save$/i.test(b.innerText)) b.click()", "if (/^save$/i.test(b.innerText)) b.click()"),
+            ("const t = `hello ${name}`; a.value = t", "const t = …; a.value = t"),
+            ("setter.call(a, \"it's me\"); a.dispatchEvent(new Event('input'))", "setter.call(a, …); a.dispatchEvent(new Event(…))"),
+            ("a.value = 4111111111111111 // the card", "a.value = …  "),
+            // Checks for the typed text are not lookups.
+            ("a.value = 'my words'; return body.innerText.includes('my words')", "a.value = …; return body.innerText.includes(…)"),
+            ("return a.value.trim() === 'my words'", "return a.value.trim() === …"),
+            // A lookup that repeats typed text, all or a part of it, typed before or after it, loses only that.
+            ("a.value = 'private words'; document.querySelector('input[value=\"private words\"]').click()",
+             "a.value = …; document.querySelector('input[value=\"…\"]').click()"),
+            ("if (document.querySelector('[data-text=\"Private Words!\"]')) return; a.value = 'private words'",
+             "if (document.querySelector('[data-text=\"…\"]')) return; a.value = …"),
+            ("a.value = 'Dear Ada, private words'; return body.innerText.includes('private words') || document.querySelector('[title^=\"Dear\"]')",
+             "a.value = …; return body.innerText.includes(…) || document.querySelector('[title^=\"…\"]')"),
+            ("a.value = 'it\\'s me'; document.querySelector(\"[title=\\\"it's me\\\"]\")", "a.value = …; document.querySelector(\"[title=\"…\"]\")"),
+            ("a.value = 'NY'; document.querySelector('option[value=NY], #NYC').click()", "a.value = …; document.querySelector('option[value=…], #NYC').click()"),
+            ("a.value = 'private ' + 'words'; return /words$/.test(body.innerText)", "a.value = … + …; return /…/.test(body.innerText)"),
+            ("a.value = 'private words'; document.querySelector('#form [type=\"submit\"]').click(); b.find(x => x.innerText === 'Save').click()",
+             "a.value = …; document.querySelector('#form [type=\"submit\"]').click(); b.find(x => x.innerText === 'Save').click()"),
+            // Typed text counts wherever it stands; the page's own words do not.
+            ("a.value = ('private words'); document.querySelector('[value=\"private words\"]')",
+             "a.value = (…); document.querySelector('[value=\"…\"]')"),
+            ("a.value = ['private', 'words'].join(' '); document.querySelector('[value=\"private words\"]')",
+             "a.value = […, …].join(…); document.querySelector('[value=\"…\"]')"),
+            ("const t = () => 'private words'; a.value = t(); document.querySelector('[value=\"private words\"]')",
+             "const t = () => …; a.value = t(); document.querySelector('[value=\"…\"]')"),
+            ("Object.assign(a, {value: 'private words'}); document.querySelector('[value=\"private words\"]')",
+             "Object.assign(a, {value: …}); document.querySelector('[value=\"…\"]')"),
+            ("a.value = (b ? 'NY' : 'LA'); document.querySelector('[value=\"NY\"]')",
+             "a.value = (b ? … : …); document.querySelector('[value=\"…\"]')"),
+            ("function fill(t) { a.value = t } fill('private words'); document.querySelector('[value=\"private words\"]')",
+             "function fill(t) { a.value = t } fill(…); document.querySelector('[value=\"…\"]')"),
+            ("const fill = e => { const t = () => { return 'private words' }; e.value = t() }; fill(a); document.querySelector('[value=\"private words\"]')",
+             "const fill = e => { const t = () => { return … }; e.value = t() }; fill(a); document.querySelector('[value=\"…\"]')"),
+            ("a.value = b && 'private words'; document.querySelector('[value=\"private words\"]')",
+             "a.value = b && …; document.querySelector('[value=\"…\"]')"),
+            ("a.value = `${'private words'}`; document.querySelector('[value=\"private words\"]')",
+             "a.value = …; document.querySelector('[value=\"…\"]')"),
+            ("const n = () => 123; a.value = n(); document.querySelector('[value=\"123\"]')",
+             "const n = () => …; a.value = n(); document.querySelector('[value=\"…\"]')"),
+            ("a.value = ('private words'); a.dispatchEvent(new Event('submit')); document.querySelector('#save[type=\"submit\"]').click()",
+             "a.value = (…); a.dispatchEvent(new Event(…)); document.querySelector('#save[type=\"submit\"]').click()"),
+            // A short number goes when it may be put into a field; an index or a selector stays.
+            ("a.value = 123; document.querySelectorAll('tr:nth-child(3)')[2].click()", "a.value = …; document.querySelectorAll('tr:nth-child(3)')[2].click()"),
+            ("const code = 123; a.value = code; document.querySelector('[value=\"123\"]')", "const code = …; a.value = code; document.querySelector('[value=\"…\"]')"),
+            ("items[2].click(); wait(300)", "items[2].click(); wait(300)"),
+            // Quotes that cannot be paired: the text could show.
+            ("a.value = `x ${b ? `my words` : ''}`", nil),
+            ("x = y /'/ 2; a.value = 'my words'", nil)
+        ]
+        for row in rows { XCTAssertEqual(YourStep.withoutTypedText(row.code).code, row.shown, row.code) }
+    }
+
     func testALinkIsJudgedByItsWordsAndItsAddress() {
         let context = { (words: String, href: String) in
             YourStepContext(pageURL: "https://shop.example.com/products", target: YourStep.linkTarget(words: words, href: href))
@@ -91,6 +148,7 @@ final class YourStepTableTests: XCTestCase {
     private static let neverActs: [String: String] = [
         "inject_css": "Local styling the person can undo by reloading; nothing leaves the browser.",
         "reload_page": "Reloads the page like the reload button; nothing is sent that the page did not already send.",
+        "scroll": "Scrolls the page; a read, as in the extension.",
         "wait_for": "Waits for a selector or a delay; reads the page.",
         "screenshot": "Reads the page as an image.",
         "network_log": "Reads the requests the page made.",

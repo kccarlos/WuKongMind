@@ -42,6 +42,27 @@ final class DrawerPageFactsStore: ObservableObject {
     }
 }
 
+/// A row of the menus with the pages before and after this one.
+struct BrowserHistoryPage: Identifiable {
+    static let limit = 12
+    /// Steps from the page on screen.
+    let id: Int
+    let title: String
+    let address: String
+    /// Nil for the page under Home.
+    let item: WKBackForwardListItem?
+}
+
+extension BrowserHistoryPage {
+    init(_ item: WKBackForwardListItem, distance: Int) {
+        let title = item.title ?? ""
+        self.init(
+            id: distance, title: title.isEmpty ? BrowserAddress.host(item.url) : title,
+            address: BrowserAddress.display(item.url), item: item
+        )
+    }
+}
+
 @MainActor
 final class ForumBrowserModel: NSObject, ObservableObject {
     private static let routeMessageName = "dcRouteChanged"
@@ -1113,6 +1134,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         (isForumsHomeRequested && currentURL != nil) || (canGoBack && !showsForumsHome)
     }
 
+    var canNavigateForward: Bool { canGoForward && !showsForumsHome }
+
     func navigateBack() {
         if isForumsHomeRequested, currentURL != nil {
             hideForumsHome()
@@ -1121,10 +1144,27 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         }
     }
 
-    /// Pages behind the current one, most recent first (the title's
-    /// long-press history menu).
-    var backHistory: [WKBackForwardListItem] { allocatedWebView?.backForwardList.backList.reversed() ?? [] }
-    var forwardHistory: [WKBackForwardListItem] { allocatedWebView?.backForwardList.forwardList ?? [] }
+    /// The nearest pages to go back to, nearest first; the one under Home counts.
+    var pagesBefore: [BrowserHistoryPage] {
+        let back = (allocatedWebView?.backForwardList.backList ?? []).suffix(BrowserHistoryPage.limit).reversed()
+        var pages = back.enumerated().map { BrowserHistoryPage($1, distance: $0 + 1) }
+        if isForumsHomeRequested, let currentURL {
+            let title = pageTitle.isEmpty ? BrowserAddress.host(currentURL) : pageTitle
+            pages.insert(BrowserHistoryPage(id: 0, title: title, address: BrowserAddress.display(currentURL), item: nil), at: 0)
+        }
+        return pages
+    }
+
+    /// The nearest pages to go forward to, nearest first.
+    var pagesAfter: [BrowserHistoryPage] {
+        guard !showsForumsHome else { return [] }
+        let forward = (allocatedWebView?.backForwardList.forwardList ?? []).prefix(BrowserHistoryPage.limit)
+        return forward.enumerated().map { BrowserHistoryPage($1, distance: $0 + 1) }
+    }
+
+    func open(_ page: BrowserHistoryPage) {
+        if let item = page.item { go(to: item) } else { hideForumsHome() }
+    }
 
     func go(to item: WKBackForwardListItem) {
         let startedFromHome = showsForumsHome || loadStartedFromForumsHome
@@ -1394,6 +1434,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         else {
             return
         }
+        // Back or Forward to a route of the same document loads nothing, so WebKit calls no delegate for it. Still
+        // waiting for that navigation, the browser would take the next page's load for an old one and skip it.
+        if !activeNavigationStarted, !page.isLoading { activeNavigation = nil }
         if let probe {
             PerfProbe.hit("publish.browser.caller.routeMessageProbe")
             // Facts a previous document posted just before it was replaced can

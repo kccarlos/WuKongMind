@@ -416,7 +416,7 @@ final class ScriptStoreCoreTests: XCTestCase {
         XCTAssertEqual(
             registry.definitions.map(\.name),
             [
-                "read_page", "run_js", "inject_css", "wait_for",
+                "read_page", "run_js", "inject_css", "wait_for", "scroll",
                 "script_save", "script_list", "script_read", "script_update", "script_delete"
             ]
         )

@@ -28,6 +28,8 @@ struct TranslateButton: View {
     let title: String
     let text: String
     var compact = false
+    /// (text, reading language). Tests pass their own to hold a detection until the text has changed.
+    var detectsOffer: @MainActor (String, String) async -> Bool = TranslateButton.detectOffer
 
     var body: some View {
         TranslateButtonBody(
@@ -35,9 +37,18 @@ struct TranslateButton: View {
             readingLanguage: ReadingLanguage.resolved(app.settings.readingLanguage),
             title: title,
             text: text,
-            compact: compact
+            compact: compact,
+            detectsOffer: detectsOffer
         )
         .equatable()
+    }
+
+    /// Off the main thread; skipped when the caller is cancelled before it starts.
+    static func detectOffer(of text: String, into target: String) async -> Bool {
+        let job = Task.detached(priority: .utility) {
+            Task.isCancelled ? false : ReadingLanguage.offersTranslation(of: text, into: target)
+        }
+        return await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
     }
 }
 
@@ -59,6 +70,7 @@ private struct TranslateButtonBody: View, Equatable {
     let title: String
     let text: String
     let compact: Bool
+    var detectsOffer: @MainActor (String, String) async -> Bool = TranslateButton.detectOffer
     @State private var offeredFor: [String]?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -92,10 +104,7 @@ private struct TranslateButtonBody: View, Equatable {
                 offeredFor = nil
                 return
             }
-            let job = Task.detached(priority: .utility) {
-                Task.isCancelled ? false : ReadingLanguage.offersTranslation(of: text, into: target)
-            }
-            let detected = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+            let detected = await detectsOffer(text, target)
             if !Task.isCancelled { offeredFor = detected ? key : nil }
         }
     }

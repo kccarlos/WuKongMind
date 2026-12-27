@@ -231,6 +231,7 @@ export type {
   VoiceToolDefinition,
   VoiceToolDispatchRequest,
   VoiceToolDispatchResponse,
+  VoiceTurn,
   VoiceUsageSnapshot
 } from './voice';
 

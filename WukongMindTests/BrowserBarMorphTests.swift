@@ -434,9 +434,15 @@ final class BrowserBarMorphTests: XCTestCase {
             }
             let sealSpace = seal > 0 ? 6 + seal : 0
             XCTAssertEqual(centres[200], (icon + 6 - sealSpace) / 2, accuracy: 0.001, "\(name): pill centre")
-            // Once the side buttons are gone, a host that fits the bar is not truncated.
-            if collapsedText * 15 / 13 < 250 {
-                XCTAssertGreaterThanOrEqual(frames[100].maxWidth, collapsedText, "\(name): truncated at 0.5")
+            // A host that fits the pill is whole from the moment the side buttons are gone; one that also fits the
+            // full bar is never truncated on the way.
+            let room = frames.map(\.maxWidth)
+            if room[200] >= collapsedText {
+                let whole = room[0] >= collapsedText * 15 / 13 ? 0 : 100
+                for step in whole...200 {
+                    let text = M.lerp(collapsedText * 15 / 13, collapsedText, CGFloat(step) / 200)
+                    XCTAssertGreaterThanOrEqual(room[step], text - 0.001, "\(name): truncated at \(CGFloat(step) / 200)")
+                }
             }
             // The text and what hangs off it stay inside the bar.
             for (step, frame) in frames.enumerated() {
@@ -685,39 +691,42 @@ final class BrowserBarMorphTests: XCTestCase {
             openForum: { _ in },
             showForumsHome: {}
         )
-        let barView = PhoneMorphingBar(
-            app: app,
-            browser: app.browser,
-            browserAgent: app.browserAgent,
-            scriptStore: app.scriptStore,
-            voice: app.voice,
-            actions: actions,
-            position: .bottom,
-            containerWidth: 390,
-            safeAreaBottom: 34,
-            isLandscape: false,
-            progress: 0,
-            reduceMotion: false,
-            reduceTransparency: false,
-            increasedContrast: false,
-            onEdit: {}
-        )
-
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        let host = UIHostingController(rootView: barView)
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        host.view.frame = window.bounds
-        host.view.setNeedsLayout()
-        host.view.layoutIfNeeded()
-
         func allSubviews(in root: UIView) -> [UIView] {
             [root] + root.subviews.flatMap(allSubviews(in:))
         }
-        let views = allSubviews(in: host.view)
-
-        let backControl = views.first { $0.accessibilityIdentifier == "browserBack" } as? UIControl
-        XCTAssertNotNil(backControl, "Expected UIControl for browserBack.")
+        func backButton(split: SplitBarContext?, width: CGFloat) -> UIControl? {
+            let barView = PhoneMorphingBar(
+                app: app,
+                browser: app.browser,
+                browserAgent: app.browserAgent,
+                scriptStore: app.scriptStore,
+                voice: app.voice,
+                actions: actions,
+                position: split == nil ? .bottom : .top,
+                split: split,
+                containerWidth: width,
+                safeAreaBottom: 34,
+                isLandscape: split != nil,
+                progress: 0,
+                reduceMotion: false,
+                reduceTransparency: false,
+                increasedContrast: false,
+                onEdit: {}
+            )
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 844))
+            let host = UIHostingController(rootView: barView)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            host.view.frame = window.bounds
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            let views = allSubviews(in: host.view)
+            XCTAssertTrue(views.contains { $0.accessibilityIdentifier == "browserTabsButton" }, "The bar did not mount.")
+            return views.first { $0.accessibilityIdentifier == "browserBack" } as? UIControl
+        }
+        XCTAssertNil(backButton(split: nil, width: 390), "The iPhone bar has no Back button.")
+        let backControl = backButton(split: SplitBarContext(panelShown: false, pageColumnWidth: 814, togglePanel: {}), width: 814)
+        XCTAssertNotNil(backControl, "The iPad split bar keeps its Back button.")
         XCTAssertEqual(backControl?.accessibilityLabel, "Back")
         XCTAssertEqual(backControl?.showsLargeContentViewer, true)
         XCTAssertEqual(backControl?.largeContentTitle, "Back")

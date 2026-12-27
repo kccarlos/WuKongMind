@@ -21,6 +21,11 @@ enum PageReadMode: String, Codable, CaseIterable, Sendable {
     case structure
     case text
     case html
+    /// The clickable and editable elements, each with the ref `scroll` takes. Refs belong to the page open now.
+    case interactive
+
+    /// The modes for reading another tab, where refs could not be used.
+    static let forOtherTabs: [PageReadMode] = [.structure, .text, .html]
 }
 
 /// Current page URL and title reported to the browser agent's system prompt.
@@ -134,6 +139,8 @@ enum AgentBridgeError: LocalizedError, Equatable, Sendable {
 protocol AgentPageDriving: Sendable {
     func currentPageMetadata() async -> AgentPageMetadata
     func readPage(mode: PageReadMode, selector: String?, maxLength: Int?) async throws -> String
+    /// Runs one action of the page script (`AgentBridge+PageActions.swift`).
+    func pageAction(_ action: String, arguments: [String: JSONValue]) async throws -> PageActionReply
     func runJS(
         code: String,
         environment: AgentExecutionEnvironment,
@@ -193,6 +200,10 @@ extension AgentPageDriving {
 
     func networkLog(urlFilter: String?, limit: Int, includeBodies: Bool) async throws -> [AgentNetworkEntry] {
         []
+    }
+
+    func pageAction(_ action: String, arguments: [String: JSONValue]) async throws -> PageActionReply {
+        throw AgentBridgeError.webViewUnavailable
     }
 
     func consoleLog() async throws -> [AgentConsoleEntry] { [] }
@@ -303,6 +314,9 @@ final class AgentBridge: NSObject, AgentPageDriving {
     /// Whether `run_js` (`runAgentJS`) may expose `document.cookie` values (`Settings › Agent › Give cookie values to the model`).
     /// When `nil` or returning `false`, `document.cookie` returns names with `[cookie]` values during `runAgentJS`.
     var shareCookieValuesProvider: (() -> Bool)?
+
+    /// The document the refs of the last interactive read belong to; a ref of any other document is refused as stale.
+    var pageRefScope: String?
 
     private let replyMessageHandler = AgentReplyMessageHandler()
     private var nextGeneratedSheetIndex = 0
@@ -880,6 +894,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         selector: String? = nil,
         maxLength: Int? = nil
     ) async throws -> String {
+        if mode == .interactive { return try await readInteractive(selector: selector, maxLength: maxLength) }
         let normalizedSelector = selector?.trimmingCharacters(in: .whitespacesAndNewlines)
         let selectorArg: Any = (normalizedSelector?.isEmpty == false) ? normalizedSelector! : NSNull()
         let structureBudget = maxLength ?? Self.defaultStructureMaxChars
@@ -1113,7 +1128,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         }
     }
 
-    private func callAsyncJS(
+    func callAsyncJS(
         script: String,
         arguments: [String: Any],
         world: WKContentWorld,
