@@ -156,7 +156,7 @@
       "The page and the Agent side by side on iPad",
       "On-device translation, on iOS 18 or later",
       "Ad and tracker blocking, off until you turn it on",
-      "Read aloud, and live voice, which uses your own API key and sends microphone audio to that provider during a session",
+      "Read aloud, and live voice, which uses your own API key; during a session, microphone audio and page content go to that provider, and recent typed chat may too",
       "English, Simplified Chinese and Traditional Chinese"
     ],
     "before": "Before",

@@ -22,7 +22,7 @@ enum CrossSiteJudge {
     private static let voiceTools: Set<String> = ["open_link", "open_page", "browse_open", "browse_move", "browse_focus", "read_post"]
     private static let voiceTextFields = ["target", "topic_id", "user"]
     private static let readTools: Set<String> = [
-        "read_page", "screenshot", "network_log", "wait_for", "inject_css", "reload_page", "cookies_get", "file_read", "file_write",
+        "read_page", "screenshot", "network_log", "wait_for", "scroll", "inject_css", "reload_page", "cookies_get", "file_read", "file_write",
         "file_list", "search_forum", "search_comments", "list_latest", "read_topic", "summarize_topic", "read_aloud", "watch_topic",
         "script_list", "script_read", "page_tools_list", "site_learning_report"
     ]

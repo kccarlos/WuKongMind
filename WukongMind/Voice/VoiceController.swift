@@ -29,6 +29,8 @@ final class VoiceController: ObservableObject {
     #if DEBUG
     /// Unit tests: uses `SilentVoiceAudio` and `ScriptedLiveTransport`.
     var useScriptedSession = false
+    /// The transport of a fake or scripted session; a test that looks at what is sent puts its own here.
+    var scriptedTransport: LiveTransportFactory = { ScriptedLiveTransport() }
     private(set) var debugSessionCount = 0
     // Lazy so normal launches and UI tests never touch AVSpeechSynthesisVoice at startup.
     lazy var debugSpeechInjector = SpeechFrameInjector()
@@ -143,7 +145,7 @@ final class VoiceController: ObservableObject {
         let result: Result<VoiceSession, VoiceSession.Failure>
         #if DEBUG
         if VoiceDebug.isFake || useScriptedSession {
-            result = app.makeVoiceSession(audio: audio, transport: { ScriptedLiveTransport() })
+            result = app.makeVoiceSession(audio: audio, transport: scriptedTransport)
         } else {
             result = app.makeVoiceSession(audio: audio)
         }

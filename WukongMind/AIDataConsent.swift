@@ -7,14 +7,14 @@ import Foundation
 // (`AIDataConsentPage`). Apple Intelligence (on device / Private Cloud
 // Compute) and model servers on this machine (Ollama, LM Studio on loopback)
 // need no consent. Live voice has its own consent page (`VoiceConsentPage`)
-// because it sends microphone audio to Google.
+// because it sends microphone audio, and may send recent chat, to Google.
 //
 // - `AppSettings.aiConsent`    decisions per provider; synced one unit per
 //                              provider. Withdrawing writes `.declined`, never
 //                              removes the entry, so an older `.allowed` on
 //                              another device cannot win the merge.
-// - `AppSettings.voiceConsent` live voice microphone consent per Google
-//                              endpoint; kept on this device.
+// - `AppSettings.voiceConsent` live voice consent per Google endpoint and
+//                              version of the page; kept on this device.
 // - `AIConsentGate`            who is waiting for an answer (not saved).
 // - `AppModel.authorizeSending(to:baseURL:mayAsk:whileAsking:)`
 //                              interactive check at the start of user work.
@@ -56,11 +56,22 @@ enum AIConsentState: Equatable {
     }
 }
 
-/// Explicit consent to send live microphone audio and page content to Google,
+/// Explicit consent to send what `VoiceConsentPage` lists (microphone audio, page content, recent chat) to Google,
 /// asked once per voice endpoint before its first session and kept on this device.
 enum VoiceConsent {
+    /// Which list the person agreed to. Raise it when the page names something new: an older consent then does not
+    /// count and the page shows again. 1 (audio and page content) was saved under the bare provider name.
+    static let version = 2
+
+    static func key(_ provider: VoiceProvider) -> String { "\(provider.rawValue).v\(version)" }
+
+    /// When the person agreed to the current page; nil when they have not.
+    static func date(_ provider: VoiceProvider, in settings: AppSettings) -> Date? {
+        settings.voiceConsent[key(provider)]
+    }
+
     static func isGranted(_ provider: VoiceProvider, in settings: AppSettings) -> Bool {
-        settings.voiceConsent[provider.rawValue] != nil
+        date(provider, in: settings) != nil
     }
 }
 

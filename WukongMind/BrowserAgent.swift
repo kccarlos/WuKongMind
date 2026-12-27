@@ -298,7 +298,9 @@ enum BrowserAgentPrompt {
 
         Operating rules:
         1. Look before acting: inspect the page first with `read_page` (prefer mode='structure') \
-        or `run_js` before modifying the DOM, styles, or page state.
+        or `run_js` before modifying the DOM, styles, or page state. To see more of the page or of a scrolling \
+        container (lazy-loading lists load more as you go), use `scroll` and repeat it until its receipt says the \
+        end was reached and no new content appeared; `run_js` is not needed for it.
         2. Verify after changing: after injecting CSS or mutating the page with JavaScript, check \
         the result (with `read_page`, `run_js`, or `wait_for`) to confirm the change took effect cleanly.
         3. Prefer stable selectors: target semantic IDs, `data-testid`, `name`, `aria-label`, \

@@ -23,6 +23,13 @@ final class AIConsentUITests: DCUITestCase {
         let title = any(app, "voiceConsentTitle")
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.label, "Send microphone audio to Google AI Studio?")
+        for line in [
+            "The title and site name of each page you view while voice is on",
+            "The last three rounds of your typed chat, with the answers",
+            "Titles of up to eight older chats, and the passages found when you ask about one"
+        ] {
+            XCTAssertTrue(app.staticTexts[line].exists, "The page does not say: \(line)")
+        }
         XCTAssertTrue(app.links["voiceConsentAppPrivacy"].exists || any(app, "voiceConsentAppPrivacy").exists, "App privacy policy link is missing on voice consent page.")
 
         app.buttons["voiceConsentDecline"].tap()

@@ -1160,7 +1160,7 @@ final class AppModel: ObservableObject {
             if AssistantDebug.has("-dc-ask-voice-consent") {
                 settings.voiceConsent = [:]
             } else {
-                settings.voiceConsent[VoiceProvider.aiStudio.rawValue] = Date()
+                settings.voiceConsent[VoiceConsent.key(.aiStudio)] = Date()
             }
         }
         #endif
