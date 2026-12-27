@@ -3,9 +3,9 @@ import XCTest
 /// Agreeing to a send and a delete on the page, in the real card (docs/wukongmind/design-spoken-confirmation.md). The rules, the words and the
 /// five seconds: `SpokenConfirmationTests` and `ConfirmationDeskTests`.
 final class ConfirmationUITests: DCUITestCase {
-    private func launchCards(after seconds: Int = 1, _ extra: [String] = []) -> XCUIApplication {
+    private func launchCards(onVoice: Bool = false, _ extra: [String] = []) -> XCUIApplication {
         launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic", "-dc-voice-fake",
-                "-dc-test-present", "act-cards", "-dc-test-present-after", "\(seconds)"] + extra)
+                "-dc-test-present", onVoice ? "act-cards-on-voice" : "act-cards", "-dc-test-present-after", "1"] + extra)
     }
 
     private func toast(_ words: String, in app: XCUIApplication) -> XCUIElement { app.staticTexts[words].firstMatch }
@@ -56,12 +56,12 @@ final class ConfirmationUITests: DCUITestCase {
     /// The card is down again: the slide to the left holds back, and voice goes on.
     func testTheSlideHoldsBackAndVoiceGoesOn() throws {
         try skipUnlessPhone("The iPhone bar.")
-        let app = launchCards(after: 12, ["-dc-confirmation-hold", "40"])
+        let app = launchCards(onVoice: true, ["-dc-confirmation-hold", "40"])
         let title = app.buttons["browserTitle"], band = any(app, "voiceBand"), yes = app.buttons["agentActYes"]
         XCTAssertTrue(waitForBarItem(title, timeout: 15))
         tapBarItem(app.buttons["aiButton"])
-        XCTAssertTrue(band.waitForExistence(timeout: 10), "Voice did not start.")
-        XCTAssertTrue(waitOrDump(yes, timeout: 30, in: app), "The card did not come up.")
+        // It comes once voice listens.
+        XCTAssertTrue(waitOrDump(yes, timeout: 30, in: app), "Voice did not start, or the card did not come up.")
         XCTAssertTrue(wait(timeout: 5) { yes.isEnabled })
         yes.tap()
         XCTAssertTrue(app.buttons["agentHoldBack"].waitForExistence(timeout: 3))

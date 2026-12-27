@@ -22,6 +22,8 @@ Code: `Voice/SpokenConfirmation.swift` (the rules, a state machine without audio
 | Card put away while voice is off, or its tab left: nothing on screen could hold back | void | stays on the card |
 | Lock, background, call, voice ended, cut off or gone to rest, the app was asleep | void | stays on the card |
 | Muted, or paused for typing: "wait" would not be heard | void | stays on the card |
+| Another tab's card comes up and is heard: "wait" would reach that one | void | stays on the card |
+| Voice ends while the card is put away: the slide is gone | void | stays on the card |
 | A spoken sentence corrected on screen | void | declined with its run when the run came from that sentence, else stays on the card |
 | Text typed for the running request | goes on; typed text is never an answer | stays on the card |
 | No answer, unclear twice, card pushed down before an answer | none was running | stays on the card; to speak again it is read out again |

@@ -513,7 +513,7 @@ final class FakeConfirmationRoom: ConfirmationRoom {
         }
         return true
     }
-    func restorePages() async { note("on") }
+    func restorePages() { note("on") }
     func readOut(_ text: String) async -> Bool {
         note("read")
         return true
@@ -550,18 +550,58 @@ final class SpokenConfirmationRunTests: XCTestCase {
         await fulfillment(of: [seen], timeout: 30)
     }
 
-    /// Hidden before the page has said that it is silent: the sound must be back afterwards, not off for good.
+    /// Hidden before the page has said that it is silent, and it never may: the sound is back at once.
     func testTheSoundComesBackWhenTheCardGoesAtOnce() async {
         let room = FakeConfirmationRoom()
         room.holdsSilencing = true
         let run = SpokenConfirmationRun(ticket: ConfirmationTicket(id: UUID(), action: .send, facts: facts), room: room, clock: ManualVoiceClock(), runsLoop: false)
         run.handle(.cardShown(voice: true))
-        run.handle(.cardHidden)
         await wait(room, for: "off")
+        run.handle(.cardHidden)
+        XCTAssertEqual(room.log, ["off", "on"])
         room.silencing?.resume()
-        await wait(room, for: "on")
+        await turns()
         XCTAssertEqual(room.log, ["off", "on"])
         XCTAssertEqual(run.phase, .waiting)
+    }
+
+    /// Over before its turn came: nothing would turn the sound on again, or stop the reading.
+    func testWhatIsOverIsNeitherSilencedNorReadOut() async {
+        let room = FakeConfirmationRoom()
+        let run = SpokenConfirmationRun(ticket: ConfirmationTicket(id: UUID(), action: .send, facts: facts), room: room, clock: ManualVoiceClock(), runsLoop: false)
+        run.handle(.cardShown(voice: true))
+        run.handle(.hearingLost)
+        await turns()
+        XCTAssertEqual(room.log, ["on"])
+
+        room.onChange = { [weak room, weak run] in
+            guard room?.log.last == "off" else { return }
+            // After the page's answer, before the reading.
+            Task { @MainActor in run?.handle(.hearingLost) }
+        }
+        run.handle(.cardShown(voice: true))
+        await turns()
+        XCTAssertEqual(room.log, ["on", "off", "stop", "on"])
+    }
+
+    /// Tapped while the pages are still being silenced.
+    func testATapDuringTheSilencingGivesTheSoundBack() async {
+        let room = FakeConfirmationRoom()
+        room.facts = facts
+        room.holdsSilencing = true
+        let run = SpokenConfirmationRun(ticket: ConfirmationTicket(id: UUID(), action: .send, facts: facts), room: room, clock: ManualVoiceClock(), runsLoop: false)
+        run.handle(.cardShown(voice: true))
+        await wait(room, for: "off")
+        run.handle(.confirmTapped)
+        run.handle(.heldBack)
+        room.silencing?.resume()
+        await turns()
+        XCTAssertEqual(room.log.filter { $0 == "off" || $0 == "on" }, ["off", "on"])
+    }
+
+    /// Lets every task that is ready on the main actor have its turn.
+    private func turns() async {
+        for _ in 0..<1_000 { await Task.yield() }
     }
 
     func testTheHoldEndsInOneAnswerThroughTheGate() async throws {

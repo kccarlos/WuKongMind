@@ -875,6 +875,7 @@ private struct RootAlertModifier: ViewModifier {
 ///                                 settings | cover | error | pending-drawer;
 ///                                 approval-cards: two requests at once;
 ///                                 act-cards: a send on the page, then a delete;
+///                                 act-cards-on-voice: the same once voice listens;
 ///                                 drawer-on-voice: the drawer opens once voice runs
 ///                                 and result cards show
 /// - `-dc-drawer-drop-first`       the drawer's first presentation never reports
@@ -897,6 +898,17 @@ extension AppModel {
         }
     }
 
+    private func presentActCards() async {
+        // A page that loads makes a send void.
+        while browser.currentURL == nil || browser.isLoading { try? await Task.sleep(for: .milliseconds(100)) }
+        let page = browser.currentURL?.absoluteString ?? ""
+        let message = ConfirmationFacts(site: "forum.example.org", target: "Trip planning", text: "Trip budget: 1,200 EUR.\nWho books the train?")
+        for action in ConfirmationTicket.Action.allCases {
+            let answer = try? await agentConfirmations.askToAct(tool: "click", action: action, facts: message, pageURL: page, reread: { message })
+            if answer == .once { presentToast(TabClosedToastState(message: "Test: went ahead")) }
+        }
+    }
+
     /// UI tests: a root presentation of each kind while the drawer is up.
     func runPresentationTestTrigger() async {
         if let value = AssistantDebug.value("-dc-drawer-detent"), let detent = DrawerDetent(rawValue: value) {
@@ -915,6 +927,10 @@ extension AppModel {
             try? await Task.sleep(for: .seconds(1))
             router.openDrawer(at: .medium)
             return
+        }
+        if kind == "act-cards-on-voice" {
+            while voice.session?.state.isActive != true { try? await Task.sleep(for: .milliseconds(100)) }
+            return await presentActCards()
         }
         let delay = AssistantDebug.value("-dc-test-present-after").flatMap(Double.init) ?? 6
         try? await Task.sleep(for: .seconds(delay))
@@ -935,12 +951,7 @@ extension AppModel {
             async let step: Void = gate.askToContinue(tool: "run_js", kind: .password)
             _ = try? await (send, step)
         case "act-cards":
-            let page = browser.currentURL?.absoluteString ?? ""
-            let message = ConfirmationFacts(site: "forum.example.org", target: "Trip planning", text: "Trip budget: 1,200 EUR.\nWho books the train?")
-            for action in ConfirmationTicket.Action.allCases {
-                let answer = try? await agentConfirmations.askToAct(tool: "click", action: action, facts: message, pageURL: page, reread: { message })
-                if answer == .once { presentToast(TabClosedToastState(message: "Test: went ahead")) }
-            }
+            await presentActCards()
         case "pending-drawer":
             // A root sheet up while the drawer is wanted; the UI test closes
             // the sheet, the drawer comes back and an error shows over it.

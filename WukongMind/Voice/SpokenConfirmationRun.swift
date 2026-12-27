@@ -6,7 +6,8 @@ import Observation
 protocol ConfirmationRoom: AnyObject {
     /// Every page's sound off. False when it can't be sure: then nobody listens.
     func silencePages() async -> Bool
-    func restorePages() async
+    /// At once, also while `silencePages` still waits for a page: another ticket may silence them next.
+    func restorePages()
     /// Speaks to the end of playback. False when it was cut off or no voice can speak it.
     func readOut(_ text: String) async -> Bool
     func stopReadingOut()
@@ -29,8 +30,6 @@ final class SpokenConfirmationRun {
     @ObservationIgnored private let clock: VoiceClock
     @ObservationIgnored private let runsLoop: Bool
     @ObservationIgnored private var loop: Task<Void, Never>?
-    /// Off and on again in the order they were asked for: a page must not stay silent for good.
-    @ObservationIgnored private var soundWork: Task<Void, Never>?
 
     var ticket: ConfirmationTicket { confirmation.ticket }
     var isOver: Bool { confirmation.isOver }
@@ -61,16 +60,18 @@ final class SpokenConfirmationRun {
     private func carryOut(_ effect: SpokenConfirmation.Effect) {
         switch effect {
         case .silencePage(let step):
-            changeSound { [weak self] in
+            Task { [weak self] in
+                // Over before it began: the sound is back on already and must not go off now.
+                guard self?.confirmation.step == step else { return }
                 let silent = await self?.room?.silencePages() ?? false
                 self?.handle(.pageSilenced(step: step, silent))
             }
         case .restorePage:
-            // Holds the room: the sound comes back also when the ticket is dropped meanwhile.
-            changeSound { [room] in await room?.restorePages() }
+            room?.restorePages()
         case .say(let step, let line):
             let text = line == .ticket ? ticket.script : ticket.reminder
             Task { [weak self] in
+                guard self?.confirmation.step == step else { return }
                 let complete = await self?.room?.readOut(text) ?? false
                 self?.handle(.readingEnded(step: step, complete: complete))
             }
@@ -84,14 +85,6 @@ final class SpokenConfirmationRun {
             }
         case .answer(let answer):
             room?.answer(answer, to: ticket)
-        }
-    }
-
-    private func changeSound(_ work: @escaping @MainActor () async -> Void) {
-        let before = soundWork
-        soundWork = Task {
-            await before?.value
-            await work()
         }
     }
 

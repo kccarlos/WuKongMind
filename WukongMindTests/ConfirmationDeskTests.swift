@@ -27,7 +27,11 @@ final class ConfirmationDeskTests: XCTestCase {
             house: .init(
                 hear: { [unowned self] _ in canHear },
                 canSlide: { [unowned self] in hasVoice },
-                silencePages: { [unowned self] in soundLog.append("off"); return true },
+                silencePages: { [unowned self] in
+                    soundLog.append("off")
+                    if holdsSilencing { await withCheckedContinuation { silencing = $0 } }
+                    return true
+                },
                 restorePages: { [unowned self] in soundLog.append("on") },
                 read: { [unowned self] _ in soundLog.append("read"); return true },
                 tell: { [unowned self] in told.append($0) }
@@ -50,6 +54,9 @@ final class ConfirmationDeskTests: XCTestCase {
             desk.run?.handle(.tick)
         }
     }
+
+    private var holdsSilencing = false
+    private var silencing: CheckedContinuation<Void, Never>?
 
     private func askToAct() async throws -> (id: UUID, answer: Task<AgentAnswer, Error>) {
         let answer = Task { try await gate.askToAct(tool: "click", action: .send, facts: facts, pageURL: "https://a.example/1", reread: { [unowned self] in page }) }
@@ -214,6 +221,31 @@ final class ConfirmationDeskTests: XCTestCase {
         XCTAssertEqual(given, .deny)
     }
 
+    /// Voice was muted or parked, or VoiceOver spoke: it never heard for this ticket, but the slide was the way back.
+    func testTheEndOfVoiceVoidsAHoldWhoseCardIsPutAway() async throws {
+        hasVoice = true
+        let (id, answer) = try await askToAct()
+        gate.tap(id, .once)
+        await until("holding") { isInHold }
+        gate.onCardPushedDown?(id)
+        XCTAssertTrue(desk.isHolding)
+        desk.voiceEnded()
+        XCTAssertFalse(desk.isHolding)
+        pass(10)
+        XCTAssertEqual(gate.pending.count, 1)
+        XCTAssertTrue(answers.isEmpty)
+
+        // On screen it has its button: the hold goes on without voice.
+        gate.cardShown(id)
+        await until("takes taps") { gate.takesTaps == id }
+        gate.tap(id, .once)
+        await until("holding again") { isInHold }
+        desk.voiceEnded()
+        pass(5.2)
+        let given = try await answer.value
+        XCTAssertEqual(given, .once)
+    }
+
     // MARK: The pages' sound
 
     /// WebKit's own switch leaves the system's voice alone, and a page can start to speak again at any time.
@@ -238,9 +270,90 @@ final class ConfirmationDeskTests: XCTestCase {
         // Whatever it says next is stopped too.
         let stops = await js("const end = Date.now() + 10000; while (stops < 4 && Date.now() < end) await new Promise(r => setTimeout(r, 20)); return stops")
         XCTAssertGreaterThanOrEqual(stops, 4)
-        await hush.end()
+        hush.end()
         let more = await js("const from = stops; await new Promise(r => setTimeout(r, 1000)); return stops - from")
         XCTAssertLessThanOrEqual(more, 1, "The page is still stopped after the answer.")
+    }
+
+    /// One tab's ticket ends while another's begins: every page is silent for the second one, and has its sound back after it.
+    func testTheEndOfOneTicketDoesNotUndoTheBeginningOfAnother() async throws {
+        let pages = [try await loadedPage("https://a.example"), try await loadedPage("https://b.example")]
+        let hush = PageHush()
+        let first = await hush.begin(pages)
+        XCTAssertTrue(first)
+        let end = Task { hush.end() }
+        let begin = Task { await hush.begin(pages) }
+        await end.value
+        let second = await begin.value
+        XCTAssertTrue(second)
+        XCTAssertEqual(pages.map(\.sound), [[false, true, false], [false, true, false]])
+        hush.end()
+        XCTAssertEqual(pages.map(\.sound.last), [true, true])
+    }
+
+    /// A page stuck in a script: the others get their sound back at once, and nothing goes on when it answers at last.
+    func testAStuckPageKeepsNoOtherPageSilent() async throws {
+        let stuck = try await loadedPage("https://a.example"), free = try await loadedPage("https://b.example")
+        for page in [stuck, free] {
+            _ = try await page.callAsyncJavaScript("window.stops = 0; Object.defineProperty(window, 'speechSynthesis', { value: { cancel() { stops += 1 } } }); return 0", contentWorld: .defaultClient)
+        }
+        var isStuck = true
+        let script = Task {
+            _ = try? await stuck.callAsyncJavaScript("const end = Date.now() + 6000; while (Date.now() < end) {} return 0", contentWorld: .page)
+            isStuck = false
+        }
+        let hush = PageHush()
+        let begin = Task { await hush.begin([stuck, free]) }
+        await until("off") { stuck.sound.last == false }
+        hush.end()
+        XCTAssertEqual([stuck, free].map(\.sound.last), [true, true])
+        XCTAssertTrue(isStuck, "The page was not stuck: this test shows nothing.")
+
+        await script.value
+        let silent = await begin.value
+        XCTAssertFalse(silent, "Over before it was silent.")
+        let count = "const from = stops; await new Promise(r => setTimeout(r, 1000)); return stops - from"
+        for page in [stuck, free] {
+            let more = try await page.callAsyncJavaScript(count, contentWorld: .defaultClient) as? Double
+            XCTAssertEqual(more, 0, "The page is still told to stop.")
+        }
+        XCTAssertEqual([stuck, free].map(\.sound), [[false, true], [false, true]])
+    }
+
+    /// A `begin` that follows another without an `end`: the tab that is only in the first list is not forgotten.
+    func testAPageThatWasSilencedBeforeGetsItsSoundBackToo() async throws {
+        let old = try await loadedPage("https://a.example"), new = try await loadedPage("https://b.example")
+        let hush = PageHush()
+        _ = await hush.begin([old])
+        _ = await hush.begin([new])
+        XCTAssertEqual(old.sound, [false])
+        hush.end()
+        XCTAssertEqual([old, new].map(\.sound), [[false, true], [false, true]])
+    }
+
+    /// The tab is closed while its pages are being silenced, and everything of it is dropped.
+    func testClosingTheTabDuringTheSilencingGivesTheSoundBack() async throws {
+        canHear = true
+        holdsSilencing = true
+        let (_, answer) = try await askToAct()
+        await until("silencing") { silencing != nil }
+        gate.cancelAll()
+        desk = nil
+        XCTAssertEqual(soundLog, ["off", "on"])
+        silencing?.resume()
+        _ = await answer.result
+        for _ in 0..<1_000 { await Task.yield() }
+        XCTAssertEqual(soundLog, ["off", "on"])
+    }
+
+    private func loadedPage(_ address: String) async throws -> LoggedPage {
+        let page = LoggedPage(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        let loaded = expectation(description: "loaded")
+        let watch = page.publisher(for: \.title).filter { $0 == "ready" }.first().sink { _ in loaded.fulfill() }
+        page.loadHTMLString("<title>ready</title>", baseURL: URL(string: address))
+        await fulfillment(of: [loaded], timeout: 30)
+        watch.cancel()
+        return page
     }
 
     // MARK: A spoken answer
@@ -325,6 +438,37 @@ final class ConfirmationDeskTests: XCTestCase {
         XCTAssertThrowsError(try result.get())
     }
 
+    /// The whole way: muted, tapped, the card put away, and voice ends.
+    func testAMutedVoiceThatEndsLeavesNoCountdownBehind() async throws {
+        let app = try makeApp()
+        app.suppressesPersistence = true
+        app.allowAllAIProviders()
+        var gemini = app.settings.configuration(for: .gemini)
+        gemini.apiKey = "test-key"
+        app.settings.setConfiguration(gemini, for: .gemini)
+        app.voice.useScriptedSession = true
+        app.voice.start()
+        let session = try XCTUnwrap(app.voice.session)
+        session.setMuted(true)
+
+        let gate = app.agentConfirmations
+        gate.sleep = { _ in }
+        let answer = Task { try await gate.askCrossSite(tool: "http_request", receiver: "b.example", pageURL: "https://a.example/1", detail: "POST", offersGrant: false) }
+        await until("asked") { !gate.pending.isEmpty }
+        let id = try XCTUnwrap(gate.current?.id)
+        gate.cardShown(id)
+        await until("takes taps") { gate.takesTaps == id }
+        gate.tap(id, .once)
+        gate.onCardPushedDown?(id)
+        XCTAssertTrue(app.isHoldingAnswer)
+        XCTAssertNil(session.confirmation, "Heard while muted: this test shows nothing.")
+        app.voice.end()
+        XCTAssertFalse(app.isHoldingAnswer)
+        XCTAssertEqual(gate.pending.count, 1)
+        gate.cancelAll()
+        _ = await answer.result
+    }
+
     func testASlideToTheLeftHoldsBackAndNeverEndsVoiceThen() async throws {
         var slide = VoiceSlide()
         slide.moved(x: -20, y: 0)
@@ -349,5 +493,15 @@ final class ConfirmationDeskTests: XCTestCase {
         let given = try await answer.value
         XCTAssertEqual(given, .deny)
         XCTAssertFalse(app.isHoldingAnswer)
+    }
+}
+
+/// A real page that keeps what it was told about its sound: true is on.
+private final class LoggedPage: WKWebView {
+    private(set) var sound: [Bool] = []
+
+    override func setAllMediaPlaybackSuspended(_ suspended: Bool, completionHandler: (@MainActor @Sendable () -> Void)?) {
+        sound.append(!suspended)
+        super.setAllMediaPlaybackSuspended(suspended, completionHandler: completionHandler)
     }
 }

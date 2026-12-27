@@ -11,7 +11,7 @@ extension AppModel {
             hear: { [weak appBox] in appBox?.value?.voice.hear($0) ?? false },
             canSlide: { [weak appBox] in appBox?.value?.voice.isActive ?? false },
             silencePages: { [weak appBox] in await appBox?.value?.silencePages() ?? false },
-            restorePages: { [weak appBox] in await appBox?.value?.restorePageSound() },
+            restorePages: { [weak appBox] in appBox?.value?.pageHush.end() },
             read: { [weak appBox] in await appBox?.value?.voice.readOut($0) ?? false },
             stopReading: { [weak appBox] in appBox?.value?.voice.stopReadingOut() },
             tell: { [weak appBox] in appBox?.value?.presentToast(TabClosedToastState(message: $0)) },
@@ -42,6 +42,7 @@ extension AppModel {
 
     func confirmationsLeft() { confirmationDesks.forEach { $0.left() } }
     func confirmationsReturned() { confirmationDesks.forEach { $0.returned() } }
+    func confirmationsLoseVoice() { confirmationDesks.forEach { $0.voiceEnded() } }
     func confirmationsInterrupted() { confirmationDesks.forEach { $0.interrupted() } }
 
     /// All tabs: any of them could say the words.
@@ -50,44 +51,58 @@ extension AppModel {
         podcast.player.pause()
         return await pageHush.begin(tabs.tabs.compactMap(\.browser.existingWebView))
     }
-
-    private func restorePageSound() async { await pageHush.end() }
 }
 
 /// Keeps pages silent. WebKit stops their audio and video and refuses new ones, but not a page that speaks with the
 /// system's voice: that is told to stop, again and again, from a script world the page can't reach. (Only in the page's
 /// main frame: WebKit gives no way to ask a frame inside it.)
+///
+/// One for all tabs. Off and on are sent in the order they are asked for and never wait for a page, so one that is stuck
+/// in a script keeps no other page silent.
 @MainActor
 final class PageHush {
     private var pages: [WKWebView] = []
-    private var stopsSpeech: Task<Void, Never>?
+    private var stopsSpeech: [Task<Void, Never>] = []
+    /// Moves on with every `begin` and `end`: a `begin` that answers late has no say any more.
+    private var serial = 0
 
-    /// False when a page didn't answer.
+    /// False when a page didn't answer, or when this is over already.
     func begin(_ webViews: [WKWebView]) async -> Bool {
-        pages = webViews
-        for page in webViews { await page.setAllMediaPlaybackSuspended(true) }
-        guard await stopSpeech() else { return false }
-        stopsSpeech?.cancel()
-        stopsSpeech = Task { [weak self] in
-            while !Task.isCancelled, await self?.stopSpeech() != nil {
-                try? await Task.sleep(for: .milliseconds(250))
+        serial += 1
+        let mine = serial
+        cancelLoops()
+        // Those of a `begin` that was not ended are owed their sound too.
+        pages = webViews + pages.filter { !webViews.contains($0) }
+        for page in webViews { page.setAllMediaPlaybackSuspended(true, completionHandler: nil) }
+        // Each page takes this after the line above: its answer says that it is silent.
+        for page in webViews {
+            guard await Self.stopSpeech(page), serial == mine else { return false }
+        }
+        stopsSpeech = webViews.map { page in
+            Task { [weak page] in
+                while !Task.isCancelled, let page {
+                    _ = await Self.stopSpeech(page)
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
             }
         }
         return true
     }
 
-    func end() async {
-        stopsSpeech?.cancel()
-        stopsSpeech = nil
-        for page in pages { await page.setAllMediaPlaybackSuspended(false) }
+    func end() {
+        serial += 1
+        cancelLoops()
+        for page in pages { page.setAllMediaPlaybackSuspended(false, completionHandler: nil) }
         pages = []
     }
 
-    private func stopSpeech() async -> Bool {
-        for page in pages {
-            let answer = try? await page.callAsyncJavaScript("window.speechSynthesis && speechSynthesis.cancel(); return true", contentWorld: .defaultClient)
-            guard answer as? Bool == true else { return false }
-        }
-        return true
+    private func cancelLoops() {
+        stopsSpeech.forEach { $0.cancel() }
+        stopsSpeech = []
+    }
+
+    private static func stopSpeech(_ page: WKWebView) async -> Bool {
+        let answer = try? await page.callAsyncJavaScript("window.speechSynthesis && speechSynthesis.cancel(); return true", contentWorld: .defaultClient)
+        return answer as? Bool == true
     }
 }

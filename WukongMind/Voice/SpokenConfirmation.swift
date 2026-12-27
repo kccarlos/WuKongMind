@@ -217,7 +217,7 @@ struct SpokenConfirmation {
     private(set) var note: Note?
 
     /// Answers of an older step (a late page reading, a reading that was cut off) are dropped.
-    private var step = 0
+    private(set) var step = 0
     private var lastTick: Date?
     private var isAway = false
     private var pageIsSilent = false
@@ -461,6 +461,8 @@ struct SpokenConfirmation {
 
     private mutating func check(spoken: Bool, at now: Date) -> [Effect] {
         var effects: [Effect] = phase == .reading ? [.stopSaying] : []
+        // The answer to `silencePage` will come too late to be taken; the sound must still come back.
+        if case .silencing = phase { pageIsSilent = true }
         if phase == .waiting { lastTick = now }
         answerWasSpoken = spoken
         spokeInHold = gateIsOpen

@@ -378,6 +378,7 @@ extension AppModel: VoiceNavigator {
 
     /// The session is over: stop feeding it and fetching facts for it.
     func voiceSessionEnded() {
+        confirmationsLoseVoice()
         voicePageSubscription = nil
         prefetchesTopicFacts = false
     }

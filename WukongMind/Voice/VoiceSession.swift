@@ -514,6 +514,8 @@ final class VoiceSession: ObservableObject {
 
     /// Hears for this ticket: the microphone's gate and the transcript go to it, whatever the model makes of them.
     func attach(_ run: SpokenConfirmationRun) {
+        // One pair of ears: "wait" would not reach the other one any more, so its countdown is void.
+        if let other = confirmation, other !== run { other.handle(.hearingLost) }
         confirmation = run
         if gateOpen { run.handle(.speechBegan) }
     }

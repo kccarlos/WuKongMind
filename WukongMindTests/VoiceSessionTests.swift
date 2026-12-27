@@ -175,6 +175,35 @@ final class VoiceSessionTests: XCTestCase {
         }
     }
 
+    /// Another tab's card is heard now: "wait" would not reach the first one, so its yes is void.
+    func testATicketFromAnotherTabVoidsTheHoldOfTheFirst() async throws {
+        let session = try await started()
+        let facts = ConfirmationFacts(site: "a.example", target: "Ann", text: "Hello")
+        func makeRun() -> (SpokenConfirmationRun, FakeConfirmationRoom) {
+            let room = FakeConfirmationRoom()
+            room.facts = facts
+            let ticket = ConfirmationTicket(id: UUID(), action: .send, facts: facts)
+            return (SpokenConfirmationRun(ticket: ticket, room: room, clock: clock, runsLoop: false), room)
+        }
+        let (first, firstRoom) = makeRun(), (second, _) = makeRun()
+        session.attach(first)
+        first.handle(.confirmTapped)
+        try await waitUntil { if case .holding = first.phase { true } else { false } }
+        session.attach(first)
+        guard case .holding = first.phase else { return XCTFail("The same ticket again: \(first.phase)") }
+
+        session.attach(second)
+        for _ in 0..<80 {
+            clock.advance(0.1)
+            first.handle(.tick)
+        }
+        await settle()
+        XCTAssertEqual(first.phase, .waiting)
+        XCTAssertEqual(first.note, .interrupted)
+        XCTAssertFalse(firstRoom.log.contains { $0.hasPrefix("answer") }, "\(firstRoom.log)")
+        XCTAssertTrue(session.confirmation === second)
+    }
+
     func testLosingTheConnectionVoidsTheHold() async throws {
         let session = try await started()
         let facts = ConfirmationFacts(site: "a.example", target: "Ann", text: "Hello")

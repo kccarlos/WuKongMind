@@ -13,7 +13,7 @@ final class ConfirmationDesk: ConfirmationRoom {
         /// Voice is on, so the slide on the address bar can hold back while the card is down.
         var canSlide: @MainActor () -> Bool = { false }
         var silencePages: @MainActor () async -> Bool = { false }
-        var restorePages: @MainActor () async -> Void = {}
+        var restorePages: @MainActor () -> Void = {}
         var read: @MainActor (String) async -> Bool = { _ in false }
         var stopReading: @MainActor () -> Void = {}
         /// Says once how a request ended without being sent.
@@ -30,6 +30,8 @@ final class ConfirmationDesk: ConfirmationRoom {
     @ObservationIgnored private let runsLoop: Bool
     @ObservationIgnored private let timing: SpokenConfirmation.Timing
     @ObservationIgnored private var isAway = false
+    /// The request whose card, with its button to hold back, is on screen.
+    @ObservationIgnored private var shownCard: UUID?
     /// What a yes stands for: "for this task" can only be tapped.
     @ObservationIgnored private var yes = AgentAnswer.once
 
@@ -59,12 +61,14 @@ final class ConfirmationDesk: ConfirmationRoom {
     // MARK: What happens to the card
 
     private func cardShown(_ id: UUID) {
+        shownCard = id
         guard !isAway, let run = open(id), run.phase == .waiting else { return }
         run.handle(.cardShown(voice: house.hear(run)))
     }
 
     /// Put away, scrolled off, or under another tab.
     func cardGone(_ id: UUID) {
+        if shownCard == id { shownCard = nil }
         guard let run = run(for: id) else { return }
         // With voice the slide still holds back. Without it nothing on screen could: nothing is sent then.
         run.handle(run.phase.isAnswered && !house.canSlide() ? .hearingLost : .cardHidden)
@@ -92,6 +96,11 @@ final class ConfirmationDesk: ConfirmationRoom {
         if let id = run?.ticket.id { cardGone(id) }
     }
 
+    /// The slide went with the voice session, whether it heard for this ticket or not. (`canSlide` may still say yes here.)
+    func voiceEnded() {
+        if isHolding, shownCard != run?.ticket.id { run?.handle(.hearingLost) }
+    }
+
     // MARK: What happens to the app
 
     /// Lock, background, or anything over the app. The request stays.
@@ -112,6 +121,8 @@ final class ConfirmationDesk: ConfirmationRoom {
         guard let item = gate?.current, item.id == id, let ticket = item.ticket else { return nil }
         if let run = run(for: id) { return run }
         yes = .once
+        // Nothing would drive the one before any more, nor turn the sound back on for it.
+        self.run?.handle(.hearingLost)
         let run = SpokenConfirmationRun(ticket: ticket, room: self, timing: timing, clock: clock, runsLoop: runsLoop)
         self.run = run
         return run
@@ -120,7 +131,7 @@ final class ConfirmationDesk: ConfirmationRoom {
     // MARK: ConfirmationRoom
 
     func silencePages() async -> Bool { await house.silencePages() }
-    func restorePages() async { await house.restorePages() }
+    func restorePages() { house.restorePages() }
     func readOut(_ text: String) async -> Bool { await house.read(text) }
     func stopReadingOut() { house.stopReading() }
 
