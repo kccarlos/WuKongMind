@@ -125,7 +125,8 @@ the cause from the uploaded `.xcresult`, fix it, and add the case to
 that never launched ("Lost pending connection"), when no test has run.
 
 **A job that hits its time limit.** The "Tests that ran" step lists what ended and
-the last test that started; the raw log is in the `TestResults-…` artifact.
+the last test that started, and "Last steps of the tests that did not pass" shows
+where each one stopped; the raw log is in the `TestResults-…` artifact.
 First compare "Image" version in the "Set up job" step. On `xcode-27-arm64`
 `20261216.0451.1` a booted simulator keeps the runner overloaded
 ([runner-images #15553](https://github.com/actions/runner-images/issues/15553)):
