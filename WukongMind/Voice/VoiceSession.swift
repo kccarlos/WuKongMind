@@ -86,6 +86,10 @@ final class VoiceSession: ObservableObject {
         case consentRequired
         case noVertexProject
         case microphone
+        /// iOS Settings has the microphone off for the app.
+        case microphoneDenied
+        /// Today's minutes are used up.
+        case dailyLimit(minutes: Int)
         /// The audio engine couldn't start; its reason, for the user.
         case audio(String)
         /// Google refused the setup, the key or the model (close 1007/1008).
@@ -106,6 +110,10 @@ final class VoiceSession: ObservableObject {
                 String(localized: "Voice on Vertex AI needs your Google Cloud project. Add it in the voice settings.", comment: "Voice session error: Vertex AI needs a project ID")
             case .microphone:
                 String(localized: "The microphone isn't available.", comment: "Voice session error")
+            case .microphoneDenied:
+                String(localized: "WukongMind may not use the microphone.", comment: "Above the browser bar: why voice can't start. Beside it are Open Settings and Type instead")
+            case .dailyLimit(let minutes):
+                String(localized: "Today’s \(minutes) voice minutes are used up.", comment: "Above the browser bar: why voice can't start. Beside it are Change limit and Type instead")
             case .audio(let reason):
                 reason
             case .refused(let reason):
@@ -190,6 +198,9 @@ final class VoiceSession: ObservableObject {
     /// stays before the hand-off run it announced.
     var onTranscript: ((BrowserAgentMessage.Role, String, Date) -> Void)?
 
+    /// The note about the user's typed chat, asked for on every connection; nil when there is none or it may not be sent.
+    var chatRecord: (() -> String?)?
+
     let configuration: Configuration
     var timing = Timing()
     private let makeTransport: LiveTransportFactory
@@ -249,6 +260,10 @@ final class VoiceSession: ObservableObject {
     }
     private var pendingResponses: [PendingResponse] = []
     private var noteQueue: [String] = []
+    /// The chat note of this connection.
+    private var chatNote: String?
+    /// Audio or typed text of the user went out in this session.
+    private var userTookATurn = false
     private var briefingQueue: [VoiceBriefing] = []
     private var briefingSequence = 0
     private var comfortNoise: (start: Date, sent: Int)?
@@ -351,6 +366,9 @@ final class VoiceSession: ObservableObject {
                     frame: { [weak self] in self?.microphoneFrame($0) },
                     gate: { [weak self] in self?.captureGate(open: $0) }
                 )
+            } catch VoiceAudioEngine.Failure.microphoneDenied {
+                state = .failed(.microphoneDenied)
+                return
             } catch {
                 state = .failed((error as? LocalizedError)?.errorDescription.map(Failure.audio) ?? .microphone)
                 return
@@ -653,9 +671,12 @@ final class VoiceSession: ObservableObject {
         setupDone = true
         reconnectFailures = 0
         lastUsageTick = clock.now
+        // One that never went out on the last connection.
+        noteQueue.removeAll { $0 == chatNote }
+        chatNote = chatRecord?()
         let first = freshAt != nil && noteQueue.isEmpty && !context.hasSentPage
         // Context sent after the last handle is lost: send all of it again.
-        noteQueue.insert(contentsOf: context.fullContextNotes(), at: 0)
+        noteQueue.insert(contentsOf: (chatNote.map { [$0] } ?? []) + context.fullContextNotes(), at: 0)
         if first, let page = navigator?.pageContext { pageChanged(page) }
         state = .listening
         flushBriefings()
@@ -759,9 +780,11 @@ final class VoiceSession: ObservableObject {
             id: call.id, name: call.name, serial: serial, calledAt: now, turnAtCall: turnCompleteCount
         ))
         let eyesFree = eyesFree
+        // The user has not spoken yet, so the call can only come from what the chat note quotes.
+        let isUnasked = chatNote != nil && !userTookATurn
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let outcome = await self.tools.handle(call, eyesFree: eyesFree)
+            let outcome = isUnasked ? VoiceToolBridge.unaskedOutcome : await self.tools.handle(call, eyesFree: eyesFree)
             guard let index = self.pendingResponses.firstIndex(where: { $0.id == call.id && $0.serial == serial }) else { return }
             self.pendingResponses[index].outcome = outcome
             self.toolFinished(call, outcome: outcome, calledAt: now)
@@ -1037,6 +1060,7 @@ final class VoiceSession: ObservableObject {
         lastActivityAt = now
         heardThisTurn = true
         groundIfNeeded(text)
+        userTookATurn = true
         send(.text(text))
         awaitingReplySince = now
         updateState()
@@ -1054,6 +1078,7 @@ final class VoiceSession: ObservableObject {
         debugMicFramesSent += 1
         #endif
         sentAudioThisTurn = true
+        userTookATurn = true
         lastActivityAt = clock.now
         send(.audio(pcm))
     }
@@ -1071,6 +1096,7 @@ final class VoiceSession: ObservableObject {
         earlySpeech.forEach { send(.audio($0)) }
         earlySpeech = []
         sentAudioThisTurn = true
+        userTookATurn = true
         lastActivityAt = clock.now
         if !gateOpen { comfortNoise = (clock.now, 0) }
     }

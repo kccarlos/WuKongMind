@@ -219,7 +219,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
         let wholeFrame = any(app, "browserBar").frame, titleFrame = title.frame, ringFrame = ring.frame
         XCTAssertFalse(any(app, "voiceBand").exists)
 
-        pressBarItem(ring, duration: 1)
+        tapBarItem(ring)
         let band = any(app, "voiceBand")
         XCTAssertTrue(band.waitForExistence(timeout: 10), "No band around the bar.")
         XCTAssertTrue(wait(timeout: 5) { band.label.hasPrefix("listening") || band.label.hasPrefix("speaking") }, band.label)

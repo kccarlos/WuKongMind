@@ -5221,6 +5221,40 @@
         }
       }
     },
+    "Change limit" : {
+      "comment" : "Button beside the line that today's voice minutes are used up: opens the voice settings",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改上限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改上限"
+          }
+        }
+      }
+    },
+    "Chat" : {
+      "comment" : "Browser menu row and the edge that follows the finger: the chat with the Agent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天"
+          }
+        }
+      }
+    },
     "Clear browsing data" : {
       "localizations" : {
         "zh-Hans" : {
@@ -9910,6 +9944,23 @@
         }
       }
     },
+    "Ends voice" : {
+      "comment" : "Voice gestures page: what sliding left on the address bar does",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束语音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束語音"
+          }
+        }
+      }
+    },
     "Enter a @match rule, like https://*.example.org/*" : {
       "comment" : "Validation error when a @match rule text field is empty",
       "localizations" : {
@@ -11208,6 +11259,23 @@
         }
       }
     },
+    "Got it" : {
+      "comment" : "Closes the one-time tip about the gold ring",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "知道了"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "知道了"
+          }
+        }
+      }
+    },
     "Grants are the same." : {
       "comment" : "Update diff note when no @grant or @connect permissions changed",
       "localizations" : {
@@ -11429,23 +11497,6 @@
         }
       }
     },
-    "Hold to talk" : {
-      "comment" : "Accessibility hint of the browser bar Agent ring button",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按住以说话"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按住以說話"
-          }
-        }
-      }
-    },
     "Home" : {
       "comment" : "Title of a tab showing the Home start page\nTitle of the Home screen\nWhen WukongMind opens: always on Home",
       "localizations" : {
@@ -11556,6 +11607,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每次聊天回答可以閱讀多少已取得的討論內容。"
+          }
+        }
+      }
+    },
+    "How the gestures work" : {
+      "comment" : "Settings page: the four gestures of voice, each with a small moving picture",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手势怎么用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手勢怎麼用"
           }
         }
       }
@@ -12352,6 +12420,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "除非你使用代理伺服器或相容閘道，否則請保持不變。"
+          }
+        }
+      }
+    },
+    "Let go to open the chat" : {
+      "comment" : "On the edge that follows the finger while the gold ring is pulled far enough",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "松手打开聊天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放開就打開聊天"
           }
         }
       }
@@ -13159,6 +13244,23 @@
         }
       }
     },
+    "Microphone off" : {
+      "comment" : "Accessibility value of the gold ring: iOS Settings has the microphone off for the app",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麦克风已关"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麥克風已關"
+          }
+        }
+      }
+    },
     "Minimize results" : {
       "comment" : "Result cards over the page: shrink them to a small chip",
       "localizations" : {
@@ -13447,6 +13549,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已靜音"
+          }
+        }
+      }
+    },
+    "Mutes the microphone. Slide again to turn it on." : {
+      "comment" : "Voice gestures page: what sliding right on the address bar does",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "静音；再滑一次打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "靜音；再滑一次打開"
           }
         }
       }
@@ -15621,6 +15740,23 @@
         }
       }
     },
+    "Opens the chat, also while you talk" : {
+      "comment" : "Voice gestures page: what pulling the gold ring does",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开聊天，说话时也能拉"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開聊天，說話時也能拉"
+          }
+        }
+      }
+    },
     "Opens the drawer" : {
       "comment" : "Accessibility hint of the AI drawer's hint row over the bar",
       "localizations" : {
@@ -15667,6 +15803,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在瀏覽器中打開話題"
+          }
+        }
+      }
+    },
+    "Or pull the gold ring down" : {
+      "comment" : "Browser menu: below Chat, the quicker way, with the address bar at the top",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也可以往下拉金箍"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也可以往下拉金箍"
+          }
+        }
+      }
+    },
+    "Or pull the gold ring up" : {
+      "comment" : "Browser menu: below Chat, the quicker way",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也可以往上拉金箍"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也可以往上拉金箍"
           }
         }
       }
@@ -16634,6 +16804,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "僅取得貼文和回覆"
+          }
+        }
+      }
+    },
+    "Pull the gold ring down" : {
+      "comment" : "Voice gestures page: a gesture, with the address bar at the top",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往下拉金箍"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往下拉金箍"
+          }
+        }
+      }
+    },
+    "Pull the gold ring up" : {
+      "comment" : "Voice gestures page: a gesture",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往上拉金箍"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往上拉金箍"
           }
         }
       }
@@ -21127,6 +21331,23 @@
         }
       }
     },
+    "Slide left, all the way" : {
+      "comment" : "Voice gestures page: a gesture, after the same to the right",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往左滑到头"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往左滑到底"
+          }
+        }
+      }
+    },
     "Slot" : {
       "comment" : "Site inspector: picks which slot's last check to show",
       "localizations" : {
@@ -21316,6 +21537,23 @@
         }
       }
     },
+    "Start talking" : {
+      "comment" : "Browser bar: the gold ring with a microphone inside; a tap starts voice",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始说话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始說話"
+          }
+        }
+      }
+    },
     "Starting reading aloud" : {
       "localizations" : {
         "zh-Hans" : {
@@ -21344,6 +21582,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 WukongMind 中就目前頁面開始語音聊天。如果尚未設定語音，則打開語音設定。"
+          }
+        }
+      }
+    },
+    "Starts talking" : {
+      "comment" : "Voice gestures page: what tapping the gold ring does",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始说话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始說話"
           }
         }
       }
@@ -22683,6 +22938,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "點一下指令碼即可編輯、檢視歷史版本或匯出。向左滑動可刪除。"
+          }
+        }
+      }
+    },
+    "Tap the gold ring" : {
+      "comment" : "Voice gestures page: a gesture",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点金箍"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點金箍"
+          }
+        }
+      }
+    },
+    "Tap the gold ring to talk. Pull it down for the chat." : {
+      "comment" : "One-time tip above the browser bar after an update, with the address bar at the top",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点金箍说话，往下拉打开聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點金箍說話，往下拉打開聊天。"
+          }
+        }
+      }
+    },
+    "Tap the gold ring to talk. Pull it up for the chat." : {
+      "comment" : "One-time tip above the browser bar after an update",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点金箍说话，往上拉打开聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點金箍說話，往上拉打開聊天。"
           }
         }
       }
@@ -24195,6 +24501,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "今天"
+          }
+        }
+      }
+    },
+    "Today’s %lld voice minutes are used up." : {
+      "comment" : "Above the browser bar: why voice can't start. Beside it are Change limit and Type instead",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的 %lld 分钟语音用完了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的 %lld 分鐘語音用完了。"
+          }
+        }
+      }
+    },
+    "Today’s minutes are used up" : {
+      "comment" : "Accessibility value of the gold ring: the daily voice limit is reached",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的分钟用完了"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的分鐘用完了"
           }
         }
       }
@@ -26145,18 +26485,18 @@
         }
       }
     },
-    "Voice sends your audio, the title and host of each page you visit (never the full address) and page text when needed to Google Gemini Live, with your own Google Gemini or Vertex AI key. This setting is kept on this device." : {
+    "Voice sends your audio, the title and host of each page you visit (never the full address), page text when needed and recent typed chat to Google Gemini Live, with your own Google Gemini or Vertex AI key. This setting is kept on this device." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "语音会使用你自己的 Google Gemini 或 Vertex AI 密钥，将你的音频、所访问每个页面的标题和域名（从不发送完整网址）以及需要时的页面正文发送给 Google Gemini Live。此设置只保存在本设备上。"
+            "value" : "语音会使用你自己的 Google Gemini 或 Vertex AI 密钥，将你的音频、所访问每个页面的标题和域名（从不发送完整网址）、需要时的页面正文以及最近输入的聊天内容发送给 Google Gemini Live。此设置只保存在本设备上。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "語音會使用你自己的 Google Gemini 或 Vertex AI 金鑰，將你的音訊、造訪的每個頁面的標題和網域名稱（絕不傳送完整網址）以及需要時的頁面文字傳送給 Google Gemini Live。此設定只儲存在本裝置上。"
+            "value" : "語音會使用你自己的 Google Gemini 或 Vertex AI 金鑰，將你的音訊、造訪的每個頁面的標題和網域名稱（絕不傳送完整網址）、需要時的頁面文字以及最近輸入的聊天內容傳送給 Google Gemini Live。此設定只儲存在本裝置上。"
           }
         }
       }
@@ -27195,19 +27535,19 @@
         }
       }
     },
-    "Your microphone audio and the page → Google Gemini Live" : {
+    "Your microphone audio, the page and recent chat → Google Gemini Live" : {
       "comment" : "Settings › Data & privacy: where live voice sends data",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的麦克风音频与页面内容 → Google Gemini Live"
+            "value" : "你的麦克风音频、页面内容和最近的聊天 → Google Gemini Live"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的麥克風音訊與頁面內容 → Google Gemini Live"
+            "value" : "你的麥克風音訊、頁面內容和最近的聊天 → Google Gemini Live"
           }
         }
       }
@@ -29003,6 +29343,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只保留最近 %lld 個舊版本。可在腳本設定裡更改。"
+          }
+        }
+      }
+    },
+    "While muted, voice can’t hear you: turn the microphone on by hand." : {
+      "comment" : "Voice gestures page: footer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "静音以后它听不见你，要用手打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "靜音以後它聽不見你，要用手打開。"
+          }
+        }
+      }
+    },
+    "While you talk, slide right on the address bar, all the way" : {
+      "comment" : "Voice gestures page: a gesture",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "说话时，在地址栏上往右滑到头"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "說話時，在網址列上往右滑到底"
+          }
+        }
+      }
+    },
+    "WukongMind may not use the microphone." : {
+      "comment" : "Above the browser bar: why voice can't start. Beside it are Open Settings and Type instead",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有允许使用麦克风。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有允許使用麥克風。"
           }
         }
       }

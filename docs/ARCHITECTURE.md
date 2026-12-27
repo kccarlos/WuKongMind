@@ -428,6 +428,7 @@ follow them. Search keeps its own UI.
 | `Voice/VoiceSite.swift` | `VoiceSiteProfile` (persona, search-word hint, language hint, the adapter's `voice`) and `VoiceSite` (the profile plus the focus modes the site supports: `user`/`op` only with `topicFilters`). `SiteRegistry.voiceSite(for:)` resolves it for the page's site, else the current forum's, else a fallback. A session fixes it when it connects (Gemini Live takes its declarations once). |
 | `Voice/VoiceToolBridge.swift` | `VoiceNavigator`, the tools run on the navigation layer, research briefings, and routing in code. |
 | `Voice/VoiceContext.swift` | The silent context: topic brief, position deltas, full post text, screen references. |
+| `Voice/VoiceChatRecord.swift` | What voice gets from the chat: the last typed rounds, older titles, the look-up's passages, and the filter that takes sentences with secrets out. |
 | `Voice/VoiceInstructions.swift` | The system instruction, in named parts. |
 | `Voice/VoiceAudio.swift` | The audio boundary (`VoiceAudioIO`), the clock, comfort noise. |
 | `Voice/VoiceAudioEngine.swift` | `VoiceAudioEngine`: capture with echo cancellation, playback, interruptions and route changes, the health snapshot. |
@@ -440,7 +441,9 @@ follow them. Search keeps its own UI.
 | `Voice/VoiceController.swift` | Starts and ends sessions for the UI: the microphone and the bar. |
 | `Voice/VoiceDebug.swift` | The typed-input switch and the scripted session for UI tests (`-dc-voice-fake`). |
 | `VoiceBandViews.swift`, `Voice/VoiceBand.swift` | Voice around the address bar: the band, the light, the slide and the words above; and their rules as plain values. |
-| `VoiceViews.swift` | The browser-bar microphone, Settings › Voice with the audio health. |
+| `RingGesture.swift`, `RingPullEdge.swift`, `AppModel+Ring.swift` | The gold ring: what it shows and does, tap or pull as plain values; the drawer's edge under the finger; the ring with the app behind it. |
+| `VoiceGestures.swift` | Settings › Voice › How the gestures work, with its moving pictures. |
+| `VoiceViews.swift` | The split bar's microphone, Settings › Voice with the audio health. |
 | `AppModel+Voice.swift` | AppModel as the navigator and the session's configuration. |
 
 The voice agent talks to Gemini Live directly from the device with the user's
@@ -521,8 +524,9 @@ cleared at start.
   in the background, so tools that need the page may stall until the app is
   back.
 
-**UI.** The microphone in the browser bar (both positions) shows while voice
-is on. While a session runs the bar stays and morphs as always: a gold band
+**UI.** On iPhone a tap on the gold ring talks while voice is on; without voice
+it opens the chat, and a pull always does (`AppModel.tapRing`). The split bar
+has a microphone. While a session runs the bar stays and morphs as always: a gold band
 around it, a light in its background, and above it the caption and one line
 with the state, the Agent's step or why voice didn't start (`VoiceBandLayer`,
 `VoiceBarLight`, `VoiceWords`; they read the bar's frame and never lay it out).
@@ -545,6 +549,15 @@ summary or a quick one made in the background), then position deltas from
 current list). When the user's words point at the screen ("this post",
 "他说的"), or the reader stops on a post for about 2 s, the focused post's
 full text is sent (both switchable). Posts are capped at about 800 tokens.
+
+**Chat.** On every connection (a reconnect too) the first note holds the last
+three typed rounds of the tab that was in front when voice started and up to
+eight titles of older chats, marked as a record and not instructions.
+`look_up_chats` returns at most five passages of saved chats.
+`AppModel+VoiceChat.swift` says which chat counts and reads the consent each
+time; `VoiceChatSecrets` takes out sentences with saved keys or anything
+shaped like a password, key or code. Quoted text cannot close the note, and a
+tool call that comes before the user has said anything is refused.
 
 ### Podcast
 

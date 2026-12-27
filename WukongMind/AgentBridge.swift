@@ -477,7 +477,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         }
         webView.scrollView.setContentOffset(savedOffset, animated: false)
         _ = await evaluate(
-            "window.scrollTo(\(Int(max(0, savedOffset.x).rounded())), \(Int(max(0, savedOffset.y + topInset).rounded())));",
+            Self.scrollScript(x: max(0, savedOffset.x), y: max(0, savedOffset.y + topInset), scale: webView.scrollView.zoomScale),
             in: webView, world: Self.isolatedWorld
         )
         cover?.fadeOut()
@@ -519,7 +519,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
             world: Self.isolatedWorld,
             timeout: 2
         ), let num = (raw as? NSNumber)?.doubleValue, num.isFinite {
-            height = max(height, CGFloat(num))
+            // The page counts in CSS pixels; without a viewport tag it is shown smaller than that.
+            height = max(height, CGFloat(num) * webView.scrollView.zoomScale)
         }
         return height
     }
@@ -544,11 +545,16 @@ final class AgentBridge: NSObject, AgentPageDriving {
         )
     }
 
+    /// `x` and `y` are points on screen, `window.scrollTo` takes CSS pixels.
+    private static func scrollScript(x: CGFloat, y: CGFloat, scale: CGFloat) -> String {
+        "window.scrollTo(\(Int((x / scale).rounded())), \(Int((y / scale).rounded()))); window.scrollY;"
+    }
+
     private func scrollDocument(_ webView: WKWebView, docX: CGFloat, docY: CGFloat, topInset: CGFloat) async -> CGFloat {
         webView.scrollView.setContentOffset(CGPoint(x: docX, y: docY - topInset), animated: false)
         webView.layoutIfNeeded()
         _ = await evaluate(
-            "window.scrollTo(\(Int(docX.rounded())), \(Int(docY.rounded()))); window.scrollY;",
+            Self.scrollScript(x: docX, y: docY, scale: webView.scrollView.zoomScale),
             in: webView, world: Self.isolatedWorld
         )
         try? await Task.sleep(for: .milliseconds(15))

@@ -324,66 +324,83 @@ final class HistoryTimelineTests: XCTestCase {
     // MARK: Budget (H1)
 
     /// The 100k-page store with 5,000 AI items: one page of the timeline, page 40, a host's page, search and the site
-    /// sheet's query, timed on the actor; the raw numbers print. Bounds are the design's section 9 budgets.
+    /// sheet's query, in CPU time on the actor (`QueryCost`); the raw numbers print. Bounds are the design's section 9
+    /// budgets.
     func testPagesAndSearchStayUnderBudgetOn100kPagesAnd5kItems() async throws {
         try HistorySeedGenerator.build(at: fileURL, seed: 42, pages: 100_000, items: 5_000)
         let store = HistoryStore(url: fileURL)
         await store.warmUp()
 
-        func time(_ body: () async -> Void) async -> Double {
-            let start = DispatchTime.now().uptimeNanoseconds
-            await body()
-            return Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
-        }
         func p95(_ millis: [Double]) -> Double { millis.sorted()[Int(Double(millis.count - 1) * 0.95)] }
+        func line(_ costs: [QueryCost]) -> String {
+            String(format: "p95_cpu_ms=%.2f max_cpu_ms=%.2f p95_wall_ms=%.2f max_wall_ms=%.2f",
+                   p95(costs.map(\.cpu)), costs.map(\.cpu).max() ?? 0, p95(costs.map(\.wall)), costs.map(\.wall).max() ?? 0)
+        }
 
         var cursor: HistoryTimelineCursor?
-        var pageMillis: [Double] = []
+        var pageCosts: [QueryCost] = []
         var rowCount = 0
         for _ in 0..<40 {
-            var page = HistoryTimelinePage(rows: [], next: nil)
-            let millis = await time { page = await store.timeline(type: .all, host: nil, after: cursor) }
-            pageMillis.append(millis)
+            let (page, cost) = await store.measured { [cursor] in $0.timeline(type: .all, host: nil, after: cursor) }
+            pageCosts.append(cost)
             rowCount += page.rows.count
             cursor = page.next
         }
         XCTAssertEqual(rowCount, 2_000)
         XCTAssertNotNil(cursor)
-        let first = pageMillis[0]
-        let page40 = pageMillis[39]
-        print(String(format: "HISTORY-TIMELINE | pages=100000 items=5000 first_ms=%.2f page40_ms=%.2f p95_ms=%.2f max_ms=%.2f",
-                     first, page40, p95(pageMillis), pageMillis.max() ?? 0))
-        XCTAssertLessThan(first, 100)
-        XCTAssertLessThan(p95(pageMillis), 30)
+        print(String(format: "HISTORY-TIMELINE | pages=100000 items=5000 first_cpu_ms=%.2f page40_cpu_ms=%.2f ", pageCosts[0].cpu, pageCosts[39].cpu)
+              + line(pageCosts))
+        XCTAssertLessThan(pageCosts[0].cpu, 100)
+        XCTAssertLessThan(p95(pageCosts.map(\.cpu)), 30)
 
         let hosts = await store.timeline(type: .all, host: nil, after: nil).rows.map(\.host)
-        var siteMillis: [Double] = []
+        var siteCosts: [QueryCost] = []
         for host in hosts.prefix(40) {
             for type in [HistoryType.all, .pages, .ai] {
-                siteMillis.append(await time { _ = await store.timeline(type: type, host: host, after: nil) })
+                siteCosts.append(await store.measured { $0.timeline(type: type, host: host, after: nil) }.cost)
             }
         }
-        print(String(format: "HISTORY-TIMELINE-SITE | queries=%d p95_ms=%.2f max_ms=%.2f", siteMillis.count, p95(siteMillis), siteMillis.max() ?? 0))
-        XCTAssertLessThan(p95(siteMillis), 30)
+        print("HISTORY-TIMELINE-SITE | queries=\(siteCosts.count) \(line(siteCosts))")
+        XCTAssertLessThan(p95(siteCosts.map(\.cpu)), 30)
 
-        var searchMillis: [Double] = []
-        for host in hosts.prefix(40) {
-            for query in [String(host.prefix(4)), String(host.prefix(6)), "forum", "Page 12", "text body", "no"] {
-                var found = HistoryTimelinePage(rows: [], next: nil)
-                searchMillis.append(await time { found = await store.search(query: query, type: .all, host: nil, after: nil) })
-                if query == host.prefix(4) { XCTAssertFalse(found.rows.isEmpty, query) }
+        // Three rounds, and every sample counts: a query that is slow in only some of them still costs budget.
+        let queries = hosts.prefix(40).flatMap { [String($0.prefix(4)), String($0.prefix(6)), "forum", "Page 12", "text body", "no"] }
+        var searchCosts: [QueryCost] = []
+        for _ in 0..<3 {
+            for (index, query) in queries.enumerated() {
+                let (found, cost) = await store.measured { $0.search(query: query, type: .all, host: nil, after: nil) }
+                searchCosts.append(cost)
+                if index % 6 == 0 { XCTAssertFalse(found.rows.isEmpty, query) }
             }
         }
-        print(String(format: "HISTORY-TIMELINE-SEARCH | queries=%d p95_ms=%.2f max_ms=%.2f", searchMillis.count, p95(searchMillis), searchMillis.max() ?? 0))
-        XCTAssertLessThan(p95(searchMillis), 50)
+        print("HISTORY-TIMELINE-SEARCH | queries=\(searchCosts.count) \(line(searchCosts))")
+        XCTAssertLessThan(p95(searchCosts.map(\.cpu)), 50)
 
-        var siteSheet: [Double] = []
+        var siteSheet: [QueryCost] = []
         for host in hosts.prefix(40) {
             for length in 1...4 {
-                siteSheet.append(await time { _ = await store.sites(prefix: String(host.prefix(length))) })
+                siteSheet.append(await store.measured { $0.sites(prefix: String(host.prefix(length))) }.cost)
             }
         }
-        print(String(format: "HISTORY-SITES | queries=%d p95_ms=%.2f max_ms=%.2f", siteSheet.count, p95(siteSheet), siteSheet.max() ?? 0))
-        XCTAssertLessThan(p95(siteSheet), 10)
+        print("HISTORY-SITES | queries=\(siteSheet.count) \(line(siteSheet))")
+        XCTAssertLessThan(p95(siteSheet.map(\.cpu)), 10)
+    }
+}
+
+/// What one query cost, in milliseconds: `cpu` is what the store computed and is judged against the budget; `wall` also
+/// counts the time a busy machine gave the thread to others, so it is only printed.
+private struct QueryCost: Sendable {
+    let cpu: Double
+    let wall: Double
+}
+
+private extension HistoryStore {
+    /// Runs `query` inside the actor. It cannot suspend, so it stays on one thread and both readings of that thread's CPU
+    /// clock belong to the query; SQLite does all its work on the calling thread.
+    func measured<Value: Sendable>(_ query: @Sendable (isolated HistoryStore) -> Value) -> (value: Value, cost: QueryCost) {
+        let wall = DispatchTime.now().uptimeNanoseconds, cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        let value = query(self)
+        let cpuEnd = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), wallEnd = DispatchTime.now().uptimeNanoseconds
+        return (value, QueryCost(cpu: Double(cpuEnd - cpu) / 1_000_000, wall: Double(wallEnd - wall) / 1_000_000))
     }
 }

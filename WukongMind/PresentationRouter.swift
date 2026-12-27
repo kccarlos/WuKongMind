@@ -302,6 +302,26 @@ final class PresentationRouter: ObservableObject {
         UserDefaults.standard.set(true, forKey: Self.summarizeTipKey)
     }
 
+    /// The one-time tip for people who update: a tap on the gold ring talks now, and the chat is a pull. Someone new
+    /// never sees it.
+    @Published private(set) var ringTipPending = false
+
+    /// At launch. `isUpdate`: the walkthrough was done before, so the app was here already.
+    func prepareRingTip(isUpdate: Bool, in defaults: UserDefaults = .standard) {
+        let seen = defaults.bool(forKey: Self.ringTipKey)
+        ringTipPending = isUpdate && !seen
+        if !isUpdate, !seen { ringTipShown(in: defaults) }
+    }
+
+    /// On screen: it stays until it is closed or the ring is used, but does not come again at the next launch.
+    func ringTipShown(in defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: Self.ringTipKey)
+    }
+
+    func ringTipDone() {
+        if ringTipPending { ringTipPending = false }
+    }
+
     #if DEBUG
     /// After the launch arguments reset or set the tips.
     func reloadSummarizeTip() {
@@ -396,6 +416,7 @@ final class PresentationRouter: ObservableObject {
     /// summary.
     static let summarizeTipKey = "dc.tipSummarizeShown"
     static let citationTipKey = "dc.tipCitationShown"
+    static let ringTipKey = "dc.tipRingShown"
     /// "This topic / Whole forum" the first time the Ask box is focused (§5).
     static let tipKeys = [summarizeTipKey, citationTipKey]
 }
@@ -853,6 +874,12 @@ extension AppModel {
             keys.forEach { UserDefaults.standard.set(true, forKey: $0) }
         }
         router.reloadSummarizeTip()
+        // Pictures and UI tests show the ring's tip only when they ask for it: `-dc-ring-tip`.
+        if arguments.contains("-dc-ring-tip") {
+            UserDefaults.standard.removeObject(forKey: PresentationRouter.ringTipKey)
+        } else if arguments.contains(where: { $0.hasPrefix("-dc-") || $0.hasPrefix("-ui-test-") }) {
+            UserDefaults.standard.set(true, forKey: PresentationRouter.ringTipKey)
+        }
     }
 
     /// UI tests: a root presentation of each kind while the drawer is up.

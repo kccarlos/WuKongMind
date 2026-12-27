@@ -360,6 +360,14 @@ final class VoiceToolBridge {
     var registryBuilder: ((BrowseToolContext) -> ToolRegistry)?
     /// Checked before a voice-triggered tool sends content to an undecided provider.
     var authorizeProvider: (@MainActor @Sendable (AIProvider, String) async throws -> Void)?
+    /// Passages of the user's older chats for `look_up_chats`; nil from it when they may not be read. Without it the
+    /// tool is not declared.
+    var lookUpChats: ((String) -> [VoiceChatPassage]?)?
+    /// The answer to a call made before the user said anything.
+    static let unaskedOutcome = VoiceToolOutcome(
+        response: ["status": "unavailable", "shown": "Nothing was done.", "message": "The user has not asked for anything yet. Say nothing and wait for them."],
+        scheduling: .silent
+    )
     /// The names the session declared when it connected; a call outside them
     /// is refused, even after a resume (spike Q2). Nil until declared.
     private(set) var declaredNames: Set<String>?
@@ -379,7 +387,7 @@ final class VoiceToolBridge {
     /// their declarations.
     func declare(for _: VoiceSite = SiteRegistry.standard.voiceFallback) -> [GeminiLive.FunctionDeclaration] {
         let (_, registry) = makeRegistry(eyesFree: false)
-        declarations = VoiceDeclarations.all(registry: registry)
+        declarations = VoiceDeclarations.all(registry: registry) + (lookUpChats == nil ? [] : [VoiceChatLookUp.declaration])
         declaredNames = Set(declarations.map(\.name))
         return declarations
     }
@@ -401,6 +409,10 @@ final class VoiceToolBridge {
     private func perform(_ call: GeminiLive.FunctionCall, eyesFree: Bool) async -> VoiceToolOutcome {
         if let declaredNames, !declaredNames.contains(call.name) {
             return refusal("There is no tool called \(call.name).")
+        }
+        if call.name == VoiceChatLookUp.name {
+            guard let passages = lookUpChats?(call.args["words"]?.textValue ?? "") else { return refusal("The older chats may not be read.") }
+            return VoiceToolOutcome(response: VoiceChatLookUp.response(passages), scheduling: .whenIdle)
         }
         if let tool = VoiceTool(rawValue: call.name) {
             switch tool {

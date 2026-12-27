@@ -210,6 +210,8 @@ struct SettingsDestination: View {
             SettingsWatchedPage(app: app).toggleStyle(DCSwitchStyle())
         case .voice:
             SettingsVoicePage(app: app, voice: app.voice).toggleStyle(DCSwitchStyle())
+        case .gestures:
+            SettingsGesturesPage(app: app)
         case .browser:
             SettingsBrowserPage(app: app).toggleStyle(DCSwitchStyle())
         case .data:

@@ -7,10 +7,12 @@ final class DockTests: XCTestCase {
     private func layer(
         drawer: Bool = false,
         voice: Bool = false,
+        needsYou: Bool = false,
         answer: Bool = false,
+        tip: Bool = false,
         hint: DrawerHint.Row? = nil
     ) -> BottomLayer {
-        BottomLayer.resolve(drawerOpen: drawer, voiceShowing: voice, answerReady: answer, hint: hint)
+        BottomLayer.resolve(drawerOpen: drawer, voiceShowing: voice, needsYou: needsYou, answerReady: answer, ringTip: tip, hint: hint)
     }
 
     private let newReplies = DrawerHint.Row(action: .checkNew(12), isTip: false)
@@ -26,6 +28,16 @@ final class DockTests: XCTestCase {
 
     func testAnOpenDrawerHidesEverythingElse() {
         XCTAssertEqual(layer(drawer: true, voice: true, answer: true), .drawer)
+    }
+
+    /// The ring talks while the Agent waits or has answered, so a row above the bar opens the chat.
+    func testTheAgentsRowsStandAboveTheBar() {
+        XCTAssertEqual(layer(needsYou: true), .barWithNeedsYou)
+        XCTAssertEqual(layer(needsYou: true, answer: true, tip: true, hint: newReplies), .barWithNeedsYou)
+        XCTAssertEqual(layer(answer: true, tip: true), .barWithAnswerReady)
+        XCTAssertEqual(layer(tip: true, hint: newReplies), .barWithRingTip)
+        XCTAssertEqual(layer(voice: true, needsYou: true, tip: true), .barWithVoice)
+        XCTAssertEqual(layer(drawer: true, needsYou: true, tip: true), .drawer)
     }
 
     /// voice > Answer ready > hint > bar; the drawer above all.

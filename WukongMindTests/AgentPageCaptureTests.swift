@@ -199,7 +199,11 @@ final class AgentPageCaptureTests: XCTestCase {
                 let bands = (1...10).map { i in
                     #"<div style="height:900px;background:hsl(\#(i * 33),70%,35%);color:#fff;font:bold 28px sans-serif">Phone Band \#(i)</div>"#
                 }.joined()
-                body = "<!doctype html><html><body style='margin:0'>\(bands)</body></html>"
+                body = "<!doctype html><html><head><meta name='viewport' content='width=device-width'></head><body style='margin:0'>\(bands)</body></html>"
+            case "/bands", "/bands-no-viewport":
+                let bands = AgentPageCaptureTests.bandColours.map { #"<div style="height:300px;background:rgb(\#($0.r),\#($0.g),\#($0.b))"></div>"# }.joined()
+                let viewport = path == "/bands" ? "<meta name='viewport' content='width=device-width'>" : ""
+                body = "<!doctype html><html><head>\(viewport)</head><body style='margin:0'>\(bands)</body></html>"
             case "/article":
                 let prose = String(repeating: "Readable forum article paragraph with plenty of words for page feedback. ", count: 20)
                 body = """
@@ -222,6 +226,9 @@ final class AgentPageCaptureTests: XCTestCase {
         }
     }
 
+    private nonisolated static let bandColours: [(r: Int, g: Int, b: Int)] = [
+        (200, 40, 40), (40, 160, 40), (40, 40, 200), (180, 140, 20), (140, 40, 160), (20, 150, 160), (90, 60, 30)
+    ]
     private static let sharedDataStore = WKWebsiteDataStore.nonPersistent()
     private var server: CaptureFixtureServer!
     private var browser: ForumBrowserModel!
@@ -441,7 +448,7 @@ final class AgentPageCaptureTests: XCTestCase {
         host.addSubview(browser.webView)
         browser.webView.frame = rect
         browser.webView.layoutIfNeeded()
-        _ = try await browser.agentBridge.load(server.baseURL.appendingPathComponent("tall"), wait: true, timeout: 10)
+        let load = try await browser.agentBridge.load(server.baseURL.appendingPathComponent("tall"), wait: true, timeout: 10)
         let magenta = UIView(frame: rect)
         magenta.backgroundColor = UIColor(red: 1, green: 0, blue: 1, alpha: 1)
         host.addSubview(magenta)
@@ -461,8 +468,9 @@ final class AgentPageCaptureTests: XCTestCase {
             if cancelsWhenLaid { capture?.cancel() }
         }
         capture = Task { try? await registry.dispatch(toolName: "screenshot", arguments: ["area": .string("full_page")]) }
-        _ = await capture?.value
-        XCTAssertEqual(laid.count, 1, "the capture laid no picture, or more than one")
+        let started = ContinuousClock.now
+        let first = await capture?.value
+        XCTAssertEqual(laid.count, 1, "the capture laid no picture, or more than one; it said \(first?.output ?? "nothing") after \(started.duration(to: .now)); \(load)")
         XCTAssertEqual(host.subviews, before, "a cancelled capture left its picture on the web view")
 
         laid = []
@@ -471,6 +479,9 @@ final class AgentPageCaptureTests: XCTestCase {
         XCTAssertEqual(laid.count, 1)
         XCTAssertTrue(laid.allSatisfy { $0.isPicture && $0.aboveWebView && $0.offset == restingOffset }, "\(laid)")
         let data = try XCTUnwrap(Data(base64Encoded: shot.images[0].data))
+        let picture = XCTAttachment(data: data, uniformTypeIdentifier: "public.jpeg")
+        picture.name = "full-page"
+        add(picture)
         let image = try XCTUnwrap(UIImage(data: data)?.cgImage)
         let pixels = try XCTUnwrap(image.dataProvider?.data as Data?)
         let bytesPerPixel = image.bitsPerPixel / 8
@@ -505,6 +516,46 @@ final class AgentPageCaptureTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertEqual(host.subviews, before, "the capture's cover stayed on the web view")
+    }
+
+    /// A page without a viewport tag is laid out 980 px wide and shown smaller. Its capture is as tall as the page on
+    /// screen, holds every band to the last one, and leaves the page where it was, like that of a page with the tag.
+    func testFullPageCaptureEndsWithThePageWithAndWithoutAViewportTag() async throws {
+        let rect = CGRect(x: 0, y: 0, width: 700, height: 300)
+        window?.frame = rect
+        window?.rootViewController?.view.frame = rect
+        browser.webView.frame = rect
+        browser.webView.layoutIfNeeded()
+        let registry = makeRegistry(supportsImageInput: true)
+        let scroll = browser.webView.scrollView
+        for (path, height) in [("bands", 2_100), ("bands-no-viewport", 1_500)] {
+            let load = try await browser.agentBridge.load(server.baseURL.appendingPathComponent(path), wait: true, timeout: 60)
+            guard load.failure == nil, !load.timedOut else { return XCTFail("\(path) did not load: \(load)") }
+            let deadline = ContinuousClock.now + .seconds(30)
+            while abs(scroll.contentSize.height - CGFloat(height)) > 2 {
+                guard ContinuousClock.now < deadline else { return XCTFail("\(path) is \(scroll.contentSize) on screen") }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            scroll.setContentOffset(CGPoint(x: 0, y: 200), animated: false)
+
+            let shot = try await registry.dispatch(toolName: "screenshot", arguments: ["area": .string("full_page")])
+            XCTAssertEqual(shot.resultSummary, "700×\(height) pt", path)
+            guard let jpeg = shot.images.first else { XCTFail("\(path): \(shot.output)"); continue }
+            let image = try XCTUnwrap(UIImage(data: XCTUnwrap(Data(base64Encoded: jpeg.data)))?.cgImage)
+            let pixels = try XCTUnwrap(image.dataProvider?.data as Data?)
+            // The first, middle and last tenth of each band.
+            for (band, want) in Self.bandColours.enumerated() {
+                for part in [0.1, 0.5, 0.9] {
+                    let row = Int((Double(band) + part) / Double(Self.bandColours.count) * Double(image.height))
+                    let at = row * image.bytesPerRow + image.width / 2 * (image.bitsPerPixel / 8)
+                    let got = (r: Int(pixels[at]), g: Int(pixels[at + 1]), b: Int(pixels[at + 2]))
+                    XCTAssertLessThan(abs(got.r - want.r) + abs(got.g - want.g) + abs(got.b - want.b), 45, "\(path) band \(band + 1) at \(part): \(got) vs \(want)")
+                }
+            }
+            // A snapshot comes after the scroll back has reached the view.
+            _ = try await registry.dispatch(toolName: "screenshot", arguments: [:])
+            XCTAssertEqual(scroll.contentOffset.y, 200, accuracy: 1, "\(path) was not left where it was")
+        }
     }
 
     /// The cover blocks touches under it and is not laid for a web view that is not on screen.

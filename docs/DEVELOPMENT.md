@@ -578,6 +578,8 @@ runs are labeled as Apple Intelligence runs and it is the selected provider.
 | `-dc-fixture-model <url>` | Points Ollama at a local fixture `/api/chat` server and selects it for Summaries and Agent in memory (nothing saved to disk). |
 | `-dc-show-switcher` | Opens the forum switcher. |
 | `-dc-voice-fake` | Voice without a key, microphone or network: a scripted Gemini Live session (`Voice/VoiceDebug.swift`) and silent audio. |
+| `-dc-voice-mic-denied` | With `-dc-voice-fake`: the microphone is refused, so the gold ring is struck out. |
+| `-dc-ring-tip` | Shows the gold ring's one-time tip again. Other `-dc-` launches never show it. |
 | `-dc-add-forum` | Opens the Add forum sheet. |
 | `-dc-bar top\|bottom` | Browser bar position for this launch. |
 | `-dc-content-blocking off` | Turns ad and tracker blocking off for this launch (settings unchanged). Blocking is off by default; turn it on in Settings › Browser or from the address-bar shield. |
@@ -599,7 +601,7 @@ runs are labeled as Apple Intelligence runs and it is the selected provider.
 | `-dc-scroll-bottom`, `-dc-focus` | Walkthrough: scroll to the bottom / focus the key field. |
 | `-dc-skip-onboarding` | Marks the walkthrough done. |
 | `-dc-no-animations` | Turns animations off. `DCUITestCase.launch` adds it to every UI test (a suite whose subject is an animation overrides `disablesAnimations`). |
-| `-dc-show-settings <page>` | Presents Settings: `root`, or a page: `provider` (AI models), `sync`, `forums`, `summaries`, `agent`, `watched`, `browser`, `data`, `help`, `sharing`, `about`, `acknowledgements`. |
+| `-dc-show-settings <page>` | Presents Settings: `root`, or a page: `provider` (AI models), `sync`, `forums`, `summaries`, `agent`, `watched`, `browser`, `voice`, `gestures`, `data`, `help`, `sharing`, `about`, `acknowledgements`. |
 | `-dc-panel-settings [page]` | Opens Settings (a sheet) once the page is up, on that sub-page if given. |
 
 ### Sync
