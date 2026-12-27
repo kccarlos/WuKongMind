@@ -336,7 +336,7 @@ struct AIDataFlowSection: View {
             }
             flowRow(
                 title: String(localized: "Live voice", comment: "Settings › Data & privacy: live voice"),
-                detail: String(localized: "Your microphone audio and the page → Google Gemini Live", comment: "Settings › Data & privacy: where live voice sends data"),
+                detail: String(localized: "Your microphone audio, the page and recent chat → Google Gemini Live", comment: "Settings › Data & privacy: where live voice sends data"),
                 value: agreedText(VoiceProvider.allCases.compactMap { VoiceConsent.date($0, in: app.settings) }.max())
             )
             Link(destination: AppVersion.privacyPolicyURL) {

@@ -2605,6 +2605,12 @@ final class AppModel: ObservableObject {
         sourceCount > 0 || text.trimmingCharacters(in: .whitespacesAndNewlines).count >= savedAnswerMinimumLength
     }
 
+    /// The rule for a turn with these forum results: every Markdown link then cites a source, on whichever site it is.
+    static func shouldSaveAnswer(text: String, shapes: [ForumShape]) -> Bool {
+        let cited = shapes.isEmpty ? [] : AgentSources.extract(from: text, visits: [], parse: .init { _ in nil })
+        return shouldSaveAnswer(text: text, sourceCount: cited.count)
+    }
+
     /// Saves one Agent turn's final answer as an `AgentRun` record (see
     /// design-one-loop "Agent answers in History"): the question, the answer
     /// and its sources, with the visited topics so retention keeps them. The
@@ -2632,7 +2638,7 @@ final class AppModel: ObservableObject {
                 .prefix(SavedSource.limit).map(SavedSource.init)
         }
         // Only cited Markdown links count; topics read but not linked are listed, not "sources".
-        guard Self.shouldSaveAnswer(text: text, sourceCount: sources.filter(\.cited).count) else { return nil }
+        guard Self.shouldSaveAnswer(text: text, shapes: answer.shapes) else { return nil }
 
         var run = AgentRun(
             siteURL: siteURL, goal: answer.question, provider: answer.provider, model: answer.model, origin: answer.origin

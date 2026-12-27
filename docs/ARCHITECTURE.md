@@ -428,6 +428,7 @@ follow them. Search keeps its own UI.
 | `Voice/VoiceSite.swift` | `VoiceSiteProfile` (persona, search-word hint, language hint, the adapter's `voice`) and `VoiceSite` (the profile plus the focus modes the site supports: `user`/`op` only with `topicFilters`). `SiteRegistry.voiceSite(for:)` resolves it for the page's site, else the current forum's, else a fallback. A session fixes it when it connects (Gemini Live takes its declarations once). |
 | `Voice/VoiceToolBridge.swift` | `VoiceNavigator`, the tools run on the navigation layer, research briefings, and routing in code. |
 | `Voice/VoiceContext.swift` | The silent context: topic brief, position deltas, full post text, screen references. |
+| `Voice/VoiceChatRecord.swift` | What voice gets from the chat: the last typed rounds, older titles, the look-up's passages, and the filter that takes sentences with secrets out. |
 | `Voice/VoiceInstructions.swift` | The system instruction, in named parts. |
 | `Voice/VoiceAudio.swift` | The audio boundary (`VoiceAudioIO`), the clock, comfort noise. |
 | `Voice/VoiceAudioEngine.swift` | `VoiceAudioEngine`: capture with echo cancellation, playback, interruptions and route changes, the health snapshot. |
@@ -548,6 +549,15 @@ summary or a quick one made in the background), then position deltas from
 current list). When the user's words point at the screen ("this post",
 "他说的"), or the reader stops on a post for about 2 s, the focused post's
 full text is sent (both switchable). Posts are capped at about 800 tokens.
+
+**Chat.** On every connection (a reconnect too) the first note holds the last
+three typed rounds of the tab that was in front when voice started and up to
+eight titles of older chats, marked as a record and not instructions.
+`look_up_chats` returns at most five passages of saved chats.
+`AppModel+VoiceChat.swift` says which chat counts and reads the consent each
+time; `VoiceChatSecrets` takes out sentences with saved keys or anything
+shaped like a password, key or code. Quoted text cannot close the note, and a
+tool call that comes before the user has said anything is refused.
 
 ### Podcast
 

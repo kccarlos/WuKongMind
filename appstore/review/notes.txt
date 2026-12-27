@@ -34,7 +34,7 @@ LOGIN (4.8)
 No app login. Any website sign-in button (e.g. "Continue with Google") belongs to the website. Account deletion does not apply.
 
 DATA (5.1.1, 5.1.2)
-Page content and questions go directly to the user's chosen AI provider after per-provider explicit consent. Live voice sends microphone audio to Google Gemini while active, after separate consent. Optional iCloud sync uses the user's private CloudKit database. We receive no data.
+Page content and questions go directly to the user's chosen AI provider after per-provider explicit consent. Live voice sends microphone audio to Google Gemini while active, after separate consent; it may also send recent typed chat. Optional iCloud sync uses the user's private CloudKit database. We receive no data.
 
 BACKGROUND MODES (2.5.4)
 audio: Read aloud continues in the background; live voice runs in the foreground only and ends automatically on background. fetch: refreshes followed discussions (at most every 30 min). remote-notification: silent CloudKit sync pushes (CloudKit builds only).

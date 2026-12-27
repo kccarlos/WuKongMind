@@ -1,0 +1,54 @@
+import Foundation
+
+// MARK: - Which chat live voice may see
+//
+// - The chat of the tab in front when voice starts. Changing tabs does not send another tab's chat, and New
+//   conversation or closing the tab ends it: a reconnect then sends none of its rounds.
+// - Older chats are the finished records in History, so one deleted there is gone here too.
+// - An answer that was saved to History and deleted from there is left out, also while its tab still shows it.
+// - The consent is read again for every note and look-up. The app has no private browsing.
+
+extension AppModel {
+    /// Gives `session` the chat, for as long as the consent for its endpoint stands.
+    func attachChat(to session: VoiceSession) {
+        let provider: VoiceProvider = session.configuration.endpoint.isVertex ? .vertex : .aiStudio
+        let conversationID = tabs.currentTab.conversationID
+        session.chatRecord = { [weak self] in
+            guard let self, VoiceConsent.isGranted(provider, in: self.settings) else { return nil }
+            return self.voiceChatNote(conversationID: conversationID)
+        }
+        session.tools.lookUpChats = { [weak self] words in
+            guard let self, VoiceConsent.isGranted(provider, in: self.settings) else { return nil }
+            let chats = self.agentRuns.filter(\.isFinished)
+                .map { VoiceOlderChat(date: $0.createdAt, asked: $0.goal, answer: $0.answer) }
+            return VoiceChatRecord.passages(matching: words, in: chats, secrets: self.browserAgentRuntimeConfig.redactedSecrets)
+        }
+    }
+
+    private func voiceChatNote(conversationID: UUID) -> String? {
+        var chat: [BrowserAgentRun] = []
+        if let session = tabs.tabs.first(where: { $0.conversationID == conversationID })?.agentSession {
+            session.loadConversationIfNeeded()
+            chat = session.runs
+        }
+        // An earlier round of this chat is no older chat.
+        let older = agentRuns.filter { saved in saved.isFinished && !chat.contains { Self.isRecord(saved, of: $0) } }
+        return VoiceChatRecord.note(
+            rounds: VoiceChatRecord.rounds(of: chat, isDeleted: isDeletedFromHistory),
+            olderTitles: older.sorted { $0.createdAt > $1.createdAt }.map(\.goal),
+            secrets: browserAgentRuntimeConfig.redactedSecrets
+        )
+    }
+
+    /// A finished answer that History saves (long, or citing a source) was deleted there when it has no record.
+    private func isDeletedFromHistory(_ run: BrowserAgentRun) -> Bool {
+        guard case .completed = run.state,
+              Self.shouldSaveAnswer(text: run.assistantText, shapes: run.toolCalls.compactMap(\.shape)) else { return false }
+        return !agentRuns.contains { Self.isRecord($0, of: run) }
+    }
+
+    /// By the start alone: the goal can differ from the prompt shown.
+    private static func isRecord(_ saved: AgentRun, of run: BrowserAgentRun) -> Bool {
+        abs(saved.createdAt.timeIntervalSince(run.startedAt)) < 0.05
+    }
+}
