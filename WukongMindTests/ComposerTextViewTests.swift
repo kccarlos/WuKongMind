@@ -161,6 +161,21 @@ final class ComposerTextViewTests: XCTestCase {
         XCTAssertFalse(editor.isFirstResponder)
     }
 
+    /// Taking the keyboard inside SwiftUI's own update froze the app (`applyFocusAfterUpdate`).
+    func testTheKeyboardIsTakenAndGivenUpAfterTheUpdate() throws {
+        let draft = ComposerDraft()
+        let editor = try XCTUnwrap(host(draft) as? ComposerUITextView)
+        for wants in [true, false] {
+            draft.isFocused = wants
+            window.rootViewController?.view.setNeedsLayout()
+            window.rootViewController?.view.layoutIfNeeded()
+            XCTAssertEqual(editor.wantsFocus, wants, "The update did not run.")
+            XCTAssertEqual(editor.isFirstResponder, !wants, "Changed inside the update.")
+            settle()
+            XCTAssertEqual(editor.isFirstResponder, wants)
+        }
+    }
+
     func testTheBoxKeepsItsNameAndKeyboard() throws {
         let editor = try host(ComposerDraft())
         XCTAssertEqual(editor.accessibilityIdentifier, "agentPromptInput")

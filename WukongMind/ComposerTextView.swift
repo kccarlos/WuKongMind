@@ -94,7 +94,15 @@ final class ComposerUITextView: UITextView {
     private static let maxLines: CGFloat = 5
     var wantsFocus = false
 
-    func applyFocus() {
+    /// Takes or gives up the keyboard once the current update is over. Inside `updateUIView` UIKit makes SwiftUI look up its
+    /// responders, so SwiftUI measures the views around the box, which need the box it is updating: a circle it never
+    /// leaves (a card with a `ViewThatFits` over the box was enough).
+    func applyFocusAfterUpdate() {
+        guard wantsFocus != isFirstResponder else { return }
+        DispatchQueue.main.async { [weak self] in self?.applyFocus() }
+    }
+
+    private func applyFocus() {
         guard window != nil, wantsFocus != isFirstResponder else { return }
         if wantsFocus {
             becomeFirstResponder()
@@ -105,7 +113,7 @@ final class ComposerUITextView: UITextView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        applyFocus()
+        applyFocusAfterUpdate()
     }
 
     func height(for width: CGFloat) -> CGFloat {
@@ -174,7 +182,7 @@ struct ComposerTextView: UIViewRepresentable {
         context.coordinator.parent = self
         view.accessibilityLabel = label
         view.wantsFocus = isFocused
-        view.applyFocus()
+        view.applyFocusAfterUpdate()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: ComposerUITextView, context: Context) -> CGSize? {
