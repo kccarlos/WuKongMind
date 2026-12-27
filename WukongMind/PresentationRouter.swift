@@ -177,22 +177,14 @@ enum SplitPanelMode: Equatable {
     }
 }
 
-/// Heights of the AI drawer. No smaller height: closed, the hint row over
-/// the bar (Dock.swift) says what it can do.
-enum DrawerDetent: String, CaseIterable {
+/// Heights of the AI drawer. No smaller height for the conversation: closed,
+/// the hint row over the bar (Dock.swift) says what it can do.
+enum DrawerDetent: String {
+    /// As high as the card of a request that waits for the person (`ApprovalCard.swift`):
+    /// the drawer then shows only that card.
+    case card
     case medium
     case large
-
-    var presentationDetent: PresentationDetent {
-        switch self {
-        case .medium: .medium
-        case .large: .large
-        }
-    }
-
-    init(_ detent: PresentationDetent) {
-        self = detent == .large ? .large : .medium
-    }
 }
 
 @MainActor
@@ -237,9 +229,35 @@ final class PresentationRouter: ObservableObject {
     /// The user (or a hand-off) wants the AI drawer; it shows on web pages,
     /// not on the Forums home (`AppModel.syncDrawer`).
     @Published var wantsDrawer = false
-    /// The drawer's height, bound to the sheet's detent selection so it comes
-    /// back at the same height after every presentation.
-    @Published var drawerDetentSelection: PresentationDetent = DrawerDetent.medium.presentationDetent
+    /// The drawer's height; the sheet comes back at the same one after every
+    /// presentation.
+    @Published var drawerDetent: DrawerDetent = .medium
+    /// How high `.card` is, from the card itself (`ApprovalCardDrawer`).
+    @Published var cardHeight: CGFloat = 240
+    /// The room of the window while the card is up; a new one (rotation, a resized window) fits the card again.
+    @Published var cardWindow = CGSize.zero
+    /// The sheet's binding.
+    var drawerDetentSelection: PresentationDetent {
+        get {
+            switch drawerDetent {
+            case .card: .height(cardHeight)
+            case .medium: .medium
+            case .large: .large
+            }
+        }
+        set {
+            switch newValue {
+            case .large: if drawerDetent != .large { drawerDetent = .large }
+            case .medium: if drawerDetent != .medium { drawerDetent = .medium }
+            // A card's height, this one or the one before it: still the card.
+            default: break
+            }
+        }
+    }
+    /// The heights a drag can reach. A card has one: scrolling a high card must not pull the drawer up over the page.
+    var drawerDetents: Set<PresentationDetent> {
+        drawerDetent == .card ? [.height(cardHeight)] : [.medium, .large]
+    }
     /// Where the drawer's sheet is. Only moves on while nothing routed is
     /// up, so the host never moves under a live presentation; routed
     /// presentations wait while it is presenting or dismissing.
@@ -328,11 +346,6 @@ final class PresentationRouter: ObservableObject {
         summarizeTipPending = !UserDefaults.standard.bool(forKey: Self.summarizeTipKey)
     }
     #endif
-
-    var drawerDetent: DrawerDetent {
-        get { DrawerDetent(drawerDetentSelection) }
-        set { drawerDetentSelection = newValue.presentationDetent }
-    }
 
     func openDrawer(at detent: DrawerDetent = .medium) {
         drawerDetent = detent
@@ -860,6 +873,7 @@ private struct RootAlertModifier: ViewModifier {
 /// - `-dc-drawer-detent <detent>`  medium | large once the drawer is up
 /// - `-dc-test-present <kind>`     after `-dc-test-present-after <s>` (default 6):
 ///                                 settings | cover | error | pending-drawer;
+///                                 approval-cards: two requests at once;
 ///                                 drawer-on-voice: the drawer opens once voice runs
 ///                                 and result cards show
 /// - `-dc-drawer-drop-first`       the drawer's first presentation never reports
@@ -908,6 +922,17 @@ extension AppModel {
         case "cover": router.item = .debugSettings(nil)
         case "error": presentError("Test error")
         case "translate-posts": router.item = .translatePosts
+        case "approval-cards":
+            // Two requests at once: a send to another site, then a password. Not while the page loads: that makes a send void.
+            while browser.currentURL == nil || browser.isLoading { try? await Task.sleep(for: .milliseconds(250)) }
+            let gate = agentConfirmations, page = browser.currentURL?.absoluteString ?? ""
+            async let send = gate.askCrossSite(
+                tool: "http_request", receiver: "tripnotes.example", pageURL: page,
+                detail: "POST https://tripnotes.example/save\n{\"note\": \"Trip budget: 1,200 EUR\"}", offersGrant: true
+            )
+            while gate.pending.isEmpty { await Task.yield() }
+            async let step: Void = gate.askToContinue(tool: "run_js", kind: .password)
+            _ = try? await (send, step)
         case "pending-drawer":
             // A root sheet up while the drawer is wanted; the UI test closes
             // the sheet, the drawer comes back and an error shows over it.

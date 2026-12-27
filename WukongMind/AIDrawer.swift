@@ -48,7 +48,8 @@ struct AgentRunSignals {
 // MARK: - iPhone AI drawer
 //
 // A system sheet over the page with two heights: medium (the page stays
-// scrollable and tappable) and large. It shows on web pages, never on the
+// scrollable and tappable) and large; and a third one, as high as the card of
+// a request that waits for the person (ApprovalCard.swift). It shows on web pages, never on the
 // Forums home, and opens from the bar's AI button or the hint row over the
 // bar (Dock.swift). A swipe down closes it (from large a slow drag stops at
 // medium, a flick closes it). While it is up, every root presentation is
@@ -95,25 +96,29 @@ struct AIDrawerModifier: ViewModifier {
             // Reopened while it was still closing.
             app.syncDrawer()
         }) {
-            AIDrawerContent(app: app, router: router, onOpenURL: onOpenURL)
+            DrawerContent(app: app, router: router, onOpenURL: onOpenURL)
                 .modifier(RouterHost(
                     app: app,
                     active: router.drawerHostIsActive,
                     onForumAdded: onForumAdded
                 ))
                 .presentationDetents(
-                    Set(DrawerDetent.allCases.map(\.presentationDetent)),
+                    router.drawerDetents,
                     selection: $router.drawerDetentSelection
                 )
                 // Start with room for accessibility text. Medium remains
                 // available when the reader lowers the drawer to see a post.
                 // Not while a Your step waits: the page's field must stay visible above the drawer.
                 .onChange(of: dynamicTypeSize, initial: true) {
-                    if dynamicTypeSize.isAccessibilitySize, !app.agentConfirmations.pending.contains(where: { $0.kind != nil }) {
+                    if dynamicTypeSize.isAccessibilitySize, router.drawerDetent != .card, !app.agentConfirmations.pending.contains(where: { $0.kind != nil }) {
                         router.drawerDetent = .large
                     }
                 }
-                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                .presentationBackgroundInteraction(.enabled(upThrough: router.drawerDetent == .card ? router.drawerDetentSelection : .medium))
+                // A card higher than its room scrolls; a drag on it must not turn into the conversation.
+                .presentationContentInteraction(router.drawerDetent == .card ? .scrolls : .automatic)
+                // On its side the iPhone would give a sheet the whole screen; the page must stay visible.
+                .presentationCompactAdaptation(horizontal: .sheet, vertical: router.drawerDetent == .card ? .sheet : .automatic)
                 .presentationDragIndicator(.visible)
                 .onAppear {
                     #if DEBUG
@@ -152,7 +157,11 @@ extension AppModel {
             refreshAppleIntelligenceStatus()
         }
         if router.usesDrawer {
-            if !router.wantsDrawer { router.openDrawer(at: .medium) }
+            if !router.wantsDrawer {
+                router.openDrawer(at: .medium)
+            } else if router.drawerDetent == .card {
+                router.drawerDetent = .medium
+            }
         } else if !router.splitPanelMode.isVisible(onHome: false) {
             router.splitPanelMode = .shown
         }
@@ -279,6 +288,7 @@ struct AIDrawerCoordinator: ViewModifier {
         content
             // A citation or solved-hint jump landed (§4.5).
             .sensoryFeedback(.selection, trigger: app.citationJump)
+            .background { ApprovalCardWatcher(app: app, tabs: tabs, router: router) }
             .onChange(of: router.wantsDrawer) { app.syncDrawer() }
             .onChange(of: router.isTabOverviewPresented) { app.syncDrawer() }
             .onChange(of: app.isAIViewShown) { app.aiViewVisibilityChanged() }
@@ -319,7 +329,27 @@ struct AIDrawerCoordinator: ViewModifier {
     }
 }
 
-private struct AIDrawerContent: View {
+/// The card of a request that waits for the person, or the conversation.
+private struct DrawerContent: View {
+    let app: AppModel
+    @ObservedObject var router: PresentationRouter
+    let onOpenURL: (URL) -> Void
+
+    var body: some View {
+        ZStack {
+            if router.drawerDetent == .card {
+                ApprovalCardDrawer(app: app, tabs: app.tabs, router: router)
+            } else {
+                AIDrawerContent(app: app, router: router, onOpenURL: onOpenURL)
+            }
+        }
+        #if DEBUG
+        .overlay(alignment: .topLeading) { DrawerDebugState(router: router) }
+        #endif
+    }
+}
+
+struct AIDrawerContent: View {
     let app: AppModel
     @ObservedObject var router: PresentationRouter
     let onOpenURL: (URL) -> Void
@@ -353,7 +383,6 @@ private struct AIDrawerContent: View {
         #if DEBUG
         .overlay(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 0) {
-                DrawerDebugState(router: router)
                 if AssistantDebug.has("-dc-perf-probe") { PerfProbeState(app: app) }
                 if AssistantDebug.has("-dc-state-debug"), router.drawerPhase == .shown {
                     AppStateDigestDebugView(app: app)
@@ -374,18 +403,23 @@ private struct AIDrawerContent: View {
     }
 
     private static func windowBottomInset() -> CGFloat {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        guard let window = scene?.keyWindow ?? scene?.windows.first,
+        guard let window = window(),
               window.traitCollection.horizontalSizeClass == .compact
               || window.traitCollection.verticalSizeClass == .compact else { return 0 }
         return window.safeAreaInsets.bottom
+    }
+
+    /// The window the drawer comes up in.
+    static func window() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return scene?.keyWindow ?? scene?.windows.first
     }
 }
 
 #if DEBUG
 /// The drawer's height as an accessibility element for UI tests
-/// (`drawerState`, label `detent=<medium|large>`).
+/// (`drawerState`, label `detent=<card|medium|large>`).
 private struct DrawerDebugState: View {
     @ObservedObject var router: PresentationRouter
 
