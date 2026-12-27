@@ -4,6 +4,7 @@
 import { USER_SCRIPTS_REQUIRED_SUMMARY, buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
 import { blockedSiteOf, siteBlockedReason } from '@/shared/tools/action-class';
 import { cleanLabelText } from '@/shared/tools/clean-label-text';
+import { formatScrollReceipt, NO_REFS, pageActionError, scrollVerb } from '@/shared/tools/page-action-receipts';
 import { comparePageSnapshots } from '@/shared/tools/page-feedback';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import { redactCookieValues, redactSecrets, TOOL_NOTES } from '@/shared/tools/untrusted-content';
@@ -249,8 +250,6 @@ function lostReceiptReached(expect: unknown, url: string): string {
     : '\nreached: unknown; read the page to check';
 }
 
-const NO_REFS_YET =
-  "Error: UNKNOWN_REF: there is no interactive read of this tab yet. Call read_page with mode 'interactive' first and use a ref from it.";
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
 
@@ -354,29 +353,6 @@ function formatHoverReceipt(r: PageActionResult): string {
   const events = 'pointerover, pointerenter, mouseover, mouseenter, pointermove, mousemove';
   return [`dispatched: yes (${events} at its centre)`, `url: ${r.url}`].join('\n');
 }
-
-function formatScrollReceipt(r: ScrollResult, ref: unknown): string {
-  const screens = (px: number): string => (px / Math.max(1, r.viewport)).toFixed(1);
-  const where = r.container ? `on the container (ref ${String(ref)})` : 'on the page';
-  const end = r.direction === 'down' ? 'end' : 'top';
-  const scrolled =
-    r.moved > 0
-      ? `${r.direction} ${r.moved} px (${screens(r.moved)} screens) ${where}`
-      : `0 px ${r.atEnd ? `(already at the ${end})` : where}`;
-  const grew = `yes (elements ${r.elementsBefore} → ${r.elementsAfter}, height ${r.heightBefore} → ${r.heightAfter} px); scroll again for more`;
-  const flat =
-    "the page itself does not scroll; read_page mode 'interactive' marks containers that do with 'scrolls:'; pass that container's ref";
-  return [
-    `scrolled: ${scrolled}`,
-    ...(r.pageScrolls === false ? [flat] : []),
-    `position: ${screens(r.above)} screens above, ${screens(r.below)} below`,
-    `reached the ${end}: ${r.atEnd ? 'yes' : 'no'}`,
-    `new content: ${r.newContent ? grew : 'none within 1 s'}`,
-    `url: ${r.url}`
-  ].join('\n');
-}
-
-const NO_REFS: ToolHandlerOutput = { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
 
 /**
  * `ask_user_step`: the model hands a step to the user. `ToolRegistry.dispatch` shows the Your step card for it and
@@ -571,8 +547,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         return { content: `${lines}\nurl: ${url}`, summary: `${verb} (navigation)`, touchedUrls: url ? [url] : [] };
       }
       const code = (error as { code?: unknown }).code;
-      const typed = typeof code === 'string' && /^[A-Z_]+$/.test(code) ? code : '';
-      return { content: `Error: ${typed ? `${typed}: ` : ''}${message}`, summary: typed || `${noun} failed`, isError: true };
+      return pageActionError(message, code, noun);
     }
   }
 
@@ -677,14 +652,13 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref });
       const amount = typeof args.amount === 'string' ? args.amount : 'page';
-      const direction = amount === 'to_end' ? 'down' : amount === 'to_top' ? 'up' : args.direction;
       const request = refs && ({ action: 'pageBridge.scroll', payload: { ...refs, direction: args.direction, amount } } as const);
       let grew = false;
       const format = (r: ScrollResult): string => {
         grew = r.newContent;
         return formatScrollReceipt(r, args.ref);
       };
-      const out = await runPageAction<ScrollResult>(ctx, request, [`Scrolled ${String(direction)}`, 'Scroll'], format);
+      const out = await runPageAction<ScrollResult>(ctx, request, [scrollVerb(args.direction, amount), 'Scroll'], format);
       return grew ? { ...out, summary: `${out.summary} (new content)` } : out;
     }
   };
