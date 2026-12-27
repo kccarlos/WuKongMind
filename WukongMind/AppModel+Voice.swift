@@ -266,7 +266,10 @@ extension AppModel: VoiceNavigator {
         transport: @escaping LiveTransportFactory = { WebSocketLiveTransport() }
     ) -> Result<VoiceSession, VoiceSession.Failure> {
         voiceConfiguration().map { configuration in
+            var configuration = configuration
             #if DEBUG
+            // A UI test on a slow machine takes longer than the quiet that ends voice; VoiceSessionTests has that end.
+            if VoiceDebug.isFake { configuration.settings.idleTimeout = .infinity }
             let usageStore: VoiceUsageStore? = suppressesPersistence ? nil : VoiceUsageStore()
             #else
             let usageStore: VoiceUsageStore? = VoiceUsageStore()

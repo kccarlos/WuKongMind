@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import WukongMind
 
@@ -97,30 +98,41 @@ final class RingGestureTests: XCTestCase {
         XCTAssertEqual(RingPull.edgeHeight(for: 220), 213, accuracy: 0.001)
     }
 
-    private let upright = CGSize(width: 402, height: 874)
+    private var upright: WindowPose { pose(402, 874, .portrait) }
 
     /// A finger that pulls, or only presses, while the screen turns does nothing any more.
     func testTurningTheScreenEndsTheTouch() {
-        let turned = CGSize(width: 874, height: 402)
+        for turned in [pose(874, 402, .landscapeLeft), pose(402, 874, .portraitUpsideDown)] { endsTheTouch(turned) }
+    }
+
+    private func pose(_ width: CGFloat, _ height: CGFloat, _ orientation: UIInterfaceOrientation) -> WindowPose {
+        var pose = WindowPose(of: nil)
+        pose.size = CGSize(width: width, height: height)
+        pose.orientation = orientation
+        return pose
+    }
+
+    /// Also by a half turn, which keeps the window's size.
+    private func endsTheTouch(_ turned: WindowPose) {
         let start = CGPoint(x: 350, y: 800), far = CGPoint(x: 350, y: 700)
-        var pull = RingFinger(at: start, time: 0, screen: upright, pull: RingPull(startToBottomEdge: 74, pullsDown: false))
-        XCTAssertTrue(pull.move(to: far, time: 0.2, screen: upright))
-        XCTAssertFalse(pull.move(to: far, time: 0.4, screen: turned))
+        var pull = RingFinger(at: start, time: 0, pose: upright, pull: RingPull(startToBottomEdge: 74, pullsDown: false))
+        XCTAssertTrue(pull.move(to: far, time: 0.2, pose: upright))
+        XCTAssertFalse(pull.move(to: far, time: 0.4, pose: turned))
         XCTAssertEqual(pull.pull.distance, 0, "The drawer's edge goes")
-        XCTAssertEqual(pull.lift(at: far, time: 0.6, screen: turned), .nothing)
-        var back = RingFinger(at: start, time: 0, screen: upright, pull: RingPull(startToBottomEdge: 74, pullsDown: false))
-        back.move(to: far, time: 0.2, screen: turned)
-        XCTAssertEqual(back.lift(at: far, time: 0.4, screen: upright), .nothing, "Turned back meanwhile")
-        var press = RingFinger(at: start, time: 0, screen: upright, pull: RingPull(startToBottomEdge: 74, pullsDown: false))
-        XCTAssertEqual(press.lift(at: start, time: 0.5, screen: turned), .nothing)
+        XCTAssertEqual(pull.lift(at: far, time: 0.6, pose: turned), .nothing)
+        var back = RingFinger(at: start, time: 0, pose: upright, pull: RingPull(startToBottomEdge: 74, pullsDown: false))
+        back.move(to: far, time: 0.2, pose: turned)
+        XCTAssertEqual(back.lift(at: far, time: 0.4, pose: upright), .nothing, "Turned back meanwhile")
+        var press = RingFinger(at: start, time: 0, pose: upright, pull: RingPull(startToBottomEdge: 74, pullsDown: false))
+        XCTAssertEqual(press.lift(at: start, time: 0.5, pose: turned), .nothing)
     }
 
     /// The speed of the last tenth of a second counts, not of the whole way.
     func testTheFingersSpeedAtTheEnd() {
         func outcome(_ points: [(time: Double, up: CGFloat)]) -> RingPull.Outcome {
-            var finger = RingFinger(at: CGPoint(x: 50, y: 700), time: 0, screen: upright, pull: RingPull(startToBottomEdge: 100, pullsDown: false))
-            for point in points.dropLast() { finger.move(to: CGPoint(x: 50, y: 700 - point.up), time: point.time, screen: upright) }
-            return finger.lift(at: CGPoint(x: 50, y: 700 - points[points.count - 1].up), time: points[points.count - 1].time, screen: upright)
+            var finger = RingFinger(at: CGPoint(x: 50, y: 700), time: 0, pose: upright, pull: RingPull(startToBottomEdge: 100, pullsDown: false))
+            for point in points.dropLast() { finger.move(to: CGPoint(x: 50, y: 700 - point.up), time: point.time, pose: upright) }
+            return finger.lift(at: CGPoint(x: 50, y: 700 - points[points.count - 1].up), time: points[points.count - 1].time, pose: upright)
         }
         XCTAssertEqual(outcome([(0.02, 12), (0.04, 30)]), .openChat, "750 pt/s")
         XCTAssertEqual(outcome([(0.05, 15), (0.1, 30)]), .nothing, "300 pt/s")
@@ -132,10 +144,13 @@ final class RingGestureTests: XCTestCase {
 /// The ring with the app behind it.
 @MainActor
 final class RingTapTests: XCTestCase {
+    private var store: PersistentStore!
+
     private func makeApp(key: String? = "voice-key", voice: Bool = true, consent: Bool = true) -> AppModel {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-        let app = AppModel(store: PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()))
+        store = PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+        let app = AppModel(store: store)
         app.allowAllAIProviders()
         app.browser.onPageContextChanged = nil
         var gemini = app.settings.configuration(for: .gemini)
@@ -192,12 +207,17 @@ final class RingTapTests: XCTestCase {
         XCTAssertFalse(app.settings.voiceEnabled)
         XCTAssertEqual(app.ringFace, .chat)
         XCTAssertTrue(tap(app))
+
+        app.flushPendingSaves()
+        let restarted = AppModel(store: store)
+        XCTAssertFalse(restarted.settings.voiceEnabled, "Don't Allow is kept")
+        XCTAssertEqual(restarted.ringFace, .chat)
     }
 
     func testARefusedMicrophoneSaysWhyWithTwoWaysOut() {
         let app = makeApp()
         app.voice.microphoneDenied = { true }
-        app.voice.readMicrophonePermission()
+        app.voice.readRingFacts()
         XCTAssertEqual(app.ringFace, .blocked(.microphoneDenied))
         XCTAssertFalse(tap(app))
         XCTAssertFalse(app.voice.isActive)
@@ -207,12 +227,54 @@ final class RingTapTests: XCTestCase {
         XCTAssertEqual(app.voice.notice?.action, .typeInstead)
     }
 
+    /// The first "Don't Allow" in the system's own question, in the middle of a start.
+    func testRefusingTheSystemsQuestionOffersIOSSettings() async throws {
+        let app = makeApp()
+        app.voice.scriptedAudio = { RefusedVoiceAudio() }
+        app.voice.noticeStay = .seconds(60)
+        XCTAssertFalse(tap(app))
+        for _ in 0..<500 where app.voice.isActive { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(app.voice.session?.state, .failed(.microphoneDenied))
+        XCTAssertEqual(app.voice.notice?.otherAction, .openSettings)
+        XCTAssertEqual(app.voice.notice?.action, .typeInstead)
+    }
+
+    /// The ring is drawn on every frame of the morph, so today's minutes are kept and read again only at these moments.
+    func testTodaysMinutesAreReadAgainWhenTheyCanChange() async throws {
+        let app = makeApp()
+        app.settings.voice.dailyLimitMinutes = 30
+        var used = 0.0, reads = 0
+        app.voice.secondsUsedToday = { reads += 1; return used }
+        app.voice.readRingFacts()
+        reads = 0
+        for _ in 0..<100 { XCTAssertEqual(app.ringFace, .talk) }
+        XCTAssertEqual(reads, 0)
+
+        used = 30 * 60
+        app.handleScenePhase(.active)
+        XCTAssertEqual(app.ringFace, .blocked(.dailyLimit), "The app came forward")
+        app.settings.voice.dailyLimitMinutes = 60
+        XCTAssertEqual(app.ringFace, .talk, "The limit was changed")
+
+        XCTAssertFalse(tap(app))
+        used = 60 * 60
+        app.voice.end()
+        XCTAssertEqual(app.ringFace, .blocked(.dailyLimit), "A session ended")
+
+        used = 0
+        NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+        for _ in 0..<500 where app.ringFace != .talk { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(app.ringFace, .talk, "A new day")
+    }
+
     func testTheUsedUpMinutesSayWhyWithTwoWaysOut() {
         let app = makeApp()
         app.settings.voice.dailyLimitMinutes = 30
         app.voice.secondsUsedToday = { 30 * 60 - 1 }
+        app.voice.readRingFacts()
         XCTAssertEqual(app.ringFace, .talk, "One second is left")
         app.voice.secondsUsedToday = { 30 * 60 }
+        app.voice.readRingFacts()
         XCTAssertEqual(app.ringFace, .blocked(.dailyLimit))
         XCTAssertFalse(tap(app))
         XCTAssertFalse(app.voice.isActive)
@@ -265,4 +327,15 @@ final class RingTapTests: XCTestCase {
         _ = tap(app)
         XCTAssertFalse(app.router.ringTipPending)
     }
+}
+
+private final class RefusedVoiceAudio: VoiceAudioIO {
+    var isPlaying: Bool { false }
+    var headphonesConnected: Bool { false }
+    func start(frame: @escaping @MainActor (Data) -> Void, gate: @escaping @MainActor (Bool) -> Void) async throws {
+        throw VoiceAudioEngine.Failure.microphoneDenied
+    }
+    func stop() {}
+    func play(_ pcm: Data) {}
+    func flushPlayback() {}
 }

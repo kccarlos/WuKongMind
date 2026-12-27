@@ -137,21 +137,21 @@ struct RingPull: Equatable {
 struct RingFinger {
     private(set) var pull: RingPull
     private let start: CGPoint
-    private let screen: CGSize
+    private let pose: WindowPose
     /// The last tenth of a second.
     private var recent: [(time: Double, y: CGFloat)]
 
-    init(at start: CGPoint, time: Double, screen: CGSize, pull: RingPull) {
+    init(at start: CGPoint, time: Double, pose: WindowPose, pull: RingPull) {
         self.pull = pull
         self.start = start
-        self.screen = screen
+        self.pose = pose
         recent = [(time, start.y)]
     }
 
     /// True for the one move that first gets far enough (the haptic).
     @discardableResult
-    mutating func move(to point: CGPoint, time: Double, screen: CGSize) -> Bool {
-        guard screen == self.screen else {
+    mutating func move(to point: CGPoint, time: Double, pose: WindowPose) -> Bool {
+        guard pose == self.pose else {
             pull.cancel()
             return false
         }
@@ -160,8 +160,8 @@ struct RingFinger {
         return pull.move(to: CGSize(width: point.x - start.x, height: point.y - start.y))
     }
 
-    mutating func lift(at point: CGPoint, time: Double, screen: CGSize) -> RingPull.Outcome {
-        move(to: point, time: time, screen: screen)
+    mutating func lift(at point: CGPoint, time: Double, pose: WindowPose) -> RingPull.Outcome {
+        move(to: point, time: time, pose: pose)
         guard let first = recent.first, time > first.time else { return pull.release(velocityY: 0) }
         return pull.release(velocityY: (point.y - first.y) / (time - first.time))
     }

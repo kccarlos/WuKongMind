@@ -406,6 +406,19 @@ struct VoiceSlideCatcher: UIViewRepresentable {
     }
 }
 
+/// How the window lies. While it is the same, a finger's places in it can be compared; a half turn keeps the size but
+/// sends a still finger to the other side.
+struct WindowPose: Equatable {
+    var size = CGSize.zero
+    var orientation = UIInterfaceOrientation.unknown
+
+    init(of window: UIWindow?) {
+        guard let window else { return }
+        size = window.bounds.size
+        orientation = window.windowScene?.effectiveGeometry.interfaceOrientation ?? .unknown
+    }
+}
+
 /// One finger's way, in `VoiceSlide`'s terms. Up or down it is a `RingPull`, which opens the chat; voice goes on.
 final class VoiceSlideRecognizer: UIGestureRecognizer {
     var changed: @MainActor (VoiceSlide) -> Void = { _ in }
@@ -418,7 +431,7 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
     private var finger: UITouch?
     private var way: RingFinger?
     private var start = CGPoint.zero
-    private var windowSize: CGSize?
+    private var windowPose: WindowPose?
 
     /// Ends the slide without doing what it says; the finger counts again when it next lands.
     func stop() {
@@ -432,7 +445,7 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
     }
 
     func stopIfWindowChanged() {
-        if finger != nil, view?.bounds.size != windowSize { stop() }
+        if finger != nil, WindowPose(of: view?.window) != windowPose { stop() }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -442,10 +455,10 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
         }
         finger = touch
         start = touch.location(in: nil)
-        windowSize = view?.bounds.size
+        let pose = WindowPose(of: view?.window)
+        windowPose = pose
         slide = VoiceSlide()
-        let screen = windowSize ?? .zero
-        way = RingFinger(at: start, time: touch.timestamp, screen: screen, pull: makePull(screen.height - start.y))
+        way = RingFinger(at: start, time: touch.timestamp, pose: pose, pull: makePull(pose.size.height - start.y))
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -453,7 +466,7 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
         guard let finger, touches.contains(finger) else { return }
         let point = finger.location(in: nil)
         slide.moved(x: point.x - start.x, y: point.y - start.y)
-        let reached = way?.move(to: point, time: finger.timestamp, screen: windowSize ?? .zero) ?? false
+        let reached = way?.move(to: point, time: finger.timestamp, pose: WindowPose(of: view?.window)) ?? false
         switch slide.phase {
         case .undecided: return
         case .vertical:
@@ -492,7 +505,7 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
         }
         // Read first: `.ended` resets the finger at once.
         let isPull = slide.phase == .vertical
-        let outcome = finger.flatMap { way?.lift(at: $0.location(in: nil), time: $0.timestamp, screen: windowSize ?? .zero) }
+        let outcome = finger.flatMap { way?.lift(at: $0.location(in: nil), time: $0.timestamp, pose: WindowPose(of: view?.window)) }
         state = .ended
         guard isPull else { return finished() }
         pulled(nil)

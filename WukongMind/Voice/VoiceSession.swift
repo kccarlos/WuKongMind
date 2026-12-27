@@ -359,6 +359,9 @@ final class VoiceSession: ObservableObject {
                     frame: { [weak self] in self?.microphoneFrame($0) },
                     gate: { [weak self] in self?.captureGate(open: $0) }
                 )
+            } catch VoiceAudioEngine.Failure.microphoneDenied {
+                state = .failed(.microphoneDenied)
+                return
             } catch {
                 state = .failed((error as? LocalizedError)?.errorDescription.map(Failure.audio) ?? .microphone)
                 return

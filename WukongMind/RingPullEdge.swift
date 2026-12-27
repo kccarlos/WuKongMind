@@ -21,6 +21,7 @@ final class RingPullModel: ObservableObject {
 
 struct RingPullEdge: View {
     @ObservedObject var model: RingPullModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -59,7 +60,7 @@ struct RingPullEdge: View {
             .clipShape(shape(onTop: onTop))
             .frame(maxHeight: .infinity, alignment: onTop ? .top : .bottom)
             .ignoresSafeArea()
-            .transition(.move(edge: onTop ? .top : .bottom))
+            .transition(DCMotion.slide(onTop ? .top : .bottom, reduceMotion: reduceMotion))
         }
     }
 

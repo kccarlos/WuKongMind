@@ -11,7 +11,7 @@ extension AppModel {
             hasVoiceProvider: voiceProvider != nil,
             microphoneDenied: voice.isMicrophoneDenied,
             minutesLeft: VoiceSettings.limit(settings.voice.dailyLimitMinutes)
-                .map { Int((($0 - voice.secondsUsedToday()) / 60).rounded(.up)) }
+                .map { Int((($0 - voice.secondsToday) / 60).rounded(.up)) }
         ))
     }
 

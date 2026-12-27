@@ -169,7 +169,10 @@ final class VoiceUITests: DCUITestCase {
         startVoice(in: app)
         let words = any(app, "voiceWords"), undo = app.buttons["tabClosedUndoButton"]
         XCTAssertTrue(words.waitForExistence(timeout: 10))
-        app.typeKey("w", modifierFlags: .command)
+        app.buttons["browserTabsButton"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1)
+        let close = app.buttons["Close This Tab"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "The tabs button has no menu.")
+        close.tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "No toast.")
         var seen = ""
         XCTAssertTrue(wait(timeout: 3) {

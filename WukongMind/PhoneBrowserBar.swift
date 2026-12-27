@@ -2180,7 +2180,7 @@ private struct RingFingerWatcher: UIViewRepresentable {
         var watcher: RingFingerWatcher?
         private weak var touch: UITouch?
         private var finger: RingFinger?
-        private var screen: CGSize { view?.window?.bounds.size ?? .zero }
+        private var pose: WindowPose { WindowPose(of: view?.window) }
 
         override init(target: Any? = nil, action: Selector? = nil) {
             super.init(target: target, action: action)
@@ -2194,21 +2194,21 @@ private struct RingFingerWatcher: UIViewRepresentable {
             PerfProbe.touchDown(at: touch.timestamp)
             self.touch = touch
             let start = touch.location(in: nil)
-            let toBottomEdge = screen.height - start.y
-            finger = RingFinger(at: start, time: touch.timestamp, screen: screen, pull: watcher.makePull(toBottomEdge))
+            let toBottomEdge = pose.size.height - start.y
+            finger = RingFinger(at: start, time: touch.timestamp, pose: pose, pull: watcher.makePull(toBottomEdge))
             watcher.onTouchDown()
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
             guard let touch, touches.contains(touch), finger != nil else { return }
-            let reached = finger?.move(to: touch.location(in: nil), time: touch.timestamp, screen: screen) ?? false
+            let reached = finger?.move(to: touch.location(in: nil), time: touch.timestamp, pose: pose) ?? false
             if let pull = finger?.pull { watcher?.onMove(pull, reached) }
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
             guard let touch, touches.contains(touch), var finger else { return }
             self.finger = nil
-            let outcome = finger.lift(at: touch.location(in: nil), time: touch.timestamp, screen: screen)
+            let outcome = finger.lift(at: touch.location(in: nil), time: touch.timestamp, pose: pose)
             state = .failed
             watcher?.onEnd(outcome)
         }

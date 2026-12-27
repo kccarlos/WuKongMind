@@ -272,6 +272,8 @@ final class AIDataConsentTests: XCTestCase {
             XCTAssertNil(app.voice.consentProvider, name)
             XCTAssertNil(app.voice.session, "\(name) made a session after Don't Allow")
         }
+        // Don't Allow turned voice off; the backstop looks at the consent by itself.
+        app.settings.voiceEnabled = true
         switch app.makeVoiceSession(audio: FakeVoiceAudio(), transport: makeTransport) {
         case .success: XCTFail("The backstop let an older consent through")
         case .failure(let failure): XCTAssertEqual(failure, .consentRequired)

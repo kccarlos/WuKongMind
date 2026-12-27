@@ -3265,7 +3265,7 @@ final class AppModel: ObservableObject {
         switch phase {
         case .active:
             refreshAppleIntelligenceStatus()
-            voice.readMicrophonePermission()
+            voice.readRingFacts()
             drainSharedInbox()
             startWatchTimer()
             // API keys edited on another device arrive through iCloud
