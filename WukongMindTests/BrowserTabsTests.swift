@@ -2453,6 +2453,47 @@ final class BrowserTabsTests: XCTestCase {
         try await waitForTall(1, in: tab)
     }
 
+    /// A step over an address that the page set itself loads nothing; the page loaded after it must count as the
+    /// current one all the same.
+    func testAPageLoadedAfterSteppingOverAnInPageRouteIsNoticed() async throws {
+        let tab = app.tabs.currentTab
+        let browser = tab.browser
+        let web = browser.webView
+        func shows(_ path: String) async throws {
+            try await waitUntil(description: "\(path) shown, last seen: \(web.url?.path ?? "none")") {
+                try await web.evaluateJavaScript("location.pathname") as? String == path && web.url?.path == path
+            }
+        }
+        let steps: [(name: String, act: () async throws -> Void)] = [
+            ("Back", { browser.goBack() }),
+            ("the list of pages", { browser.go(to: try XCTUnwrap(web.backForwardList.backItem)) }),
+            ("Forward", {
+                // The web page itself goes back, so that only Forward is the app's step.
+                _ = try await web.evaluateJavaScript("history.back(); 0")
+                try await shows("/tall/1")
+                try await self.waitUntil(description: "a page to go forward to") { web.canGoForward }
+                browser.goForward()
+            }),
+        ]
+        for step in steps {
+            try await loadTall(1, in: tab)
+            _ = try await web.evaluateJavaScript("history.pushState(0, '', '/tall/route'); 0")
+            try await waitUntil(description: "\(step.name): the route is a step of its own") {
+                browser.canGoBack && web.url == self.server.url("/tall/route")
+            }
+            try await step.act()
+            try await shows(step.name == "Forward" ? "/tall/route" : "/tall/1")
+
+            var finished = 0
+            let noticed = browser.onDidFinishPageLoad
+            browser.onDidFinishPageLoad = { finished += 1; noticed?() }
+            _ = try await web.evaluateJavaScript("location.href = '/tall/2'; 0")
+            try await waitForTall(2, in: tab)
+            try await waitUntil(timeout: 5, description: "\(step.name): the next page's load went unnoticed") { finished == 1 }
+            browser.onDidFinishPageLoad = noticed
+        }
+    }
+
     /// Runs `start` and returns once the load it begins has ended.
     private func awaitLoadEnd(of browser: ForumBrowserModel, _ start: () -> Void) async throws {
         var states: [Bool] = []
