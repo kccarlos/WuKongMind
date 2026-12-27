@@ -184,7 +184,7 @@ enum VoiceBandState: Equatable {
 /// One line above the bar; with an action all of it is a button.
 struct VoiceLine: Equatable {
     enum Action: Equatable {
-        case openChat, unmute, resumeAudio, typeInstead
+        case openChat, unmute, resumeAudio, typeInstead, openSettings, changeLimit
 
         var title: String {
             switch self {
@@ -192,6 +192,8 @@ struct VoiceLine: Equatable {
             case .unmute: String(localized: "Unmute")
             case .resumeAudio: String(localized: "Tap to resume")
             case .typeInstead: String(localized: "Type instead", comment: "Button beside the reason why voice can't start: opens the chat to type")
+            case .openSettings: String(localized: "Open Settings")
+            case .changeLimit: String(localized: "Change limit", comment: "Button beside the line that today's voice minutes are used up: opens the voice settings")
             }
         }
     }
@@ -199,8 +201,10 @@ struct VoiceLine: Equatable {
     var text: String
     var symbol: String?
     var action: Action?
+    /// A second way out: then each way has its own button, this one first.
+    var otherAction: Action?
     /// Not shown beside a caption: the caption already says who speaks.
     var givesWayToCaption = false
 
-    var withoutAction: VoiceLine { VoiceLine(text: text, symbol: symbol) }
+    var withoutAction: VoiceLine { VoiceLine(text: text, symbol: symbol, action: otherAction) }
 }

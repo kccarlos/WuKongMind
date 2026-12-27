@@ -322,6 +322,8 @@ final class AppModel: ObservableObject {
     /// Root sheets, covers and alerts, and the iPhone AI drawer
     /// (PresentationRouter.swift).
     let router = PresentationRouter()
+    /// The gold ring's pull under way (RingPullEdge.swift).
+    let ringPull = RingPullModel()
     /// The sites visited, for Home's Sites grid (HomeSites.swift); local to the device.
     let siteVisits = SiteVisitStore()
     /// Page-visit history (HistoryStore.swift); started with the first visit, so launch does nothing for it.
@@ -3252,11 +3254,18 @@ final class AppModel: ObservableObject {
         return AppModel(store: reopened)
     }
 
+    /// At launch. Saved data that can't be read yet says nothing about who is new: the model built from it later asks again.
+    func prepareRingTip() {
+        guard store.loadFailure == nil else { return }
+        router.prepareRingTip(isUpdate: settings.hasCompletedOnboarding)
+    }
+
     func handleScenePhase(_ phase: ScenePhase) {
         if phase != .active { drafts.save() }
         switch phase {
         case .active:
             refreshAppleIntelligenceStatus()
+            voice.readRingFacts()
             drainSharedInbox()
             startWatchTimer()
             // API keys edited on another device arrive through iCloud

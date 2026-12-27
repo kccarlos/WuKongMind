@@ -2503,42 +2503,9 @@ final class BrowserTabsTests: XCTestCase {
 
     /// The iPhone bar has no Back button: VoiceOver goes back and forward with actions on the address and on the pill.
     func testVoiceOverActionsGoBackAndForwardOnlyWithAPageThere() async throws {
-        // SwiftUI builds its accessibility elements only while an assistive technology or automation is on.
-        typealias Switch = @convention(c) (Int32) -> Void
-        let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW)
-        let setAutomation = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled")), to: Switch.self)
-        setAutomation(1)
-        defer { setAutomation(0) }
-
-        // SwiftUI's elements have an identifier but do not conform to `UIAccessibilityIdentification`.
-        func accessibilityElement(_ name: String, in object: NSObject) -> NSObject? {
-            if object.isAccessibilityElement, object.responds(to: #selector(getter: UIView.accessibilityIdentifier)),
-               object.value(forKey: "accessibilityIdentifier") as? String == name { return object }
-            let children = (object.accessibilityElements ?? []) + ((object as? UIView)?.subviews ?? [])
-            return children.lazy.compactMap { ($0 as? NSObject).flatMap { accessibilityElement(name, in: $0) } }.first
-        }
-
         let tab = app.tabs.currentTab
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         func actions(progress: CGFloat) throws -> [UIAccessibilityCustomAction] {
-            let bar = PhoneMorphingBar(
-                app: app, browser: tab.browser, browserAgent: app.browserAgent, scriptStore: app.scriptStore,
-                voice: app.voice,
-                actions: BrowserActions(addForum: {}, openForum: { _ in }, showForumsHome: {}),
-                position: .bottom, containerWidth: 390, safeAreaBottom: 34, isLandscape: false,
-                progress: progress, reduceMotion: false, reduceTransparency: false, increasedContrast: false, onEdit: {}
-            )
-            let window = UIWindow(windowScene: scene)
-            window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-            let host = UIHostingController(rootView: bar)
-            window.rootViewController = host
-            window.isHidden = false
-            defer { window.isHidden = true }
-            host.view.frame = window.bounds
-            host.view.layoutIfNeeded()
-            let name = progress == 0 ? "browserTitle" : "browserChromeStrip"
-            let element = try XCTUnwrap(accessibilityElement(name, in: host.view), name)
-            return element.accessibilityCustomActions ?? []
+            try barActions(progress == 0 ? "browserTitle" : "browserChromeStrip", progress: progress)
         }
         func expect(_ names: [String], _ message: String, line: UInt = #line) throws {
             for progress in [CGFloat(0), 1] {
@@ -2560,6 +2527,88 @@ final class BrowserTabsTests: XCTestCase {
 
         tab.browser.showForumsHome()
         XCTAssertEqual(try actions(progress: 0).map(\.name), ["Back"], "Home over a page: only back to it")
+    }
+
+    /// Voice's actions for people who can't slide: on the ring's place and on the pill, only while voice runs.
+    func testVoiceOverActionsMuteEndAndOpenTheChat() async throws {
+        app.voice.useScriptedSession = true
+        app.voice.microphoneDenied = { false }
+        app.allowAllAIProviders()
+        var gemini = app.settings.configuration(for: .gemini)
+        gemini.apiKey = "voice-key"
+        app.settings.setConfiguration(gemini, for: .gemini)
+        app.settings.voiceEnabled = true
+        defer { app.voice.end() }
+        try await loadTall(1, in: app.tabs.currentTab)
+
+        var chatOpened = 0
+        func actions(_ name: String) throws -> [UIAccessibilityCustomAction] {
+            try barActions(name, progress: name == "aiButton" ? 0 : 1) { chatOpened += 1 }
+        }
+        func perform(_ action: String, on name: String) throws {
+            let found = try XCTUnwrap(try actions(name).first { $0.name == action }, "\(action) on \(name)")
+            XCTAssertEqual(found.actionHandler?(found), true)
+        }
+        XCTAssertEqual(try actions("browserChromeStrip").map(\.name), [], "Voice is off")
+
+        app.voice.start()
+        XCTAssertTrue(app.voice.isActive)
+        // On the ring's place a tap opens the chat.
+        XCTAssertEqual(Set(try actions("aiButton").map(\.name)), ["Mute", "End voice"])
+        XCTAssertEqual(Set(try actions("browserChromeStrip").map(\.name)), ["Open chat", "Mute", "End voice"])
+
+        try perform("Open chat", on: "browserChromeStrip")
+        XCTAssertEqual(chatOpened, 1)
+        XCTAssertTrue(app.voice.isActive, "The chat opens over voice")
+        for name in ["aiButton", "browserChromeStrip"] {
+            try perform("Mute", on: name)
+            XCTAssertEqual(app.voice.session?.isMuted, true, name)
+            try perform("Unmute", on: name)
+            XCTAssertEqual(app.voice.session?.isMuted, false, name)
+        }
+        try perform("End voice", on: "browserChromeStrip")
+        XCTAssertFalse(app.voice.isActive)
+        app.voice.start()
+        try perform("End voice", on: "aiButton")
+        XCTAssertFalse(app.voice.isActive)
+    }
+
+    /// The custom actions VoiceOver finds on one element of the iPhone bar.
+    private func barActions(_ name: String, progress: CGFloat, openAssistant: @escaping () -> Void = {}) throws -> [UIAccessibilityCustomAction] {
+        // SwiftUI builds its accessibility elements only while an assistive technology or automation is on.
+        typealias Switch = @convention(c) (Int32) -> Void
+        let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW)
+        let setAutomation = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled")), to: Switch.self)
+        setAutomation(1)
+        defer { setAutomation(0) }
+
+        // SwiftUI's elements have an identifier but do not conform to `UIAccessibilityIdentification`.
+        func accessibilityElement(in object: NSObject) -> NSObject? {
+            if object.isAccessibilityElement, object.responds(to: #selector(getter: UIView.accessibilityIdentifier)),
+               object.value(forKey: "accessibilityIdentifier") as? String == name { return object }
+            let children = (object.accessibilityElements ?? []) + ((object as? UIView)?.subviews ?? [])
+            return children.lazy.compactMap { ($0 as? NSObject).flatMap { accessibilityElement(in: $0) } }.first
+        }
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        var actions = BrowserActions(addForum: {}, openForum: { _ in }, showForumsHome: {})
+        actions.openAssistant = openAssistant
+        let bar = PhoneMorphingBar(
+            app: app, browser: app.tabs.currentTab.browser, browserAgent: app.browserAgent, scriptStore: app.scriptStore,
+            voice: app.voice,
+            actions: actions,
+            position: .bottom, containerWidth: 390, safeAreaBottom: 34, isLandscape: false,
+            progress: progress, reduceMotion: false, reduceTransparency: false, increasedContrast: false, onEdit: {}
+        )
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let host = UIHostingController(rootView: bar)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        host.view.frame = window.bounds
+        host.view.layoutIfNeeded()
+        return try XCTUnwrap(accessibilityElement(in: host.view), name).accessibilityCustomActions ?? []
     }
 
     /// Runs `start` and returns once the load it begins has ended.

@@ -9,14 +9,9 @@ final class AIConsentUITests: DCUITestCase {
     func testVoiceConsentPageShowsBeforeVoice() throws {
         try skipUnlessPhone("The browser bar voice button is an iPhone behavior.")
         let app = launch(["-dc-sample", "-dc-forums-home", "-dc-voice-fake", "-dc-ask-voice-consent"])
-        let mic = app.buttons.matching(identifier: "voiceButton").firstMatch
-        if waitForBarItem(mic, timeout: 5) {
-            tapBarItem(mic)
-        } else {
-            let ai = app.buttons["aiButton"]
-            XCTAssertTrue(waitForBarItem(ai, timeout: 10), "Neither voiceButton nor aiButton found.")
-            pressBarItem(ai, duration: 1.0)
-        }
+        let ring = app.buttons["aiButton"]
+        XCTAssertTrue(waitForBarItem(ring, timeout: 10), "No gold ring on Home.")
+        tapBarItem(ring)
 
         let page = any(app, "voiceConsentPage")
         XCTAssertTrue(waitOrDump(page, timeout: 10, in: app), "Live voice consent page did not appear.")

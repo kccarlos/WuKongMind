@@ -1,3 +1,4 @@
+import AVFAudio
 import Combine
 import Foundation
 import UIKit
@@ -10,6 +11,13 @@ final class VoiceLiveState: ObservableObject {
     @Published var slide: VoiceSlide?
     /// When the person tapped to talk.
     fileprivate(set) var startedAt = Date.distantPast
+}
+
+/// Where the words above the bar begin on the screen, for a toast that wants the same place. Its own object: it
+/// changes on every frame of the bar's morph, and only a toast looks at it.
+@MainActor
+final class VoiceWordsPlace: ObservableObject {
+    @Published var top: CGFloat?
 }
 
 /// Starts and ends voice sessions for the UI: the browser bar's microphone
@@ -31,6 +39,7 @@ final class VoiceController: ObservableObject {
     var useScriptedSession = false
     /// The transport of a fake or scripted session; a test that looks at what is sent puts its own here.
     var scriptedTransport: LiveTransportFactory = { ScriptedLiveTransport() }
+    var scriptedAudio: () -> VoiceAudioIO = { SilentVoiceAudio() }
     private(set) var debugSessionCount = 0
     // Lazy so normal launches and UI tests never touch AVSpeechSynthesisVoice at startup.
     lazy var debugSpeechInjector = SpeechFrameInjector()
@@ -50,12 +59,38 @@ final class VoiceController: ObservableObject {
     /// How long a reason stays above the bar (tests shorten it).
     var noticeStay: Duration = .seconds(VoiceBandMotion.noticeStay)
 
+    /// What the ring needs to know is kept, because it is drawn on every frame of the bar's morph: read again when
+    /// the app comes forward, when a session ends and when the day changes (`readRingFacts`).
+    /// iOS Settings has the microphone off for the app.
+    private(set) lazy var isMicrophoneDenied = microphoneDenied()
+    /// Voice used today, on this device.
+    private(set) lazy var secondsToday = secondsUsedToday()
+    /// A closure, so that tests can say so.
+    var microphoneDenied: () -> Bool = {
+        VoiceDebug.isFake ? VoiceDebug.deniesMicrophone : AVAudioApplication.shared.recordPermission == .denied
+    }
+
+    var secondsUsedToday: () -> Double = { VoiceUsageStore().seconds(on: Date()) }
+    private var dayChange: AnyCancellable?
+
+    func readRingFacts() {
+        let denied = microphoneDenied(), seconds = secondsUsedToday()
+        guard denied != isMicrophoneDenied || seconds != secondsToday else { return }
+        objectWillChange.send()
+        isMicrophoneDenied = denied
+        secondsToday = seconds
+    }
+
     init(app: AppModel) {
         self.app = app
+        dayChange = NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.readRingFacts() }
     }
 
     /// What the band and the words above the bar follow; apart, so that the bar itself is not drawn again for each.
     let live = VoiceLiveState()
+    let wordsPlace = VoiceWordsPlace()
     private var noticeTask: Task<Void, Never>?
 
     var isActive: Bool { session.map { !$0.state.isOver } ?? false }
@@ -67,7 +102,23 @@ final class VoiceController: ObservableObject {
         if case .ended(let reason)? = session?.state, startFailure == nil {
             guard reason == .sessionLimit || reason == .dailyLimit else { return nil }
         }
-        return VoiceLine(text: message, symbol: "exclamationmark.triangle.fill", action: .typeInstead)
+        var line = VoiceLine(text: message, symbol: "exclamationmark.triangle.fill", action: .typeInstead)
+        switch (startFailure, session?.state) {
+        case (.microphoneDenied?, _): line.otherAction = .openSettings
+        case (nil, .failed(.microphoneDenied)?): line.otherAction = .openSettings
+        case (.dailyLimit?, _), (nil, .ended(.dailyLimit)?): line.otherAction = .changeLimit
+        default: break
+        }
+        return line
+    }
+
+    /// Says above the bar why the struck-out microphone can't talk.
+    func explain(_ reason: RingFace.Reason) {
+        guard !isActive else { return }
+        switch reason {
+        case .microphoneDenied: show(.microphoneDenied)
+        case .dailyLimit: show(.dailyLimit(minutes: app?.settings.voice.dailyLimitMinutes ?? 0))
+        }
     }
 
     /// Something of voice stands above the bar.
@@ -185,8 +236,10 @@ final class VoiceController: ObservableObject {
         start()
     }
 
+    /// Don't Allow: voice goes off, and a tap on the gold ring opens the chat again.
     func declineConsent() {
         consentProvider = nil
+        app?.settings.voiceEnabled = false
         finished()
     }
 
@@ -211,7 +264,7 @@ final class VoiceController: ObservableObject {
         let audio: VoiceAudioIO
         #if DEBUG
         if VoiceDebug.isFake || useScriptedSession {
-            audio = SilentVoiceAudio()
+            audio = scriptedAudio()
         } else if VoiceDebug.speaksTypedInput {
             audio = DebugInjectableVoiceAudio()
         } else {
@@ -275,6 +328,7 @@ final class VoiceController: ObservableObject {
         // publish: views that only observe the controller (the drawer's
         // status row) look again.
         objectWillChange.send()
+        readRingFacts()
         resumption = session?.resumption
         app?.voiceSessionEnded()
         live.slide = nil

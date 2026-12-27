@@ -163,8 +163,27 @@ final class VoiceUITests: DCUITestCase {
         XCTAssertTrue(waitForGone(mute, timeout: 10), "End did not end voice.")
     }
 
-    /// The bar's microphone (the iPhone Forums home has one too; on a page a
-    /// long press on the AI button starts voice).
+    /// "Tab closed" and the download toasts rest where the words are: they go above them.
+    func testAToastStandsAboveTheWords() throws {
+        let app = launch(page)
+        startVoice(in: app)
+        let words = any(app, "voiceWords"), undo = app.buttons["tabClosedUndoButton"]
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        app.buttons["browserTabsButton"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1)
+        let close = app.buttons["Close This Tab"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "The tabs button has no menu.")
+        close.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "No toast.")
+        var seen = ""
+        XCTAssertTrue(wait(timeout: 3) {
+            guard undo.exists, words.exists else { return false }
+            seen = "toast \(undo.frame), words \(words.frame)"
+            return undo.frame.maxY <= words.frame.minY
+        }, seen)
+        captureIfRequested("voice-toast")
+    }
+
+    /// The split bar's microphone; on iPhone a tap on the gold ring.
     private func startVoice(in app: XCUIApplication) {
         // Bar items: iOS 27's toolbar reports them as not hittable, so
         // wait for a frame on screen and tap the coordinate.
@@ -173,10 +192,9 @@ final class VoiceUITests: DCUITestCase {
             tapBarItem(mic)
             return
         }
-        // On a page the bar has no mic: a long press on the AI button starts voice.
         let ai = app.buttons["aiButton"]
         XCTAssertTrue(waitForBarItem(ai, timeout: 10), "The bar has neither a microphone nor an AI button.")
-        pressBarItem(ai, duration: 1.0)
+        tapBarItem(ai)
     }
 
     private func isEnglish(_ app: XCUIApplication) -> Bool {

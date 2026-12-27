@@ -440,7 +440,9 @@ follow them. Search keeps its own UI.
 | `Voice/VoiceController.swift` | Starts and ends sessions for the UI: the microphone and the bar. |
 | `Voice/VoiceDebug.swift` | The typed-input switch and the scripted session for UI tests (`-dc-voice-fake`). |
 | `VoiceBandViews.swift`, `Voice/VoiceBand.swift` | Voice around the address bar: the band, the light, the slide and the words above; and their rules as plain values. |
-| `VoiceViews.swift` | The browser-bar microphone, Settings › Voice with the audio health. |
+| `RingGesture.swift`, `RingPullEdge.swift`, `AppModel+Ring.swift` | The gold ring: what it shows and does, tap or pull as plain values; the drawer's edge under the finger; the ring with the app behind it. |
+| `VoiceGestures.swift` | Settings › Voice › How the gestures work, with its moving pictures. |
+| `VoiceViews.swift` | The split bar's microphone, Settings › Voice with the audio health. |
 | `AppModel+Voice.swift` | AppModel as the navigator and the session's configuration. |
 
 The voice agent talks to Gemini Live directly from the device with the user's
@@ -521,8 +523,9 @@ cleared at start.
   in the background, so tools that need the page may stall until the app is
   back.
 
-**UI.** The microphone in the browser bar (both positions) shows while voice
-is on. While a session runs the bar stays and morphs as always: a gold band
+**UI.** On iPhone a tap on the gold ring talks while voice is on; without voice
+it opens the chat, and a pull always does (`AppModel.tapRing`). The split bar
+has a microphone. While a session runs the bar stays and morphs as always: a gold band
 around it, a light in its background, and above it the caption and one line
 with the state, the Agent's step or why voice didn't start (`VoiceBandLayer`,
 `VoiceBarLight`, `VoiceWords`; they read the bar's frame and never lay it out).

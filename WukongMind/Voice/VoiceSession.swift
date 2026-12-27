@@ -86,6 +86,10 @@ final class VoiceSession: ObservableObject {
         case consentRequired
         case noVertexProject
         case microphone
+        /// iOS Settings has the microphone off for the app.
+        case microphoneDenied
+        /// Today's minutes are used up.
+        case dailyLimit(minutes: Int)
         /// The audio engine couldn't start; its reason, for the user.
         case audio(String)
         /// Google refused the setup, the key or the model (close 1007/1008).
@@ -106,6 +110,10 @@ final class VoiceSession: ObservableObject {
                 String(localized: "Voice on Vertex AI needs your Google Cloud project. Add it in the voice settings.", comment: "Voice session error: Vertex AI needs a project ID")
             case .microphone:
                 String(localized: "The microphone isn't available.", comment: "Voice session error")
+            case .microphoneDenied:
+                String(localized: "WukongMind may not use the microphone.", comment: "Above the browser bar: why voice can't start. Beside it are Open Settings and Type instead")
+            case .dailyLimit(let minutes):
+                String(localized: "Today’s \(minutes) voice minutes are used up.", comment: "Above the browser bar: why voice can't start. Beside it are Change limit and Type instead")
             case .audio(let reason):
                 reason
             case .refused(let reason):
@@ -351,6 +359,9 @@ final class VoiceSession: ObservableObject {
                     frame: { [weak self] in self?.microphoneFrame($0) },
                     gate: { [weak self] in self?.captureGate(open: $0) }
                 )
+            } catch VoiceAudioEngine.Failure.microphoneDenied {
+                state = .failed(.microphoneDenied)
+                return
             } catch {
                 state = .failed((error as? LocalizedError)?.errorDescription.map(Failure.audio) ?? .microphone)
                 return

@@ -950,7 +950,7 @@ final class DrawerRenderCountTests: XCTestCase {
         let touchTimestamp = now() - 0.005
         PerfProbe.mark("phase.shown")
 
-        // Subview recognizer (`TouchDownWatcher`) opens the window and marks before `UIWindow`'s `TouchWatcher`.
+        // Subview recognizer (`RingFingerWatcher`) opens the window and marks before `UIWindow`'s `TouchWatcher`.
         PerfProbe.touchDown(at: touchTimestamp)
         PerfProbe.mark("haptic.done")
         PerfTimeline.touchDown(at: touchTimestamp)

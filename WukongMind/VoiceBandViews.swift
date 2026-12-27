@@ -60,6 +60,9 @@ struct VoiceBandLayer: View {
     let isTop: Bool
     let leadingButtons: Int
     let trailingButtons: Int
+    /// Nil where there is no chat to pull out (the split layout, Home without a page).
+    let openChat: (() -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let state = app.voiceBandState(live.session)
@@ -70,7 +73,7 @@ struct VoiceBandLayer: View {
                     VoiceSlideFace(slide: slide, isMuted: live.isMuted, isPill: isPill, isTop: isTop)
                 }
                 VoiceSlideCatcher(
-                    voice: voice, isPill: isPill,
+                    voice: voice, ringPull: app.ringPull, isPill: isPill, isTop: isTop, openChat: openChat, reduceMotion: reduceMotion,
                     leadingButtons: leadingButtons, trailingButtons: trailingButtons,
                     maxFieldWidth: isSplit ? BrowserBarMorphMetrics.maxBarWidth : .infinity
                 )
@@ -323,7 +326,11 @@ private struct VoiceSlideFace: View {
 /// Watches the finger on the bar without taking its place in the layout: the recognizer hangs on the window, so a tap still reaches the bar, and a slide takes the touch away from it.
 struct VoiceSlideCatcher: UIViewRepresentable {
     let voice: VoiceController
+    let ringPull: RingPullModel
     let isPill: Bool
+    let isTop: Bool
+    let openChat: (() -> Void)?
+    let reduceMotion: Bool
     let leadingButtons: Int
     let trailingButtons: Int
     let maxFieldWidth: CGFloat
@@ -350,6 +357,10 @@ struct VoiceSlideCatcher: UIViewRepresentable {
                 leadingButtons: leadingButtons, trailingButtons: trailingButtons, maxFieldWidth: maxFieldWidth
             )
         }
+        let recognizer = view.recognizer, isTop = isTop, openChat = openChat, reduceMotion = reduceMotion
+        recognizer.makePull = { RingPull(startToBottomEdge: $0, pullsDown: isTop, chatAvailable: openChat != nil) }
+        recognizer.pulled = { [weak ringPull] in ringPull?.show($0, reduceMotion: reduceMotion) }
+        recognizer.openChat = openChat ?? {}
         view.reach = isPill ? max(0, (BrowserBarMorphMetrics.minHitTargetHeight - view.bounds.height) / 2) : 0
     }
 
@@ -395,26 +406,47 @@ struct VoiceSlideCatcher: UIViewRepresentable {
     }
 }
 
-/// One finger's way, in `VoiceSlide`'s terms. Fails on an upward or downward pull, which belongs to the chat.
+/// How the window lies. While it is the same, a finger's places in it can be compared; a half turn keeps the size but
+/// sends a still finger to the other side.
+struct WindowPose: Equatable {
+    var size = CGSize.zero
+    var orientation = UIInterfaceOrientation.unknown
+
+    /// Of the window a view is in; the view may be the window, whose own `window` is nil.
+    init(of view: UIView?) {
+        guard let window = view as? UIWindow ?? view?.window else { return }
+        size = window.bounds.size
+        orientation = window.windowScene?.effectiveGeometry.interfaceOrientation ?? .unknown
+    }
+}
+
+/// One finger's way, in `VoiceSlide`'s terms. Up or down it is a `RingPull`, which opens the chat; voice goes on.
 final class VoiceSlideRecognizer: UIGestureRecognizer {
     var changed: @MainActor (VoiceSlide) -> Void = { _ in }
     var finished: @MainActor () -> Void = {}
     var cancelled: @MainActor () -> Void = {}
+    var makePull: @MainActor (_ startToBottomEdge: CGFloat) -> RingPull = { RingPull(startToBottomEdge: $0, pullsDown: false) }
+    var pulled: @MainActor (RingPull?) -> Void = { _ in }
+    var openChat: @MainActor () -> Void = {}
     private var slide = VoiceSlide()
     private var finger: UITouch?
+    private var way: RingFinger?
     private var start = CGPoint.zero
-    private var windowSize: CGSize?
+    private var windowPose: WindowPose?
 
     /// Ends the slide without doing what it says; the finger counts again when it next lands.
     func stop() {
         guard finger != nil else { return }
-        if state == .began || state == .changed { cancelled() }
+        if state == .began || state == .changed {
+            cancelled()
+            pulled(nil)
+        }
         isEnabled = false
         isEnabled = true
     }
 
     func stopIfWindowChanged() {
-        if finger != nil, view?.bounds.size != windowSize { stop() }
+        if finger != nil, WindowPose(of: view) != windowPose { stop() }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -424,8 +456,10 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
         }
         finger = touch
         start = touch.location(in: nil)
-        windowSize = view?.bounds.size
+        let pose = WindowPose(of: view)
+        windowPose = pose
         slide = VoiceSlide()
+        way = RingFinger(at: start, time: touch.timestamp, pose: pose, pull: makePull(pose.size.height - start.y))
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -433,21 +467,34 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
         guard let finger, touches.contains(finger) else { return }
         let point = finger.location(in: nil)
         slide.moved(x: point.x - start.x, y: point.y - start.y)
+        let reached = way?.move(to: point, time: finger.timestamp, pose: WindowPose(of: view)) ?? false
         switch slide.phase {
         case .undecided: return
-        case .vertical: state = .failed
-        case .sliding:
-            if state == .possible {
-                state = .began
-                // SwiftUI's button holds the touch since it landed, and lifting inside it would tap: let go of it.
-                for other in finger.gestureRecognizers ?? [] where other !== self {
-                    other.isEnabled = false
-                    other.isEnabled = true
-                }
-            } else {
-                state = .changed
+        case .vertical:
+            switch way?.pull.phase {
+            case .still: return
+            case .pulling:
+                take(finger)
+                if reached { DCHaptics.tap() }
+                pulled(way?.pull)
+            default: state = .failed
             }
+        case .sliding:
+            take(finger)
             changed(slide)
+        }
+    }
+
+    private func take(_ finger: UITouch) {
+        guard state == .possible else {
+            state = .changed
+            return
+        }
+        state = .began
+        // SwiftUI's button holds the touch since it landed, and lifting inside it would tap: let go of it.
+        for other in finger.gestureRecognizers ?? [] where other !== self {
+            other.isEnabled = false
+            other.isEnabled = true
         }
     }
 
@@ -457,12 +504,20 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
             state = .failed
             return
         }
+        // Read first: `.ended` resets the finger at once.
+        let isPull = slide.phase == .vertical
+        let outcome = finger.flatMap { way?.lift(at: $0.location(in: nil), time: $0.timestamp, pose: WindowPose(of: view)) }
         state = .ended
-        finished()
+        guard isPull else { return finished() }
+        pulled(nil)
+        if outcome == .openChat { openChat() }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-        if state == .began || state == .changed { cancelled() }
+        if state == .began || state == .changed {
+            cancelled()
+            pulled(nil)
+        }
         state = .cancelled
     }
 
@@ -472,6 +527,7 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
     override func reset() {
         super.reset()
         finger = nil
+        way = nil
         slide = VoiceSlide()
     }
 }
@@ -549,6 +605,10 @@ struct VoiceWords: View {
         .opacity(live.slide?.direction == nil ? 1 : 0)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("voiceWords")
+        .onGeometryChange(for: CGFloat?.self) {
+            $0.size.height > 1 ? $0.frame(in: .global).minY : nil
+        } action: { voice.wordsPlace.top = $0 }
+        .onDisappear { voice.wordsPlace.top = nil }
     }
 
     /// Home has no chat to type in.
@@ -563,6 +623,11 @@ struct VoiceWords: View {
         case .typeInstead:
             app.showAIView()
             voice.dismiss()
+        case .openSettings:
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        case .changeLimit:
+            voice.dismiss()
+            app.requestedSettingsPage = .voice
         }
     }
 }
@@ -669,7 +734,20 @@ struct VoiceLineView: View {
     let perform: (VoiceLine.Action) -> Void
 
     var body: some View {
-        if let action = line.action {
+        if let action = line.action, let other = line.otherAction {
+            VStack(spacing: 0) {
+                words
+                HStack(spacing: DCTheme.spacingL) {
+                    way(other)
+                    way(action)
+                }
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(DCTheme.goldInk)
+            .modifier(VoiceWordsBacking())
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("voiceLine")
+        } else if let action = line.action {
             Button { perform(action) } label: {
                 content(action)
                     .frame(minHeight: DCTheme.controlHeight)
@@ -686,7 +764,17 @@ struct VoiceLineView: View {
         }
     }
 
-    private func content(_ action: VoiceLine.Action?) -> some View {
+    private func way(_ action: VoiceLine.Action) -> some View {
+        Button { perform(action) } label: {
+            Text(verbatim: action.title)
+                .frame(minWidth: DCTheme.controlHeight, minHeight: DCTheme.controlHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("voiceLine-\(action)")
+    }
+
+    private var words: some View {
         HStack(spacing: DCTheme.spacingS) {
             if let symbol = line.symbol {
                 Image(systemName: symbol).accessibilityHidden(true)
@@ -694,6 +782,12 @@ struct VoiceLineView: View {
             Text(verbatim: [line.text, detail].compactMap(\.self).joined(separator: " · "))
                 .foregroundStyle(DCTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func content(_ action: VoiceLine.Action?) -> some View {
+        HStack(spacing: DCTheme.spacingS) {
+            words
             if let action, action.title != line.text {
                 Text(verbatim: action.title)
                     .foregroundStyle(DCTheme.goldInk)
@@ -764,6 +858,21 @@ struct VoiceWordsFollowBar: ViewModifier {
                 let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
                 withDCAnimation(DCMotion.standard) { keyboardTop = frame?.minY }
             }
+    }
+}
+
+/// Lifts a toast that rests in the place of voice's words to just above them.
+struct AboveVoiceWords: ViewModifier {
+    @ObservedObject var place: VoiceWordsPlace
+    @State private var restingBottom: CGFloat = 0
+
+    static func offset(wordsTop: CGFloat?, restingBottom: CGFloat) -> CGFloat {
+        wordsTop.map { min(0, $0 - DCTheme.spacingS - restingBottom) } ?? 0
+    }
+
+    func body(content: Content) -> some View {
+        content.offset(y: Self.offset(wordsTop: place.top, restingBottom: restingBottom))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { restingBottom = $0 }
     }
 }
 
