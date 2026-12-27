@@ -86,6 +86,9 @@ const urlPath = (url: string): string =>
 /** Put ahead of type's target when the page bridge judges the field, or with submit a field of its form, private. */
 export const PRIVATE_FIELD_MARK = '[private field]';
 
+/** In a target: Enter there sends a message, or does what only the page's own code knows (enterActOf). Never granted. */
+export const ENTER_MARKS = { send: '[enter sends]', asks: '[enter unknown]' } as const;
+
 /**
  * Identifiers split into words: `_` and `-` as spaces, camelCase and acronym boundaries spaced (`authorize_recurring_charge`,
  * `confirmPurchase`, `i-agree`), since `_` is a word character and `\bauthorize\b` misses it otherwise. With keepUrls,
@@ -819,6 +822,19 @@ export function callLeavesPageSite(
   return !(toolName === 'click' && LINK_ELEMENT.test(target)) && (target.match(TARGET_URL) ?? []).some(goesThere);
 }
 
+/**
+ * The hosts a page action could send to, for the card that asks: every other site its element's URLs lead to or name in
+ * their query. A link names none, as its click follows the page's own href. Once the task has read another site or tab,
+ * the page itself receives what was read.
+ */
+export function receivingHosts(toolName: string, context: ToolActionContext): string[] {
+  const target = context.target ?? '';
+  const urls = toolName === 'click' && LINK_ELEMENT.test(target) ? [] : (target.match(TARGET_URL) ?? []);
+  const away = urls.flatMap(url => [url, ...namedInQuery(url)]).filter(url => !sameSiteAndPort(url, context.pageUrl));
+  const hosts = new Set([...away, ...(context.readBeyondPage ? [context.pageUrl] : [])].map(url => parsedUrl(url)?.host ?? ''));
+  return [...hosts].filter(Boolean);
+}
+
 /** What an "Allow for this task" grant covers: page actions together, requests apart, any other tool on its own. */
 export type TaskGrantKind = 'page' | 'request' | 'other';
 const PAGE_ACTION_TOOLS = new Set(['click', 'type', 'select_option', 'press_key']);
@@ -857,7 +873,8 @@ export function taskGrantKeyKind(toolName: string): TaskGrantKind {
  * element leads to and every site named in the query or fragment of its URL or element URLs (an open redirect) share
  * it. '' when the call cannot be granted: no site or two sites; a call that leaves the page (`leavesPageSite`) while its
  * only visible site is the page's own, since it then goes somewhere unseen (a path or bare-host redirect); script saves
- * (they outlive the run); run_js that may send off the page; and every call once the task has read another site or tab
+ * (they outlive the run); run_js that may send off the page; an Enter that sends, or whose effect only the page knows
+ * (ENTER_MARKS); and every call once the task has read another site or tab
  * (what was read there could leave with it, so each such call asks).
  */
 export function grantSiteOfCall(
@@ -868,6 +885,9 @@ export function grantSiteOfCall(
   leavesPageSite: boolean
 ): string {
   if (context.readBeyondPage || toolName.startsWith('script_') || (toolName === 'run_js' && runJsMaySendOffPage(args))) {
+    return '';
+  }
+  if (Object.values(ENTER_MARKS).some(mark => context.target?.includes(mark))) {
     return '';
   }
   const sites = new Set(grantUrlsOfCall(args, targets, context).map(url => (url === EVERY_SITE ? '' : siteRuleKey(url))));

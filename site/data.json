@@ -85,7 +85,7 @@
     {
       "key": "safe.rules.1.p",
       "src": "README.md",
-      "text": "by default the Agent asks before sending network requests, posting notifications, reading cookies, or sending your login to another site."
+      "text": "by default the Agent asks before clicking, typing or choosing on a page, sending network requests, posting notifications, reading cookies, or sending your login to another site."
     },
     {
       "key": "safe.rules.2.p",
@@ -202,9 +202,9 @@
     {
       "id": "asks",
       "src": "README.md",
-      "text": "by default the Agent asks before sending network requests, posting notifications, reading cookies, or sending your login to another site.",
+      "text": "by default the Agent asks before clicking, typing or choosing on a page, sending network requests, posting notifications, reading cookies, or sending your login to another site.",
       "probes": [
-        "asks before sending",
+        "asks before clicking",
         "posting notifications"
       ],
       "must": [

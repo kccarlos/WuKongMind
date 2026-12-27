@@ -40,10 +40,11 @@ Examples: `type` into a field with autocomplete `cc-number` (labelled "Card numb
 
 ## iOS tool set: which tools can trigger, and where the label comes from
 
-The examples above come from the extension, which has `type`, `click` and `select_option` tools and a target description the bridge builds for them. **iOS has neither**: it acts on pages only through the tools below, and no tool hands the app a field's own label. No new tools are added for this. Spec: the `run_js`, `page_tool_call`, `http_request` and `navigate` branches of `yourStepOf`, plus `click` for `open_link`.
+The examples above come from the extension's `type`, `click` and `select_option`. iOS 27 and later has the same three tools, judged by the extension's own code in the page script (`yourStepOf` on the element's description, see "Page actions" below). On older iOS WebKit can't show the checks a closed shadow root, so the three are not offered there. For the other tools the spec is the `run_js`, `page_tool_call`, `http_request` and `navigate` branches of `yourStepOf`, ported in `YourStep.swift`, plus `click` for `open_link`.
 
 | iOS tool | Can trigger? | Kind comes from | Heading label comes from |
 | --- | --- | --- | --- |
+| `click`, `type`, `select_option` (iOS 27) | Yes | `yourStepOf` in the page script: the element's words, type, labels, form and URLs, then the page's URL | **The element's own label**: Press "Place order", Enter "Card number"; without one, the kind. |
 | `run_js` | Yes | `codeStep` on the code (a password, code or card field word with a write or `.value` read; pay or consent words with a write; a permission or `prompt()` API), else the tab's checkout, consent or sign-in URL | **Kind fallback.** Code holds selectors and ids (`#cc-num`), not the field's words, and is model-written. We do not parse it for a label. |
 | `page_tool_call` | Only on a checkout or consent page (the tab's live URL). A sign-in page does not hand it over (the spec lists this under Missed). Elsewhere a normal Ask or Auto call. | The page URL (`pageStep`: payment or permission) | **Kind fallback.** It never becomes the heading, and the tool row's second line is the kind's short name. |
 | `http_request` | Only a write whose URL is a checkout or consent URL (`urlStep`) | The URL | **Kind fallback** ("Complete the payment", "Grant the permission"). |
@@ -53,17 +54,30 @@ The examples above come from the extension, which has `type`, `click` and `selec
 
 Three consequences:
 
-- **The kind fallback is the usual iOS heading**: "Enter your password", "Enter the code", "Complete the payment", "Grant the permission", "Answer the page's prompt". The field's own words (`Enter "Card number"` in the Chrome card) appear only from `open_link` and from `ask_user_step`.
+- **The kind fallback is the usual iOS heading**: "Enter your password", "Enter the code", "Complete the payment", "Grant the permission", "Answer the page's prompt". The field's own words (`Enter "Card number"` in the Chrome card) appear from `click`, `type`, `select_option`, `open_link` and `ask_user_step`.
 - **`ask_user_step` is not the main way, but it is the only way to name a field.** The automatic hand-over always works from the kind; when the Agent knows which field it needs (it read the page), it can hand the step over with its own plain instruction, which becomes the heading (cleaned, 160 characters, fixed warning line). This keeps build task 7 optional for 1.x: without it the screen is complete, with generic headings.
 - **The tool row's second line** shows the label when there is one, else the kind's short name ("Password", "Payment"). Never the code.
 
 Unchanged: the call never runs, Continue resumes, the page's own field is where the person types.
 
+## Page actions: ask first, and check again
+
+`ToolRegistry.dispatch` treats `click`, `type` and `select_option` the same way on both platforms:
+
+1. The page script judges the element (`judge`): a Your step is handed over and the call never runs.
+2. A call that could send data to another site shows the cross-site card, whatever the settings say.
+3. Any other shows a card in plain words (Click "Show more"?) unless "Confirm before writes" is off or "Allow for this task" was given for the site.
+4. In the same JavaScript turn as the action the page script checks again: the same element, the same site, still no Your step. If not, nothing is sent.
+
+On the iPhone a click that sends what was written, or deletes something, asks each time; "Allow for this task" never covers it. The card shows the receiver (or the thing deleted) and the whole text as the page script read them (`send-facts.ts`), and the click compares them with the page once more in its own JavaScript turn. When it also goes to another site, the cross-site card shows the same lines, whatever the settings say. If the page does not say to whom or what, or the text can't be read whole, the person does the step. `type` with `submit` never sends a message: the Agent has to click the send button. A message box (by its label, placeholder or name, in a form or not) and a field with a send button beside it count as one, also when the field calls itself a search. Where neither a form's button nor the field says what Enter does, it asks each time. No tool has an argument for any of this.
+
+What is typed or chosen is kept nowhere: the history, the records, the audit log and exports hold its length.
+
 ## Wording: the field's own words
 
 Heading = a verb plus the **field's label as the page writes it**, in quotes, so the person finds the right field: **Enter "Card number"**, **Enter "Verification code"**, **Press "Agree and continue"**, **Enter "Password"**.
 
-- The label comes from the first usable of: the element's accessible name, its `<label>`, `aria-label`, placeholder; for a button, its own text. On iOS only a link's words (`open_link`) or `ask_user_step` supply one; see "iOS tool set". It is page text: shown as plain text only, no links, markup or invisible characters (the same cleaning as `handOverInstruction`), cut at 60 characters, never the value. It is also what the tool row's second line shows.
+- The label comes from the first usable of: the element's accessible name, its `<label>`, `aria-label`, placeholder; for a button, its own text. See "iOS tool set" for the tools that supply one. It is page text: shown as plain text only, no links, markup or invisible characters (the same cleaning as `handOverInstruction`), cut at 60 characters, never the value. It is also what the tool row's second line shows.
 - No usable label (empty, only symbols, longer than the cut with nothing left, or it looks like a URL or an address): the heading falls back to the kind, as the extension does: "Enter your password", "Enter the code", "Complete the payment", "Grant the permission", "Answer the page's prompt", "Fill in the private field".
 - `ask_user_step` (the model's own words): its instruction is the heading, cleaned the same way, plus a fixed line that is ours, never the model's: "Do this on the page itself. WukongMind never asks you to type a password, PIN or code anywhere else or to send it to anyone." (the extension's `confirm.handoverWarning`).
 - Help line, fixed: "Do it on the page, then press Continue. The Agent won't see what you type." With the button "Done, continue" it names that.

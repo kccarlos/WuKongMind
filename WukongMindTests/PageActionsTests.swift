@@ -14,7 +14,7 @@ final class PageActionsTests: XCTestCase {
     func testToolsAreDeclaredAsInTheExtension() async throws {
         let page = try await PageActionPage("")
         defer { page.close() }
-        let built = ToolRegistry.pageTools(bridge: page.bridge, workspace: nil).map(\.definition)
+        let built = (ToolRegistry.pageTools(bridge: page.bridge, workspace: nil) + ToolRegistry.pageActionTools()).map(\.definition)
         for row in try PageActionCases.load().tools {
             let tool = try XCTUnwrap(built.first { $0.name == row.name }, row.name)
             let expected = row.appLeavesOut.reduce(row.description) { $0.replacingOccurrences(of: $1, with: "") }

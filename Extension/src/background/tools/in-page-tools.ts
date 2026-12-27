@@ -3,8 +3,19 @@
 
 import { USER_SCRIPTS_REQUIRED_SUMMARY, buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
 import { blockedSiteOf, siteBlockedReason } from '@/shared/tools/action-class';
-import { cleanLabelText } from '@/shared/tools/clean-label-text';
-import { formatScrollReceipt, NO_REFS, pageActionError, scrollVerb } from '@/shared/tools/page-action-receipts';
+import {
+  actionSummary,
+  expectOf,
+  formatClickReceipt,
+  formatLostReceipt,
+  formatScrollReceipt,
+  formatSelectReceipt,
+  formatTypeReceipt,
+  NO_REFS,
+  pageActionError,
+  reactionLines,
+  scrollVerb
+} from '@/shared/tools/page-action-receipts';
 import { comparePageSnapshots } from '@/shared/tools/page-feedback';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import { redactCookieValues, redactSecrets, TOOL_NOTES } from '@/shared/tools/untrusted-content';
@@ -21,12 +32,10 @@ import type {
   WaitForResult
 } from '@/shared/types';
 import type {
-  ClickExpect,
   ClickResult,
   PageActionResult,
   PageBridgeRequest,
   PressKeyResult,
-  ReactionReceipt,
   ScrollResult,
   SelectOptionResult,
   TypeResult
@@ -237,105 +246,8 @@ async function stitchScreenshotTiles(
   }
 }
 
-// The reached line when the page unloaded before the receipt: a url_contains-only expectation is judged on the
-// destination URL (as the bridge would have); text and element checks need the new page, so they stay unknown.
-function lostReceiptReached(expect: unknown, url: string): string {
-  if (!expect || typeof expect !== 'object') {
-    return '';
-  }
-  const { url_contains: urlContains, ...rest } = expect as { url_contains?: unknown };
-  const onlyUrl = typeof urlContains === 'string' && urlContains && Object.keys(rest).length === 0;
-  return onlyUrl && url.includes(urlContains)
-    ? '\nreached: yes (the page navigated to a URL containing it)'
-    : '\nreached: unknown; read the page to check';
-}
-
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
-
-const REACTIONS = ['navigation', 'dom', 'focus'];
-
-const STATE_NAMES = ['checked', 'value', 'aria-checked', 'aria-selected', 'aria-expanded'];
-
-// The control's states the action changed, one line each: `checked: yes (was no)`, `value: "wifi" (was "")`. Page text
-// is quoted; an unknown name is dropped.
-function stateLines(r: ReactionReceipt): string[] {
-  const changes = (Array.isArray(r.changed) ? r.changed : []).filter(c => STATE_NAMES.includes(c?.name));
-  return changes.map(({ name, now, was }) =>
-    name === 'checked'
-      ? `checked: ${now === 'yes' ? 'yes' : 'no'} (was ${was === 'yes' ? 'yes' : 'no'})`
-      : `${name}: ${JSON.stringify(String(now))} (was ${JSON.stringify(String(was))})`
-  );
-}
-
-// The state, reacted and reached lines of any action that reports a ReactionReceipt, e.g. ['clicking', 'click']. A
-// changed state is a visible reaction; the advice to read before acting again only when nothing changed and `advise`.
-function reactionLines(r: ReactionReceipt, [doing, noun]: [string, string], advise = true): string[] {
-  const states = stateLines(r);
-  const quiet = advise ? ` (it may still be loading; read the page before ${doing} again)` : '';
-  const reacted = REACTIONS.includes(r.reacted)
-    ? `yes (${r.reacted})`
-    : states.length
-      ? 'yes (state changed)'
-      : `no change seen within 0.5 s${quiet}`;
-  const reached = r.reached ? (r.reachedBefore ? `yes (already true before the ${noun})` : 'yes') : `no (${(r.missing ?? []).join(', ')})`;
-  return [...states, `reacted: ${reacted}`, ...(r.reached === undefined ? [] : [`reached: ${reached}`])];
-}
-
-// The box a label click reached: its type (checkbox or radio only), label and name attribute, quoted page text.
-function controlLine(c: ClickResult['control']): string[] {
-  if (!c || !['checkbox', 'radio'].includes(c.type)) return [];
-  const name = cleanLabelText(c.name, 60);
-  return [
-    `control: ${c.type} ${JSON.stringify(cleanLabelText(c.label, 60) ?? '')}${name ? `, name ${JSON.stringify(name)}` : ''} (clicked through its label)`
-  ];
-}
-
-function formatClickReceipt(r: ClickResult): string {
-  return [
-    'dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)',
-    ...controlLine(r.control),
-    ...reactionLines(r, ['clicking', 'click']),
-    ...(r.changedDuringClick ? ['the element is different after the click; read the page again'] : []),
-    `url: ${r.url}`
-  ].join('\n');
-}
-
-// Never repeats the typed text: the field may hold something private the classifier did not recognise.
-function formatTypeReceipt(r: TypeResult, submit: boolean): string {
-  const read = r.matches
-    ? 'filled, read back matches'
-    : `read back does not match; the field now holds ${r.readBack === undefined ? '[masked]' : JSON.stringify(r.readBack)}`;
-  const cut = r.cut ? `; typed ${r.cut.typed} of ${r.cut.requested} characters: the field takes at most ${r.cut.maxLength}` : '';
-  const value = `${read}${cut}`;
-  const held = r.notSubmitted ? `Enter was not sent: ${r.notSubmitted}` : 'the page handled Enter itself or the field is not in a form';
-  return [
-    `dispatched: yes (focus, beforeinput, input, change${submit ? ', Enter' : ''})`,
-    `value: ${value}`,
-    ...(submit ? [`submitted: ${r.submitted ? 'yes (Enter)' : `no: ${held}`}`] : []),
-    `reacted: ${r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`}`,
-    `url: ${r.url}`
-  ].join('\n');
-}
-
-const NOT_KEPT_NEXT = {
-  combobox:
-    'next: this list belongs to a combobox, whose options often answer keys, not clicks: focus its input (click it), then press_key ArrowDown until the option is highlighted and Enter; or type the text and pick it from the suggestions',
-  listbox: 'next: focus the list and use press_key ArrowDown and Enter, or read the page to see what it expects',
-  native: 'next: the page changed it back; read the page to see why (another field or a rule may refuse this choice)'
-};
-
-// Option text is page text: quoted, so it cannot add receipt lines. A choice the page did not keep is never `selected:`.
-function formatSelectReceipt(r: SelectOptionResult): string {
-  const selected = r.byValue ? `matched by value; visible text ${JSON.stringify(r.selected)}` : JSON.stringify(r.selected);
-  if (!r.matches) {
-    const shows = r.now === undefined ? 'no chosen option' : JSON.stringify(r.now);
-    const next = r.combobox ? NOT_KEPT_NEXT.combobox : r.now === undefined ? NOT_KEPT_NEXT.listbox : NOT_KEPT_NEXT.native;
-    const chosen = `chosen: no; the page did not keep ${selected}; it now shows ${shows}`;
-    return [chosen, next, ...reactionLines(r, ['choosing', 'choice'], false), `url: ${r.url}`].join('\n');
-  }
-  return [`selected: ${selected}`, 'kept: yes', ...reactionLines(r, ['choosing', 'choice'], false), `url: ${r.url}`].join('\n');
-}
 
 function formatKeyReceipt(r: PressKeyResult): string {
   const submitted = r.submitted
@@ -524,13 +436,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       // A navigation the action started may not have committed: its destination counts as touched (blocked-site check).
       const next = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;
       const content = `${format(result)}${next ? `\nnavigating to: ${next}` : ''}`;
-      const reacted = (result as Partial<ReactionReceipt>).reacted;
-      // The step row shows how the page reacted; with no visible reaction just the verb ("Typed (none)" read as nothing typed).
-      const state = stateLines(result as unknown as ReactionReceipt).length > 0;
-      const shown = reacted && REACTIONS.includes(reacted) ? reacted : state ? 'state' : '';
-      const notKept = (result as Partial<SelectOptionResult>).matches === false && 'selected' in result;
-      const summary = notKept ? 'Not chosen' : shown ? `${verb} (${shown})` : verb;
-      return { content, summary, touchedUrls: [result.url, ...(next ? [next] : [])] };
+      return { content, summary: actionSummary(verb, result), touchedUrls: [result.url, ...(next ? [next] : [])] };
     } catch (error: unknown) {
       if (isAbortLikeError(error, ctx.signal)) {
         throw error;
@@ -542,9 +448,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         const why = pendingBefore
           ? `the page was already navigating before the ${noun.toLowerCase()}`
           : 'the page navigated away before the receipt came back';
-        const expected = lostReceiptReached((request.payload as { expect?: unknown } | undefined)?.expect, url);
-        const lines = reacts ? `dispatched: unknown\nreacted: unknown (${why})${expected}` : `dispatched: unknown (${why})`;
-        return { content: `${lines}\nurl: ${url}`, summary: `${verb} (navigation)`, touchedUrls: url ? [url] : [] };
+        const expect = (request.payload as { expect?: unknown } | undefined)?.expect;
+        return { content: formatLostReceipt(why, url, { reacts, expect }), summary: `${verb} (navigation)`, touchedUrls: url ? [url] : [] };
       }
       const code = (error as { code?: unknown }).code;
       return pageActionError(message, code, noun);
@@ -560,12 +465,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     describeTarget: (args, ctx) => describeOnPage(ctx, withScope(ctx, { ref: args.ref })),
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref });
-      // The schema types expect; only non-empty strings and element_gone: true are passed on.
-      const entries = Object.entries(args.expect ?? {}).filter(([key, value]) =>
-        key === 'element_gone' ? value === true : typeof value === 'string' && value
-      );
-      const expect = entries.length > 0 ? { expect: Object.fromEntries(entries) as ClickExpect } : {};
-      const payload = refs && { ...refs, target: ctx.actionTarget ?? '', ...expect };
+      const payload = refs && { ...refs, target: ctx.actionTarget ?? '', ...expectOf(args.expect) };
       const request = payload && ({ action: 'pageBridge.click', payload } as const);
       return runPageAction<ClickResult>(ctx, request, ['Clicked', 'Click'], formatClickReceipt, true);
     }

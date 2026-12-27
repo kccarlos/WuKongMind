@@ -212,6 +212,8 @@ final class FixtureWordPressServer: @unchecked Sendable {
             return (500, "application/octet-stream", ["Content-Disposition": "attachment"], Data("no".utf8))
         case (_, "/approval/"):
             return (200, "text/html; charset=utf-8", [:], Data(approvalPage.utf8))
+        case (_, "/message/"):
+            return (200, "text/html; charset=utf-8", [:], Data(messagePage(elsewhere: request.query["to"] != nil).utf8))
         case (_, "/checkout/"):
             return (200, "text/html; charset=utf-8", [:], Data(checkoutPage.utf8))
         case (_, "/wp-json/"), (_, "/wp-json"):
@@ -271,6 +273,21 @@ final class FixtureWordPressServer: @unchecked Sendable {
         <h1>Payment</h1>
         <p><label for="cc">Card number</label><br>
         <input id="cc" type="text" autocomplete="cc-number" aria-label="Card number" style="width: 90%; font-size: 17px; height: 36px"></p>
+        </body></html>
+        """
+    }
+
+    /// A written message and its Send button. The page counts what is sent; nothing leaves it.
+    private func messagePage(elsewhere: Bool) -> String {
+        """
+        <!doctype html><html><head><meta charset="utf-8"><title>Message - Fixture</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"></head>
+        <body style="font: 17px -apple-system; padding: 70px 16px 0">
+        <p id="state">Not sent yet</p>
+        <form action="\(elsewhere ? "http://localhost:1/in" : "/in")">
+        <textarea aria-label="Message Ada" rows="3" style="font: inherit; width: 100%">See you at noon.\nBring the notes.</textarea>
+        <p><button style="font: inherit">Send</button></p></form>
+        <script>let sent = 0; document.forms[0].onsubmit = event => { event.preventDefault(); sent += 1; document.getElementById("state").textContent = `Sent ${sent} time`; }</script>
         </body></html>
         """
     }

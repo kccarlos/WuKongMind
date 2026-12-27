@@ -172,6 +172,9 @@
       "inject_css": "Adds or updates CSS on the open page and in its open shadow roots.",
       "wait_for": "Waits for a CSS selector to appear, or for a set time.",
       "scroll": "Scrolls the page, or one scrolling area in it, and says whether the end was reached.",
+      "click": "Clicks an element on the page, after checking that it is still there, visible and not covered.",
+      "type": "Types into a field on the page. What it types is kept nowhere.",
+      "select_option": "Chooses an option in a menu on the page.",
       "script_save": "Saves JavaScript, CSS or both as a script for the pages its rules match, and applies it to the open page.",
       "script_update": "Changes a saved script and keeps the previous version for rollback.",
       "script_list": "Lists saved scripts, for one domain or for all.",
@@ -204,6 +207,7 @@
     "ask": {
       "no": "Does not ask.",
       "no_js": "Does not ask, whatever the switches say.",
+      "page": "Asks while Confirm before writes is on, and then each time for a send or a delete. Data for another site always asks. Passwords, payments and accepting terms are your step.",
       "approve": "Asks for approval, unless Save scripts without asking is on.",
       "update": "Asks for approval when the code, the sites, the permissions or the world change, or when it turns a script on. Not when Save scripts without asking is on.",
       "switch_http": "Asks while Confirm before writes is on. A request that sends your login to another site always asks.",
@@ -231,8 +235,8 @@
       "limit": "Listed is not approved. Most tools run without a question, and JavaScript on the open page is one of them."
     },
     "asks": {
-      "h": "It asks before requests and notifications",
-      "p": "With Confirm before writes on, which is the default, the Agent asks before it sends a network request or posts a notification.",
+      "h": "It asks before clicks, requests and notifications",
+      "p": "With Confirm before writes on, which is the default, the Agent asks before it clicks, types or chooses on a page, sends a network request or posts a notification.",
       "limit": "The switch does not cover run_js. That tool can change the page, fill in and submit forms, and send same-origin requests, with no question."
     },
     "cookies": {
