@@ -674,6 +674,58 @@ final class BrowserBarMorphTests: XCTestCase {
         XCTAssertFalse(browser.barMorphState.isLoading, "stopLoading() must leave barMorph's loading guard cleared.")
     }
 
+    /// Wukong stands on the bar and takes no room: every part of it is where it is without him.
+    func testTheBarIsInTheSamePlaceWithWukong() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let app = AppModel(
+            store: PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()),
+            aiService: StubAgentAIService()
+        )
+        app.browser.onPageContextChanged = nil
+        let pageURL = URL(string: "https://news.example.org/story/bar-morph")!
+        app.browser.loadSamplePage("<!doctype html><html><title>Night Ferries</title><body><p>Body</p></body></html>", at: pageURL)
+        app.browser.setPageContext(PageContext(url: pageURL, state: .notForum))
+        app.voice.mood.show(.listening, isMuted: false, hearsYou: false)
+
+        /// Every view's frame in the window but his, and his feet.
+        func places(progress: CGFloat, width: CGFloat) -> (bar: [CGRect], wukong: CGPoint?) {
+            let host = UIHostingController(rootView: PhoneMorphingBar(
+                app: app, browser: app.browser, browserAgent: app.browserAgent, scriptStore: app.scriptStore,
+                voice: app.voice, actions: BrowserActions(addForum: {}, openForum: { _ in }, showForumsHome: {}),
+                position: .bottom, containerWidth: width, safeAreaBottom: 34, isLandscape: false, progress: progress,
+                reduceMotion: false, reduceTransparency: false, increasedContrast: false, onEdit: {}
+            ))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 700))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            window.layoutIfNeeded()
+            var bar: [CGRect] = [], wukong: CGPoint?
+            func walk(_ view: UIView) {
+                if let sprite = view as? WukongSpriteView { return wukong = sprite.feetInWindow }
+                if view is UIControl { bar.append(view.convert(view.bounds, to: nil)) }
+                view.subviews.forEach(walk)
+            }
+            walk(host.view)
+            return (bar, wukong)
+        }
+        for width in [320.0, 390.0] {
+            var feet: [CGPoint] = []
+            for progress in [0.0, 0.25, 0.75, 1.0] {
+                app.settings.showsWukong = false
+                let without = places(progress: progress, width: width)
+                app.settings.showsWukong = true
+                let with = places(progress: progress, width: width)
+                XCTAssertEqual(with.bar, without.bar, "at \(progress), \(width) wide")
+                feet.append(try XCTUnwrap(with.wukong))
+            }
+            XCTAssertEqual(Set(feet.map { ($0.x * 2).rounded() }), [width - 72], "he goes left or right")
+            XCTAssertEqual(feet.map(\.y), feet.map(\.y).sorted(), "he comes down with the bar")
+            XCTAssertGreaterThan(feet[3].y, feet[0].y + 20)
+        }
+    }
+
     func testExpandedBarControlsExposeVoiceOverMetadataAndLargeContentViewer() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }

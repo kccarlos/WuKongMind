@@ -20,7 +20,7 @@ Each pose uses four fixed values, the same in both themes: ink `#1a1612`, paper 
 
 - Show one pose at a time, and at most one mascot per screen.
 - Sizes: 96 to 160 px in empty states, 40 to 56 px next to a status line. Do not go below 40 px; use the mark instead.
-- Do not put the mascot in the browser bar, in buttons, in lists or beside every message.
+- Do not put the mascot in the browser bar, in buttons, in lists or beside every message. While voice is on he may stand on the bar's upper edge, outside it: the bar never makes room for him, and Settings can turn him off (design-motion.md §2b).
 - Do not recolour it, remove the outline, add a forehead mark, or put the logo on the headband.
 - Do not use it for errors or destructive confirmations. Those stay plain text with `cinnabar`.
 - New poses must keep the same head, the plain gold band and the tail.

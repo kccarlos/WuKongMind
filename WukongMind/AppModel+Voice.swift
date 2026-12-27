@@ -315,6 +315,9 @@ extension AppModel: VoiceNavigator {
         ), surface: .voice)
     }
 
+    /// The toast, once it can be shown: Wukong ducks first, in under a second.
+    var noticeToShow: TabClosedToastState? { voice.wukong.isStanding ? nil : tabClosedToast }
+
     /// The session is over: stop feeding it and fetching facts for it.
     func voiceSessionEnded() {
         voicePageSubscription = nil

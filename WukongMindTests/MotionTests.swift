@@ -272,6 +272,16 @@ final class MotionTests: XCTestCase {
         XCTAssertFalse(BrandHalfRingsShape(isLeft: true, progress: 1).path(in: rect).isEmpty)
     }
 
+    func testShowWukongDefaultsOnPersistsAndSyncs() throws {
+        XCTAssertTrue(try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8)).showsWukong)
+        var off = AppSettings()
+        off.showsWukong = false
+        XCTAssertFalse(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(off)).showsWukong)
+        let units = try SyncSchema.settingsUnits(off)
+        XCTAssertEqual(units["showsWukong"], .bool(false))
+        XCTAssertFalse(try SyncSchema.applying(settingsUnits: units, to: AppSettings()).showsWukong)
+    }
+
     func testLaunchLogoAnimationSettingDefaultsOnPersistsAndSyncs() throws {
         XCTAssertTrue(AppSettings().launchLogoAnimationEnabled)
         let bare = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))

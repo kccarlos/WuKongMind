@@ -243,6 +243,16 @@ struct SettingsVoicePage: View {
             }
 
             Section {
+                Toggle(isOn: $app.settings.showsWukong) {
+                    Text("Show Wukong", comment: "Settings › Voice toggle: the monkey on the address bar")
+                }
+                .tint(DCTheme.goldInk)
+                .accessibilityIdentifier("showsWukong")
+            } footer: {
+                Text("He stands on the address bar while you talk and shows what is happening. The words stay without him.", comment: "Settings › Voice: below the Show Wukong toggle")
+            }
+
+            Section {
                 Picker("Per session", selection: $app.settings.voice.sessionLimitMinutes) {
                     ForEach(VoiceSettings.sessionLimitChoices, id: \.self) { minutes in
                         Text(Self.limit(minutes)).tag(minutes)
