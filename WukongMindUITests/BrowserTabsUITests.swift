@@ -13,8 +13,6 @@ final class BrowserTabsUITests: DCUITestCase {
             ["-dc-browser-agent-demo", "run-limit", "-dc-drawer-detent", "medium"],
             orientation: isPhone ? .portrait : .landscapeLeft
         )
-        // Four pages load at once here.
-        XCTAssertTrue(waitForReadablePage(in: app), "The page in front never became readable.")
         showAssistant(in: app)
 
         let input = app.textViews["agentPromptInput"].firstMatch

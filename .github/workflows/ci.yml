@@ -32,4 +32,4 @@ jobs:
       - name: The tests that type
         env:
           DESTINATION: ${{ steps.sim.outputs.destination }}
-        run: scripts/ci/diagnose.sh type BrowserTabsUITests/testFourthConcurrentRunShowsNoticeAndKeepsTheDraft
+        run: scripts/ci/diagnose.sh type BrowserTabsUITests/testFourthConcurrentRunShowsNoticeAndKeepsTheDraft BrowserTabsUITests/testTabOverviewOpenAddCloseByButtonAndSwipeAndDragReorder DrawerUITests/testTypingFollowUpKeepsSummaryPosition DrawerUITests/testLongPressOnACitedSummaryParagraphOffersCopy ForumMenuUITests

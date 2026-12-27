@@ -381,24 +381,6 @@ class DCUITestCase: XCTestCase {
         wait(timeout: timeout) { element.exists && element.isHittable }
     }
 
-    /// Waits until the test can read the web page on screen. The first read makes the system load its accessibility
-    /// code in the app and in WebKit's processes; on an overloaded runner the app stands still for over a minute
-    /// then, and any query or tap fails with "Timed out while evaluating UI query". `snapshot()` throws instead of
-    /// failing the test, so this can simply try again.
-    func waitForReadablePage(in app: XCUIApplication, timeout: TimeInterval = 240) -> Bool {
-        func webView(in element: XCUIElementSnapshot) -> XCUIElementSnapshot? {
-            if element.elementType == .webView { return element }
-            return element.children.lazy.compactMap(webView).first
-        }
-        func hasText(_ element: XCUIElementSnapshot) -> Bool {
-            element.elementType == .staticText || element.children.contains(where: hasText)
-        }
-        return wait(timeout: timeout) {
-            guard let screen = try? app.snapshot(), let page = webView(in: screen) else { return false }
-            return hasText(page)
-        }
-    }
-
     func wait(timeout: TimeInterval, until condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
