@@ -3156,6 +3156,7 @@ private struct DrawerStatusRowBody: View, Equatable {
         var voiceSessionID: ObjectIdentifier?
         var inactiveMessage: String?
         var inactiveIsWarning = false
+        var isResting = false
         var isVoiceOnly = false
         var research: WorkRecord?
         var readyAnswer: WorkRecord?
@@ -3171,6 +3172,7 @@ private struct DrawerStatusRowBody: View, Equatable {
             voiceSessionID = activeSession.map(ObjectIdentifier.init)
             inactiveMessage = activeSession == nil ? voice.inactiveBarMessage : nil
             inactiveIsWarning = voice.inactiveBarIsWarning
+            isResting = voice.isResting
             isVoiceOnly = vo
             research = vo ? nil : app.activeResearch
             readyAnswer = vo ? nil : app.readyAnswer
@@ -3201,7 +3203,12 @@ private struct DrawerStatusRowBody: View, Equatable {
                 DrawerVoiceInactiveStatus(
                     message: message,
                     isWarning: model.inactiveIsWarning,
-                    dismiss: voice.dismiss
+                    isResting: model.isResting,
+                    goOn: { voice.start() },
+                    dismiss: {
+                        voice.endRest()
+                        voice.dismiss()
+                    }
                 )
             } else if model.isVoiceOnly {
                 EmptyView()
@@ -3358,6 +3365,8 @@ private struct DrawerVoiceStatus: View {
 private struct DrawerVoiceInactiveStatus: View {
     let message: String
     let isWarning: Bool
+    let isResting: Bool
+    let goOn: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
@@ -3370,6 +3379,20 @@ private struct DrawerVoiceInactiveStatus: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("voiceBarState")
             Spacer(minLength: 0)
+            if isResting {
+                Button {
+                    DCHaptics.tap()
+                    goOn()
+                } label: {
+                    Text(verbatim: VoiceLine.Action.goOn.title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(DCTheme.goldInk)
+                        .frame(minWidth: DCTheme.controlHeight, minHeight: DCTheme.controlHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("drawerVoiceGoOn")
+            }
             VoiceBarCloseButton(action: dismiss)
         }
         .padding(.leading, 16)

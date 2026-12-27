@@ -81,6 +81,61 @@ final class VoiceUITests: DCUITestCase {
         XCTAssertTrue(wukong.waitForExistence(timeout: 5), "He does not come back.")
     }
 
+    /// Quiet, voice rests: one tap goes on with the same conversation. On iPad the split layout, with the panel's row.
+    func testQuietVoiceRestsAndGoesOn() throws {
+        let quiet = ["-dc-voice-clock"]
+        let app = isPhone ? launch(page + quiet) : launch(["-dc-sample", "-dc-page-state", "topic", "-dc-voice-fake"] + quiet, orientation: .landscapeLeft)
+        if !isPhone { XCTAssertTrue(waitOrDump(any(app, "aiPanel"), timeout: 20, in: app)) }
+        startVoice(in: app)
+        let goOn = app.buttons[isPhone ? "voiceLine" : "drawerVoiceGoOn"]
+        let live = isPhone ? any(app, "voiceBand") : app.buttons["drawerVoiceEnd"]
+        let start = isPhone ? app.buttons["aiButton"] : app.buttons.matching(identifier: "voiceButton").firstMatch
+        XCTAssertTrue(live.waitForExistence(timeout: 15), "Voice did not start.")
+        moveVoiceClock()
+        XCTAssertTrue(waitOrDump(goOn, timeout: 20, in: app), "Nothing says that voice rests.")
+        XCTAssertTrue(waitForGone(live, timeout: 5), "Voice still looks live.")
+        capture("resting")
+        if isEnglish(app) { XCTAssertTrue((start.value as? String ?? "").contains("A conversation rests"), "\(start.value ?? "")") }
+        goOn.tap()
+        XCTAssertTrue(live.waitForExistence(timeout: 15), "The tap did not go on.")
+        if isPhone { assertSameConversation(in: app) }
+    }
+
+    /// The line over the page goes by itself; the ring goes on with the conversation after that.
+    func testTheRingGoesOnWhenTheRestingLineIsGone() throws {
+        try skipUnlessPhone("On iPad the panel's row stays.")
+        let app = launch(page + ["-dc-voice-clock"])
+        startVoice(in: app)
+        let line = app.buttons["voiceLine"], start = app.buttons["aiButton"], wukong = any(app, "wukong"), toast = any(app, "tabClosedToast")
+        XCTAssertTrue(wukong.waitForExistence(timeout: 10))
+        moveVoiceClock()
+        XCTAssertTrue(line.waitForExistence(timeout: 20), "Nothing says that voice rests.")
+        XCTAssertTrue(waitForGone(wukong, timeout: 5), "He stands on the bar with nobody talking.")
+        moveVoiceClock()
+        XCTAssertTrue(waitForGone(line, timeout: 5), "The line stays over the page.")
+        capture("resting-no-line")
+        if isEnglish(app) { XCTAssertTrue((start.value as? String ?? "").contains("A conversation rests"), "\(start.value ?? "")") }
+        // A notice shows as always.
+        openForumMenu(in: app)
+        app.buttons["Add Bookmark"].firstMatch.tap()
+        XCTAssertTrue(toast.waitForExistence(timeout: 15), "The rest holds a notice back.")
+        startVoice(in: app)
+        assertSameConversation(in: app)
+    }
+
+    /// Voice's clock stands still under `-dc-voice-clock` (`SteppedVoiceClock`); this moves it past the next wait.
+    private func moveVoiceClock() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("wukongmind.debug.voice-clock-step" as CFString), nil, nil, true
+        )
+    }
+
+    private func assertSameConversation(in app: XCUIApplication) {
+        guard isEnglish(app) else { return }
+        let transcript = any(app, "voiceTranscript")
+        XCTAssertTrue(wait(timeout: 15) { transcript.exists && transcript.label.contains("Where were we") }, "A new conversation, not the same.")
+    }
+
     /// A start that fails keeps the bar, says why, and goes away by itself.
     func testAFailedStartSaysWhyAndGoes() throws {
         try skipUnlessPhone("The iPhone bar.")

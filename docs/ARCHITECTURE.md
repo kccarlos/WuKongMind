@@ -437,6 +437,7 @@ follow them. Search keeps its own UI.
 | `Voice/PlaybackQueue.swift` | `PlaybackQueue` (jitter buffer), `PlaybackProfile`, `PlaybackRatePolicy` (time-stretch). |
 | `Voice/VoiceAudioHealth.swift` | `VoiceAudioHealth`, `VoiceProcessingStatus`, `MicSignalWatchdog`, `SpeakingHold`. |
 | `Voice/VoiceModelCheck.swift` | `VoiceModelCheck`: which live models can hold the conversation. |
+| `Voice/VoiceRest.swift` | What is left of a conversation that went quiet (`VoiceRest`), and the screen that stays on while someone talks (`VoiceScreenAwake`). |
 | `Voice/VoiceSettings.swift` | Voice settings, the voice list, minutes per day. |
 | `Voice/VoiceController.swift` | Starts and ends sessions for the UI: the microphone and the bar. |
 | `Voice/VoiceDebug.swift` | The typed-input switch and the scripted session for UI tests (`-dc-voice-fake`). |
@@ -491,6 +492,22 @@ minutes per session and per day on the device.
 limit (30), each adjustable or off. At a limit the session ends at the next
 quiet moment, after the current answer (at most a minute later), and the
 bar says why; once today's minutes are used, a new session ends at once.
+
+**Rest.** A session that closes for quiet leaves its resumption handle to
+`VoiceController.rest` for 5 minutes: the microphone and the connection are
+off and nothing is sent or billed. A line above the bar says "Resting" for
+10 s; the chat's status row says it for as long as it rests. One tap on the
+ring, the microphone or either line goes on with the same conversation; with
+2 minutes or less left today the first tap asks, also for 10 s. Turning voice
+off or withdrawing its consent forgets the rest. It goes on with the typed chat it
+began with and is told only the rounds that are new; when that chat was started
+anew or closed, or a saved chat was deleted, the tap starts a new conversation,
+because the model still knows the old one. Without a handle (a resumed
+session on Vertex) nothing rests. A hand-off or a mute never turns into rest.
+
+**Screen.** `VoiceScreenAwake` turns the idle timer off while the session
+listens, thinks, speaks or reconnects, and back on in every other state:
+connecting, resting, muted with the connection closed, over.
 
 **Audio.** `VoiceAudioEngine` runs an `AVAudioEngine` with the session in
 `.playAndRecord` / `.voiceChat` (Bluetooth HFP and A2DP, default to the
