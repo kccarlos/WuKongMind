@@ -613,8 +613,9 @@ runs are labeled as Apple Intelligence runs and it is the selected provider.
 Sync stays off under `-dc-sample` and the UI tests' `-ui-test-*` arguments,
 so sample data never reaches iCloud.
 
-UI tests also use `-ui-test-sample-session`, `-ui-test-manage-swipe`, and
-`-ui-test-pull-mode`.
+UI tests also use `-ui-test-sample-session`, `-ui-test-manage-swipe`,
+`-ui-test-pull-mode`, and `-ui-test-no-fraud-check` (WebKit loads local pages
+without its fraudulent-website check).
 
 To run the Keychain probe on a device:
 
