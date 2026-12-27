@@ -2366,6 +2366,32 @@ final class BrowserTabsTests: XCTestCase {
         try await waitForTall(1, in: front, scrolledTo: 2000)
     }
 
+    /// The page has its place back before the view has drawn it: until that frame the view reports the top, and a second
+    /// death (or a tab switch) then must not save it.
+    func testPageKilledBeforeItsRestoredPlaceIsDrawnKeepsThePlace() async throws {
+        let front = app.tabs.currentTab
+        try await loadTall(1, in: front)
+        let webView = try XCTUnwrap(front.browser.existingWebView)
+        let screen = try XCTUnwrap(webHostView.superview)
+        webHostView.removeFromSuperview() // no frames, however fast the machine is
+        try await waitUntil(description: "the page to stop drawing") {
+            try await webView.evaluateJavaScript("document.visibilityState") as? String == "hidden"
+        }
+
+        await front.browser.restoreScrollPosition(CGPoint(x: 0, y: 2000), in: webView)
+        XCTAssertLessThanOrEqual(webView.scrollView.contentOffset.y, 0, "this test needs the view still at the top")
+        front.browser.refreshScrollPositionFromWebView()
+        XCTAssertEqual(front.browser.scrollPosition.y, 2000, accuracy: 3)
+
+        try await killWebProcess(of: front)
+        screen.addSubview(webHostView)
+        try await waitForTall(1, in: front, scrolledTo: 2000)
+        // The view has shown the place: the top counts again.
+        try await waitUntil(description: "drawn") { webView.scrollView.contentOffset.y > 1000 }
+        _ = try await webView.evaluateJavaScript("window.scrollTo(0, 0);")
+        try await waitUntil(description: "the top saved") { front.browser.scrollPosition.y == 0 }
+    }
+
     /// A reloaded page's scroll view still reports the floored viewport size as its content size when the restore runs.
     func testRestoreDoesNotClampTheOffsetToAStaleContentSize() async throws {
         let front = app.tabs.currentTab
@@ -2637,10 +2663,29 @@ extension BrowserTabsTests {
         return try await js(webView, "window.answer") ?? ""
     }
 
+    /// No time limit: a prompt brings up the keyboard, and the first one of the process can hold the main thread for
+    /// half a minute on a busy Mac. The wait ends when the dialog is up, or when the page went on without one.
     private func waitForDialog() async throws -> UIAlertController {
-        // Not before it is up: UIKit holds a dismissal until then, and nobody can tap it sooner.
-        try await waitUntil(description: "a dialog is shown") { shownDialog.map { !$0.isBeingPresented } == true }
-        return try XCTUnwrap(shownDialog)
+        final class Page {
+            var isAsked = false
+            var answer = "waiting"
+        }
+        let page = Page()
+        let webView = app.tabs.currentTab.browser.webView
+        while page.answer == "waiting" {
+            // Not before it is up: UIKit holds a dismissal until then, and nobody can tap it sooner.
+            if let alert = shownDialog, !alert.isBeingPresented { return alert }
+            if !page.isAsked {
+                page.isAsked = true
+                // A page that waits on a dialog replies only once that is answered.
+                webView.evaluateJavaScript("window.answer") { value, error in
+                    page.answer = value as? String ?? "no answer: \(String(describing: error))"
+                    page.isAsked = false
+                }
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return try XCTUnwrap(nil, "no dialog is shown, the page got \(page.answer); \(dialogState)")
     }
 
     /// What a tap does: UIKit takes the alert down, then runs the action's handler.

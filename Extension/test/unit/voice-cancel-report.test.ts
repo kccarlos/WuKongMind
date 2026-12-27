@@ -81,6 +81,12 @@ describe('the report of a stopped hand-off', () => {
     let cardsShown = 0;
     const answerLost = Promise.withResolvers<void>();
     const tab = { id: TAB, url: location.href, title: 'Newsletter', active: true };
+    const updated = new Set<(tabId: number, change: { status: string }) => void>();
+    const loaded = () => {
+      for (const listener of updated) {
+        listener(TAB, { status: 'complete' });
+      }
+    };
     const chromeApi = {
       userScripts: {
         getScripts: async () => [],
@@ -90,6 +96,15 @@ describe('the report of a stopped hand-off', () => {
       tabs: {
         get: async () => tab,
         query: async () => [tab],
+        onUpdated: {
+          addListener: (listener: (tabId: number, change: { status: string }) => void) => updated.add(listener),
+          removeListener: (listener: (tabId: number, change: { status: string }) => void) => updated.delete(listener)
+        },
+        update: async (_tabId: number, { url }: { url: string }) => {
+          tab.url = url;
+          loaded();
+        },
+        reload: async () => loaded(),
         sendMessage: async (_tabId: number, message: unknown) => {
           const answer = await handlePageBridgeMessage(message);
           const isClick = (message as { action?: string }).action === 'pageBridge.click';
@@ -255,6 +270,36 @@ describe('the report of a stopped hand-off', () => {
     expect(document.getElementById('out')?.textContent).toBe(' weekly save');
     expect(report).toContain('may or may not have taken effect:\n- Click “Save choice”\n');
     expect(report).toContain('- click: Click “Weekly”: Clicked');
+  });
+
+  it('ends every address before its query or fragment, and keeps other question and hash marks', async () => {
+    const rename = (id: string, name: string) => {
+      (document.getElementById(id) as HTMLElement).textContent = name;
+    };
+    rename('weekly', 'shop.example.com/reset?token=typed words');
+    rename('monthly', 'Is it done? C# #1');
+    rename('save', 'example.org#private part');
+    const target = `${location.origin}/find?q=secret words#frag`;
+    const steps: Step[] = [
+      'shop.example.com',
+      'Is it done?',
+      { name: 'navigate', arguments: { url: target } },
+      { name: 'reload_page', arguments: {} },
+      'example.org'
+    ];
+    const t = await setup({ steps: [steps], answerLost: 'save' });
+    await t.handOff('Open the pages');
+    await t.answerLost;
+    const report = await t.cancel();
+
+    for (const hidden of ['token=', 'typed words', 'q=secret', 'words', '#frag', 'private part']) {
+      expect(report).not.toContain(hidden);
+    }
+    expect(report).toContain('- click: Click “shop.example.com/reset”: Clicked');
+    expect(report).toContain('- click: Click “Is it done? C# #1”: Clicked');
+    expect(report).toContain(`- navigate: Navigated to ${location.origin}/find\n`);
+    expect(report).toContain(`- reload_page: Reloaded ${location.origin}/find\n`);
+    expect(report).toContain('may or may not have taken effect:\n- Click “example.org”\n');
   });
 
   it('includes what the hand-off it replaced had already done', async () => {

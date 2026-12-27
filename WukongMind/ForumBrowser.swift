@@ -489,6 +489,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     private(set) var scrollPosition: CGPoint = .zero
     /// The saved offset waiting for `url`'s load event.
     private var pendingScrollRestore: (url: URL, offset: CGPoint)?
+    /// The page took the saved offset, but its first frame can still show the top: until the view has left it, the top
+    /// is not the person's place.
+    private var restoredScrollAwaitsFrame = false
     /// The saved page of a web view that has none of its own yet (a failed first load leaves it that way):
     /// what stands in for the web view's address and title until a page commits.
     private var restoredPage: (url: URL, title: String)?
@@ -750,6 +753,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             // Someone reading is not taken back to the saved place. Until a page commits (or after it died)
             // there is nothing to read.
             if self?.restoredPage == nil { self?.pendingScrollRestore = nil }
+            self?.restoredScrollAwaitsFrame = false
             self?.userInteraction.send()
         }
         barMorph.onChange = { [weak self] state, transition in
@@ -799,10 +803,19 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// Reads the live scroll position from the `WKWebView` when loaded.
     func refreshScrollPositionFromWebView() {
         guard pendingScrollRestore == nil, !pageIsDead, let webView = allocatedWebView, webView.url != nil else { return }
-        let inset = webView.scrollView.adjustedContentInset
-        let offsetX = max(0, webView.scrollView.contentOffset.x + inset.left)
-        let offsetY = max(0, webView.scrollView.contentOffset.y + inset.top)
-        scrollPosition = CGPoint(x: offsetX, y: offsetY)
+        takeScrollPosition(from: webView.scrollView)
+    }
+
+    private func takeScrollPosition(from scrollView: UIScrollView) {
+        let offset = Self.pageOffset(of: scrollView)
+        if restoredScrollAwaitsFrame, offset == .zero { return }
+        restoredScrollAwaitsFrame = false
+        scrollPosition = offset
+    }
+
+    private static func pageOffset(of scrollView: UIScrollView) -> CGPoint {
+        let inset = scrollView.adjustedContentInset
+        return CGPoint(x: max(0, scrollView.contentOffset.x + inset.left), y: max(0, scrollView.contentOffset.y + inset.top))
     }
 
     /// Drops the underlying `WKWebView` under memory pressure while keeping `currentURL`,
@@ -837,6 +850,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         allocatedContentBlocker = nil
         allocatedWebView = nil
         pageIsDead = false
+        restoredScrollAwaitsFrame = false
         isWebViewLoaded = false
         isLoading = false
         barMorph.setLoading(false)
@@ -873,9 +887,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
 
     private func recordScrollPosition(from scrollView: UIScrollView) {
         guard pendingScrollRestore == nil, !pageIsDead, !isLoading, allocatedWebView?.url != nil else { return }
-        let offsetX = scrollView.contentOffset.x + scrollView.adjustedContentInset.left
-        let offsetY = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
-        scrollPosition = CGPoint(x: max(0, offsetX), y: max(0, offsetY))
+        takeScrollPosition(from: scrollView)
     }
 
     private func applyBarMorphChange(_ state: BrowserBarMorphState, transition: BrowserBarTransitionKind?) {
@@ -1880,6 +1892,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         pageIsDead = false
+        restoredScrollAwaitsFrame = false
         cancelPageDialog()
         if webView.url != pageDialogs.url { pageDialogs = PageDialogState(url: webView.url) }
         guard isCurrentNavigation(navigation) else {
@@ -1953,9 +1966,10 @@ extension ForumBrowserModel: WKNavigationDelegate {
         let y = Double(max(0, point.y))
         // The page scrolls itself. The scroll view's contentSize is still the floored viewport size until the new
         // process commits its first layer tree, so clamping a native offset to it sends a tall page back to the top.
-        _ = try? await webView.evaluateJavaScript("window.scrollTo(\(x), \(y));")
+        let left = try? await webView.evaluateJavaScript("window.scrollTo(\(x), \(y)); window.scrollX > 0 || window.scrollY > 0")
         scrollPosition = CGPoint(x: max(0, point.x), y: max(0, point.y))
         pendingScrollRestore = nil
+        restoredScrollAwaitsFrame = left as? Bool == true && Self.pageOffset(of: webView.scrollView) == .zero
     }
 
     func webView(
