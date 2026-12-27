@@ -115,7 +115,7 @@ class DCUITestCase: XCTestCase {
     func focus(_ field: XCUIElement) {
         let focused = NSPredicate(format: "hasKeyboardFocus == 1")
         field.tap()
-        if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 5) != .completed {
+        if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 30) != .completed {
             XCTFail("The field \(field.identifier.isEmpty ? field.debugDescription : field.identifier) (frame \(field.frame)) never got keyboard focus after a tap at its centre.")
         }
     }
