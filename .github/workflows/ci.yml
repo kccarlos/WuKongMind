@@ -1,5 +1,5 @@
 name: CI
-# Temporary, on this branch only: why the download test fails in the shard. Never merge.
+# Temporary, on this branch only: why the app stops answering when a test types. Never merge.
 on:
   workflow_dispatch:
     inputs:
@@ -10,12 +10,12 @@ permissions:
   contents: read
 jobs:
   diagnose:
-    name: Diagnose the runner (off ${{ matrix.off }})
+    name: Diagnose the runner (typing ${{ matrix.copy }})
     runs-on: xcode-27
     strategy:
       fail-fast: false
       matrix:
-        off: ["1", "0"]
+        copy: ["1", "2"]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -29,8 +29,7 @@ jobs:
           DESTINATION: ${{ steps.sim.outputs.destination }}
         run: scripts/ci/build-for-testing.sh | tail -5
       - run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
-      - name: Dictation, then the download test
+      - name: The tests that type
         env:
           DESTINATION: ${{ steps.sim.outputs.destination }}
-          TEST_RUNNER_NO_FRAUD: ${{ matrix.off }}
-        run: scripts/ci/diagnose.sh dict DictationUITests DownloadsUITests
+        run: scripts/ci/diagnose.sh type BrowserTabsUITests/testFourthConcurrentRunShowsNoticeAndKeepsTheDraft DrawerUITests/testTypingFollowUpKeepsSummaryPosition SettingsNavigationUITests/testSavedAPIKeyFieldTakesFocusToReplaceTheKey

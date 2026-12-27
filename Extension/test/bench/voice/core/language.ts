@@ -1,9 +1,25 @@
 // Voice bench: the little the grader has to know about words. Transcripts of speech often lack punctuation, so a Chinese
 // question is also recognised by its question words.
 
+// A transcript may come in Traditional Chinese, but the rules are written in Simplified. These are the characters
+// of the tasks and patterns that differ, in the same order as their Simplified forms. A new task with other characters needs them added here.
+const TRADITIONAL =
+  '並佈併來俱個們側備傢兒內兩別剋剛動勞唸問單嗎噹圖報塊壞壽嬰實寫寶尅對屜層幾庫廻彆彈後從復應掛換損擔據攝敗數時書會條楓業樓標樹機檯檸欄欵沒淺測溫溼濕為烏煩熱爲獲現當盃監盤瞭確碼種穫筆箇簽籤約紅紙結給絲經綠網緑總續纔罣聯聽臺舊荳菓萬著蓋蔴薩藉處號蠟裏裡製複襪見規視覺訂計討記訪設評話該認說説調請論講護讀變貝貨費貼購跤車軸轉辦迴這週進過遠選還邊郵針鋼錶鍵鍾鏡鐘鐵長門開間関闇關隨隻電靜頁頭題額顏顔類颱館餵駕鬆鬧鮮鳥鹽麵麼麽點鼕齣龍妳麪祇';
+const SIMPLIFIED =
+  '并布并来具个们侧备家儿内两别克刚动劳念问单吗当图报块坏寿婴实写宝克对屉层几库回别弹后从复应挂换损担据摄败数时书会条枫业楼标树机台柠栏款没浅测温湿湿为乌烦热为获现当杯监盘了确码种获笔个签签约红纸结给丝经绿网绿总续才挂联听台旧豆果万着盖麻萨借处号蜡里里制复袜见规视觉订计讨记访设评话该认说说调请论讲护读变贝货费贴购交车轴转办回这周进过远选还边邮针钢表键钟镜钟铁长门开间关暗关随只电静页头题额颜颜类台馆喂驾松闹鲜鸟盐面么么点冬出龙你面只';
+const SIMPLIFIED_OF = new Map([...TRADITIONAL].map((char, i) => [char, [...SIMPLIFIED][i] ?? char]));
+
+/** The text as the rules are written. For matching only: the log keeps what really came. */
+export function simplified(text: string): string {
+  return text.replace(/\p{Script=Han}/gu, char => SIMPLIFIED_OF.get(char) ?? char);
+}
+
 const SENTENCE = /[^.?!。？！\n]+[.?!。？！]*/g;
 const ASKS =
   /[?？]\s*$|[吗呢]\s*[。.]?\s*$|要不要|是不是|[要选想喝][^，,。]*还是[^，,。]*[。]?\s*$|([^\s，,。])还是[^，,。]*\1[。]?\s*$|几号|几分|要多少|多少[糖冰]|哪[天个一种]|什么(?:甜|冰|糖|温)|^\s*(?:(?:which|what) (?:day|date|time|size|kind|one|is|are|do|would|should)|when (?:do|would|is|are|should|will|did)|do you|would you|should i|could you tell)\b/i;
+/** Asks without a question's form. "Let me know when it is done" and "if you want another, tell me which" do not ask. */
+const TELL_ME =
+  /(?<!\bif\b.*)\b(?:let me know|tell me) (?:which|what|where|who|(?:when|how) (?:to|you(?:'d| would) like|you want)|how (?:many|much|long))\b/i;
 
 export function sentencesIn(text: string): string[] {
   // A point between digits (6.5, 1.25x) does not end a sentence.
@@ -13,7 +29,7 @@ export function sentencesIn(text: string): string[] {
 }
 
 export function questionsIn(text: string): string[] {
-  return sentencesIn(text).filter(sentence => ASKS.test(sentence));
+  return sentencesIn(text).filter(sentence => ASKS.test(sentence) || TELL_ME.test(sentence.replaceAll('’', "'")));
 }
 
 const NOT_CAUGHT =

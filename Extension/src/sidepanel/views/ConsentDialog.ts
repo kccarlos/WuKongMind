@@ -15,6 +15,8 @@ export interface ConsentDialogCallbacks {
 export interface ConsentDialogView {
   readonly dialog: HTMLDialogElement;
   show(request: ConsentRequest): void;
+  /** Asks for live voice with this provider. The answer goes to the caller, not to `onResolve`; the caller stores it. */
+  askVoice(ask: { readonly providerId: ProviderId; readonly alsoPageContent: boolean }): Promise<'allowed' | 'declined'>;
   close(): void;
   isOpen(): boolean;
   dispose(): void;
@@ -33,6 +35,13 @@ export function mountConsentDialog(dialog: HTMLDialogElement, callbacks: Consent
 
   let currentRequest: ConsentRequest | null = null;
   let resolved = false;
+  let answerVoice: ((decision: 'allowed' | 'declined') => void) | null = null;
+
+  /** A voice question that gives way to another one was not answered with yes. */
+  const dropVoiceQuestion = (): void => {
+    answerVoice?.('declined');
+    answerVoice = null;
+  };
 
   const openNativeDialog = (): void => {
     if (dialog.open) {
@@ -71,6 +80,11 @@ export function mountConsentDialog(dialog: HTMLDialogElement, callbacks: Consent
     const req = currentRequest;
     currentRequest = null;
     closeNativeDialog();
+    if (answerVoice) {
+      answerVoice(decision);
+      answerVoice = null;
+      return;
+    }
     void callbacks.onResolve(req, decision);
   };
 
@@ -80,7 +94,8 @@ export function mountConsentDialog(dialog: HTMLDialogElement, callbacks: Consent
   };
   dialog.addEventListener('cancel', onCancel);
 
-  const show = (request: ConsentRequest): void => {
+  const show = (request: ConsentRequest, voice?: { readonly alsoPageContent: boolean }): void => {
+    dropVoiceQuestion();
     currentRequest = request;
     resolved = false;
 
@@ -91,13 +106,16 @@ export function mountConsentDialog(dialog: HTMLDialogElement, callbacks: Consent
     const title = doc.createElement('h2');
     title.id = 'wk-consent-dialog-title';
     title.className = 'wk-type-headline';
-    title.textContent = t('consent.title', { provider: providerName });
+    title.textContent = t(voice ? 'consent.voiceTitle' : 'consent.title', { provider: providerName });
     frag.appendChild(title);
 
-    const body = doc.createElement('p');
-    body.className = 'wk-type-subheadline';
-    body.textContent = t('consent.body', { provider: providerName });
-    frag.appendChild(body);
+    const bodyKeys = voice ? ['consent.voiceBody', ...(voice.alsoPageContent ? ['consent.body'] : [])] : ['consent.body'];
+    for (const key of bodyKeys) {
+      const body = doc.createElement('p');
+      body.className = 'wk-type-subheadline';
+      body.textContent = t(key, { provider: providerName });
+      frag.appendChild(body);
+    }
 
     const direct = doc.createElement('p');
     direct.className = 'wk-type-footnote wk-muted';
@@ -157,8 +175,15 @@ export function mountConsentDialog(dialog: HTMLDialogElement, callbacks: Consent
 
   return {
     dialog,
-    show,
+    show: request => show(request),
+    askVoice({ providerId, alsoPageContent }) {
+      show({ requestId: 'voice', providerId }, { alsoPageContent });
+      return new Promise(resolve => {
+        answerVoice = resolve;
+      });
+    },
     close() {
+      dropVoiceQuestion();
       currentRequest = null;
       resolved = true;
       closeNativeDialog();

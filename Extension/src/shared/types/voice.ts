@@ -186,6 +186,8 @@ export interface VoiceToolDispatchRequest {
   readonly name: string;
   readonly args: Record<string, unknown>;
   readonly tabId?: number;
+  /** Hand-offs only: the transcript of what the user said in this turn, when there is one. */
+  readonly heardWords?: string;
 }
 
 export interface VoiceToolDispatchResponse {

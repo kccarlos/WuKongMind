@@ -1,7 +1,11 @@
 import { Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { initMicPermission } from '@/permissions/mic-permission';
-import type { BrowserSpeechRecognitionEvent, BrowserSpeechRecognitionLike } from '@/services/voice/web-speech';
+import type {
+  BrowserSpeechRecognitionConstructor,
+  BrowserSpeechRecognitionEvent,
+  BrowserSpeechRecognitionLike
+} from '@/services/voice/web-speech';
 import {
   decodePcm16LeToFloat32,
   mapVoiceStateToRingState,
@@ -338,6 +342,22 @@ describe('M5 Side Panel VoiceController & 24kHz Playback Queue', () => {
     });
     expect(transcripts).toEqual([{ text: 'Summarize this thread', isFinal: true }]);
     await controller.dispose();
+  });
+
+  it('never answers a missing consent with dictation: it reports why voice did not start', async () => {
+    for (const code of ['voice_consent_required', 'CONSENT_REQUIRED']) {
+      const recognition = vi.fn();
+      const controller = new VoiceController({
+        chrome: { runtime: { sendMessage: async () => ({ success: false, error: 'refused', code }) } },
+        queryMicPermission: async () => 'granted',
+        getUserMedia: async () => ({ getTracks: () => [] }),
+        recognitionConstructor: recognition as unknown as BrowserSpeechRecognitionConstructor
+      });
+      const result = await controller.startLiveSession({ fallbackToDictation: true });
+      expect(result).toEqual({ ok: false, error: expect.stringContaining('voice audio is not allowed') });
+      expect(recognition).not.toHaveBeenCalled();
+      await controller.dispose();
+    }
   });
 
   it('D1, D2, D6: connects AudioWorklet -> 0-gain GainNode -> destination, preserves Vertex setup.model, and sends stopVoice on autonomous end', async () => {
@@ -767,6 +787,208 @@ describe('M5 Side Panel VoiceController & 24kHz Playback Queue', () => {
     // 5. Pause -> dispose() completes cleanly without throwing.
     controller.pauseTtsPlayback();
     await controller.dispose();
+  });
+});
+
+describe('Speaking over read_aloud in a live voice session', () => {
+  async function startSessionWithReader() {
+    const clock = { now: 1_000_000 };
+    const statuses: string[] = [];
+    const dispatched: unknown[] = [];
+    let receive: (frame: unknown) => void = () => {};
+    // As the Web Speech spec says: cancel() empties the queue but leaves the synthesis paused.
+    const synthesis = {
+      paused: false,
+      speaking: false,
+      pending: false,
+      speak: vi.fn(),
+      cancel: vi.fn(),
+      pause: () => {
+        synthesis.paused = true;
+      },
+      resume: () => {
+        synthesis.paused = false;
+      },
+      getVoices: () => []
+    };
+    const controller = new VoiceController({
+      now: () => clock.now,
+      speechSynthesis: synthesis,
+      utteranceConstructor: class {
+        text = '';
+        lang = '';
+        rate = 1;
+        pitch = 1;
+        volume = 1;
+        onstart = null;
+        onend = null;
+        onerror = null;
+      },
+      chrome: {
+        runtime: {
+          getURL: p => `chrome-extension://ext/${p}`,
+          sendMessage: async msg => {
+            const { action, payload } = msg as { action?: string; payload?: unknown };
+            if (action === 'voiceDispatchTool') {
+              dispatched.push(payload);
+            }
+            return action === 'startVoice'
+              ? {
+                  success: true,
+                  data: {
+                    sessionId: 'sess-read',
+                    provider: 'aistudio',
+                    wsUrl: 'wss://generativelanguage.googleapis.com/ws/test?key=test',
+                    model: 'models/gemini-3.8-live',
+                    settings: {},
+                    voiceDeclarations: [],
+                    systemInstruction: 'Test',
+                    customVocabulary: [],
+                    usage: { dateKey: '2026-12-01', usedSeconds: 0, dailyLimitSeconds: 1800, remainingSeconds: 1800, exceeded: false }
+                  }
+                }
+              : { success: true, data: {} };
+          }
+        }
+      },
+      queryMicPermission: async () => 'granted',
+      getUserMedia: async () => ({ getTracks: () => [{ stop: vi.fn() }] }),
+      createAudioContext: () => createMockAudioContext().ctx,
+      createWorkletNode: () => ({ port: { onmessage: null, postMessage: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() }),
+      webSocketFactory: () => {
+        const sock = {
+          readyState: 0,
+          binaryType: 'arraybuffer',
+          onopen: null as ((ev: unknown) => void) | null,
+          onmessage: null as ((ev: { data: unknown }) => void) | null,
+          onerror: null,
+          onclose: null,
+          send: vi.fn(),
+          close: vi.fn()
+        };
+        receive = frame => sock.onmessage?.({ data: JSON.stringify(frame) });
+        queueMicrotask(() => {
+          sock.readyState = 1;
+          sock.onopen?.({});
+          receive({ setupComplete: {} });
+        });
+        return sock;
+      },
+      onEvent: ev => {
+        if (ev.type === 'ttsState') {
+          statuses.push(ev.status);
+        }
+      }
+    });
+    expect(await controller.startLiveSession()).toEqual({ ok: true, mode: 'live' });
+
+    return {
+      clock,
+      controller,
+      statuses,
+      synthesis,
+      dispatched,
+      receive: (frame: unknown) => receive(frame),
+      hear: (text: string) => receive({ serverContent: { inputTranscription: { text, finished: false } } }),
+      interrupt: () => receive({ serverContent: { interrupted: true } }),
+      read: (playbackId: string) =>
+        controller.handleRuntimeEvent({
+          action: 'ttsPlaybackStarted',
+          playbackId,
+          title: 'Topic',
+          engine: 'ondevice',
+          voice: 'default',
+          estimatedMinutes: 1,
+          totalChunks: 1,
+          chunks: ['A long post.']
+        })
+    };
+  }
+
+  it('sends a hand-off the words of this turn only, those that cut the reply off included', async () => {
+    const s = await startSessionWithReader();
+    const reply = () => s.receive({ serverContent: { outputTranscription: { text: 'Okay.' } } });
+    const turnComplete = () => s.receive({ serverContent: { turnComplete: true } });
+    const call = (name: string) => s.receive({ toolCall: { functionCalls: [{ id: `c${s.dispatched.length}`, name, args: {} }] } });
+
+    s.hear('Make it ');
+    s.hear('dark');
+    call('read_page');
+    call('hand_off_to_agent');
+    reply();
+    turnComplete();
+    // No transcript came for this turn: the last turn's words must not stand in for it.
+    call('hand_off_to_agent');
+    turnComplete();
+    // A cut-in: its first words come before the server reports it, and the cut-off turn still completes.
+    s.hear('Wait');
+    reply();
+    s.hear('Never mind. ');
+    s.interrupt();
+    turnComplete();
+    s.hear('Only bigger text');
+    call('hand_off_to_agent');
+
+    expect(s.dispatched.map(d => (d as { heardWords?: string }).heardWords)).toEqual([
+      undefined,
+      'Make it dark',
+      undefined,
+      'Never mind. Only bigger text'
+    ]);
+    await s.controller.dispose();
+  });
+
+  it('pauses the reading once when the user is transcribed, and one resume continues it', async () => {
+    const s = await startSessionWithReader();
+    s.hear('hello');
+    expect(s.statuses).toEqual([]);
+
+    s.read('r1');
+    s.clock.now += 5_000;
+    s.hear(' ');
+    expect(s.synthesis.paused).toBe(false);
+    s.hear('stop,');
+    s.hear(' next one');
+    expect(s.synthesis.paused).toBe(true);
+    expect(s.statuses).toEqual(['started', 'playing', 'paused']);
+
+    s.controller.resumeTtsPlayback();
+    expect(s.synthesis.paused).toBe(false);
+    expect(s.statuses.at(-1)).toBe('playing');
+    await s.controller.dispose();
+  });
+
+  it('pauses the reading when the server reports an interruption', async () => {
+    const s = await startSessionWithReader();
+    s.read('r1');
+    s.interrupt();
+    expect(s.synthesis.paused).toBe(true);
+    expect(s.statuses.at(-1)).toBe('paused');
+    await s.controller.dispose();
+  });
+
+  it('keeps reading when the transcript of the request arrives just after playback starts', async () => {
+    const s = await startSessionWithReader();
+    s.read('r1');
+    s.clock.now += 300;
+    s.hear('read it to me');
+    expect(s.statuses).toEqual(['started', 'playing']);
+    // The same words later are a cut-in, so the guard above is what kept it playing.
+    s.clock.now += 5_000;
+    s.hear('read it to me');
+    expect(s.statuses.at(-1)).toBe('paused');
+    await s.controller.dispose();
+  });
+
+  it('plays a new reading after the previous one was paused by a cut-in', async () => {
+    const s = await startSessionWithReader();
+    s.read('r1');
+    s.interrupt();
+    expect(s.synthesis.paused).toBe(true);
+    s.read('r2');
+    expect(s.synthesis.paused).toBe(false);
+    expect(s.statuses.at(-1)).toBe('playing');
+    await s.controller.dispose();
   });
 });
 

@@ -269,6 +269,8 @@ export interface StoredTaskRecord {
   limits: TaskLimitsSnapshot;
   summary: AgentRunSummary;
   steps: AgentTaskStepRecord[];
+  /** Voice runs only, by step number: each step that may change something, in words, from the moment it starts. */
+  startedActions?: Record<number, string>;
   wireExchanges?: AIWireExchange[];
   checkpoint?: AgentCheckpoint;
   pendingRequestId?: string;

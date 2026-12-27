@@ -175,7 +175,8 @@ final class TranslationTests: XCTestCase {
                 _ = ReadingLanguage.offersTranslation(of: spanishSample, into: "en")
                 await MainActor.run { sentinelDone = true }
             }
-            let settleDeadline = Date().addingTimeInterval(10.0)
+            // A utility task can wait over 10 s for a turn on a busy CI runner.
+            let settleDeadline = Date().addingTimeInterval(60.0)
             while (!sentinelDone || host.sizeThatFits(in: size).width >= 30), Date() < settleDeadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.005))
                 window.layoutIfNeeded()

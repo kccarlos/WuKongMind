@@ -683,9 +683,16 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             Self.disableWebKitScreenTimeForTesting(in: configuration)
         }
+<<<<<<< HEAD
         if AssistantDebug.has("-ui-test-no-fraud-check") {
             configuration.preferences.isFraudulentWebsiteWarningEnabled = false
             diagDL("fraud check off")
+=======
+        // UI tests on a local page: WebKit holds a download until its fraud check of the page answers, and on a
+        // simulator that has just booted under load that answer may never come (docs/wukongmind/flaky-tests.md).
+        if AssistantDebug.has("-ui-test-no-fraud-check") {
+            configuration.preferences.isFraudulentWebsiteWarningEnabled = false
+>>>>>>> fix/ui-tests-on-a-slow-runner
         }
         #endif
         configuration.userContentController.addUserScript(

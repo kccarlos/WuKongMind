@@ -697,6 +697,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
 
       const knownSecrets = ctx.collectKnownSecrets();
       let response: Awaited<ReturnType<AgentHttpClient['send']>>;
+      await ctx.noteStarted?.();
       try {
         response = await httpClient.send({
           url: validatedUrl.url.href,

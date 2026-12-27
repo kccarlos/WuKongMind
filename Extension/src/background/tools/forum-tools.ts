@@ -698,8 +698,9 @@ export function createForumToolGroup(deps: ForumToolsDeps = {}): ToolGroupRegist
             try {
               const written = await ctx.workspace.writeFile(targetPath, scrubbedFull, { mode: 'overwrite' });
               const header = `Topic: ${thread.title.trim() || thread.url}\nURL: ${thread.url}`;
+              const extent = thread.hasMore ? `Part of the thread: ${thread.posts.length} of ${postCount}` : `Full thread: ${postCount}`;
               return {
-                content: `${header}\nFull thread: ${postCount} posts, ${scrubbedFull.length} characters, saved to ${written.path}\n\n${bounded}`,
+                content: `${header}\n${extent} posts, ${scrubbedFull.length} characters, saved to ${written.path}\n\n${bounded}`,
                 summary: `saved to ${written.path}`,
                 savedPath: written.path,
                 isRanged: true,

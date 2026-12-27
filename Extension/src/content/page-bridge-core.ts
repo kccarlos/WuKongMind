@@ -7,6 +7,7 @@ import {
   isStrongPayOrConsentText,
   isStrongPayText,
   PRIVATE_FIELD_MARK,
+  type RefusedUnsentCode,
   yourStepOf,
   yourStepWords
 } from '../shared/tools/action-class';
@@ -65,32 +66,21 @@ export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
-type KeyRefusal = 'UNSUPPORTED_KEY';
-type ClickRefusal =
-  | 'STOPPED'
+export type PageBridgeErrorCode =
+  | RefusedUnsentCode
   | 'TARGET_CHANGED'
   | 'NOT_TARGET'
-  | 'NOT_CONNECTED'
-  | 'NOT_VISIBLE'
-  | 'NOT_ENABLED'
-  | 'NOT_COVERED'
-  | 'NOT_STABLE';
-export type PageBridgeErrorCode =
   | 'invalidSelector'
   | 'notFound'
   | 'invalidArguments'
   | 'internalError'
-  | 'STALE_REF'
-  | 'UNKNOWN_REF'
   | 'SENSITIVE_FIELD'
-  | 'UNKNOWN_OPTION'
-  | 'AMBIGUOUS_OPTION'
   | 'NOT_SCROLLABLE';
 
 export class PageBridgeError extends Error {
-  readonly code: PageBridgeErrorCode | ClickRefusal | KeyRefusal;
+  readonly code: PageBridgeErrorCode;
 
-  constructor(code: PageBridgeErrorCode | ClickRefusal | KeyRefusal, message: string, options?: ErrorOptions) {
+  constructor(code: PageBridgeErrorCode, message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'PageBridgeError';
     this.code = code;
@@ -2381,7 +2371,7 @@ async function actionableRef(
     if (attempt === tries) {
       const [check, detail] = checked;
       throw new PageBridgeError(
-        `NOT_${check.toUpperCase()}` as ClickRefusal,
+        `NOT_${check.toUpperCase()}` as RefusedUnsentCode,
         `${words.noun} not sent: the '${check}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`
       );
     }
