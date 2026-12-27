@@ -32,7 +32,7 @@ struct ClosedBrowserTabSnapshot {
     let index: Int
     let wasCurrent: Bool
     let snapshot: UIImage?
-    let conversation: SavedAgentConversation
+    var conversation: SavedAgentConversation
     let hadConversation: Bool
     let addedHistoryRunIDs: [UUID]
     let replacementHomeTabID: String?
