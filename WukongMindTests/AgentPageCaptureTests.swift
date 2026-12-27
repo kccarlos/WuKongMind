@@ -448,7 +448,7 @@ final class AgentPageCaptureTests: XCTestCase {
         host.addSubview(browser.webView)
         browser.webView.frame = rect
         browser.webView.layoutIfNeeded()
-        _ = try await browser.agentBridge.load(server.baseURL.appendingPathComponent("tall"), wait: true, timeout: 10)
+        let load = try await browser.agentBridge.load(server.baseURL.appendingPathComponent("tall"), wait: true, timeout: 10)
         let magenta = UIView(frame: rect)
         magenta.backgroundColor = UIColor(red: 1, green: 0, blue: 1, alpha: 1)
         host.addSubview(magenta)
@@ -468,8 +468,9 @@ final class AgentPageCaptureTests: XCTestCase {
             if cancelsWhenLaid { capture?.cancel() }
         }
         capture = Task { try? await registry.dispatch(toolName: "screenshot", arguments: ["area": .string("full_page")]) }
-        _ = await capture?.value
-        XCTAssertEqual(laid.count, 1, "the capture laid no picture, or more than one")
+        let started = ContinuousClock.now
+        let first = await capture?.value
+        XCTAssertEqual(laid.count, 1, "the capture laid no picture, or more than one; it said \(first?.output ?? "nothing") after \(started.duration(to: .now)); \(load)")
         XCTAssertEqual(host.subviews, before, "a cancelled capture left its picture on the web view")
 
         laid = []
@@ -478,6 +479,9 @@ final class AgentPageCaptureTests: XCTestCase {
         XCTAssertEqual(laid.count, 1)
         XCTAssertTrue(laid.allSatisfy { $0.isPicture && $0.aboveWebView && $0.offset == restingOffset }, "\(laid)")
         let data = try XCTUnwrap(Data(base64Encoded: shot.images[0].data))
+        let picture = XCTAttachment(data: data, uniformTypeIdentifier: "public.jpeg")
+        picture.name = "full-page"
+        add(picture)
         let image = try XCTUnwrap(UIImage(data: data)?.cgImage)
         let pixels = try XCTUnwrap(image.dataProvider?.data as Data?)
         let bytesPerPixel = image.bitsPerPixel / 8
