@@ -94,6 +94,7 @@ enum DCToolLabel {
         case "run_js": running ? String(localized: "Running script") : String(localized: "Ran script")
         case "inject_css": running ? String(localized: "Styling page") : String(localized: "Styled page")
         case "wait_for": running ? String(localized: "Waiting for page") : String(localized: "Waited for page")
+        case "scroll": running ? String(localized: "Scrolling page", comment: "Tool row label while the Agent scrolls the page") : String(localized: "Scrolled page", comment: "Tool row label after the Agent scrolled the page")
         case "script_save": running ? String(localized: "Saving script") : String(localized: "Saved script")
         case "script_list": running ? String(localized: "Listing scripts") : String(localized: "Listed scripts")
         case "script_read": running ? String(localized: "Reading script") : String(localized: "Read script")

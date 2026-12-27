@@ -56,6 +56,7 @@ struct FixturePageDriver: AgentPageDriving {
         case .structure: page.structure
         case .text: page.text
         case .html: page.html
+        case .interactive: throw PageError.selectorUnsupported("interactive")
         }
         let cap = maxLength ?? (mode == .structure ? Self.defaultStructureMaxChars : nil)
         guard let cap, cap > 0, raw.count > cap else { return raw }

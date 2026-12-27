@@ -6432,6 +6432,40 @@
         }
       }
     },
+    "Scrolled page" : {
+      "comment" : "Tool row label after the Agent scrolled the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已滚动页面"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已捲動頁面"
+          }
+        }
+      }
+    },
+    "Scrolling page" : {
+      "comment" : "Tool row label while the Agent scrolls the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在滚动页面"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在捲動頁面"
+          }
+        }
+      }
+    },
     "Shown above the message box on every page, after the Agent's own next steps. Syncs with iCloud." : {
       "comment" : "Settings › Agent › Suggestions footer under the list",
       "localizations" : {

@@ -130,7 +130,7 @@ extension ToolRegistry {
                     name: "mode",
                     type: .string,
                     description: "For 'read': output format — 'structure' (default), 'text', or 'html'.",
-                    enumValues: PageReadMode.allCases.map(\.rawValue)
+                    enumValues: PageReadMode.forOtherTabs.map(\.rawValue)
                 ),
                 ToolParameterSchema(
                     name: "selector",

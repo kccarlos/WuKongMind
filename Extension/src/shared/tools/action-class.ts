@@ -135,7 +135,7 @@ export function yourStepWords(text: string): string[] {
   );
 }
 
-export function isSensitiveFieldText(text: string): boolean {
+export function isSensitiveFieldText(text: string, words: RegExp = SENSITIVE_FIELD): boolean {
   // Latin accents are dropped (número, contraseña), as the target description drops them; Hangul and kana recompose.
   const clean = text
     .normalize('NFD')
@@ -149,7 +149,7 @@ export function isSensitiveFieldText(text: string): boolean {
       .toLowerCase()
       .replace(/[_\s\p{Pd}]+/gu, ' ');
   const plain = normalise(clean);
-  return SENSITIVE_FIELD.test(split === clean ? plain : `${plain}\n${normalise(split)}`);
+  return words.test(split === clean ? plain : `${plain}\n${normalise(split)}`);
 }
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
 const PAY_WORDS =

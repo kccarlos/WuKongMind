@@ -148,6 +148,7 @@ final class YourStepTableTests: XCTestCase {
     private static let neverActs: [String: String] = [
         "inject_css": "Local styling the person can undo by reloading; nothing leaves the browser.",
         "reload_page": "Reloads the page like the reload button; nothing is sent that the page did not already send.",
+        "scroll": "Scrolls the page; a read, as in the extension.",
         "wait_for": "Waits for a selector or a delay; reads the page.",
         "screenshot": "Reads the page as an image.",
         "network_log": "Reads the requests the page made.",
