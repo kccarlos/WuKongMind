@@ -900,19 +900,8 @@ struct PhoneMorphingBar: View {
             min(1, max(0, progress))
         }
         if isEditing {
-            if position == .top {
-                VStack(spacing: 0) {
-                    AddressEditBar(
-                        app: app,
-                        browser: browser,
-                        actions: actions,
-                        addressFocusRequest: addressFocusRequest,
-                        browserAddressFocusRequest: browser.addressFocusRequest
-                    )
-                    Divider()
-                }
-                .background(.bar)
-            } else {
+            // One field for both edges: built anew when an iPad turns, it would select what was typed.
+            VStack(spacing: 0) {
                 AddressEditBar(
                     app: app,
                     browser: browser,
@@ -920,8 +909,9 @@ struct PhoneMorphingBar: View {
                     addressFocusRequest: addressFocusRequest,
                     browserAddressFocusRequest: browser.addressFocusRequest
                 )
-                    .background(.bar)
+                if position == .top { Divider() }
             }
+            .background(.bar)
         } else {
             morphingCapsule(at: effectiveP, snapsGeometry: reduceMotion)
                 .frame(maxWidth: .infinity, alignment: .center)
