@@ -88,6 +88,12 @@
     text-underline-offset: 2px;
   }
 
+  /* `hidden` always hides. A component's `display` (.wk-btn, .wk-banner) beats the browser's own [hidden] rule,
+     and `!important` in this early layer also beats the later layers. */
+  [hidden]:not([hidden="until-found"]) {
+    display: none !important;
+  }
+
   ::selection {
     background-color: var(--gold-wash);
     color: var(--ink);
