@@ -773,6 +773,12 @@ final class BrowserBarScrollCoordinator: NSObject, UIScrollViewDelegate {
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !state.isApplyingInset else { return }
+        let top = scrollView.contentInset.top
+        if top > 0, scrollView.contentOffset.y == 0, !scrollView.isTracking, !scrollView.isDecelerating {
+            // WebKit knows nothing of the bar's inset: when the page's height changes, or a script scrolls to the top,
+            // it puts the page's top under the bar.
+            applyScrollViewMutation { scrollView.contentOffset.y = -top }
+        }
         let prevProgress = state.progress
         let prevMinimized = state.isChromeMinimized
         let prevReduced = state.reduceMotionCollapsed

@@ -235,6 +235,45 @@ final class VoiceLineTests: XCTestCase {
             }
         }
     }
+
+    /// From one landscape to the other the window keeps its size, but the finger's place in it jumps to the other side.
+    func testASlideDoesNothingAfterAHalfTurn() async throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "An iPad does not turn when an app asks.")
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        func turn(to orientation: UIInterfaceOrientation) async throws {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: UIInterfaceOrientationMask(rawValue: 1 << orientation.rawValue)))
+            let end = Date().addingTimeInterval(10)
+            while scene.effectiveGeometry.interfaceOrientation != orientation, Date() < end { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(scene.effectiveGeometry.interfaceOrientation, orientation, "The screen did not turn.")
+        }
+        for way: CGFloat in [170, -170] {
+            try await turn(to: .landscapeRight)
+            let app = model(key: "test-key")
+            app.voice.start()
+            let window = UIWindow(windowScene: scene)
+            let bar = VoiceSlideCatcher.view(for: app.voice)
+            bar.frame = CGRect(x: 100, y: 300, width: 520, height: 56)
+            window.addSubview(bar)
+            let recognizer = bar.recognizer, finger = Finger(at: CGPoint(x: 360, y: 328)), event = UIEvent()
+            let size = window.bounds.size
+
+            recognizer.touchesBegan([finger], with: event)
+            for x in [way / 4, way] {
+                finger.point.x = 360 + x
+                recognizer.touchesMoved([finger], with: event)
+            }
+            XCTAssertEqual(app.voice.live.slide?.isAtEnd, true, "The slide is not at its end before the turn")
+            try await turn(to: .landscapeLeft)
+            XCTAssertEqual(window.bounds.size, size)
+            recognizer.touchesEnded([finger], with: event)
+
+            XCTAssertTrue(app.voice.isActive, "\(way)")
+            XCTAssertFalse(app.voice.live.isMuted, "\(way)")
+            XCTAssertNil(app.voice.live.slide, "\(way)")
+            bar.removeFromSuperview()
+        }
+        try await turn(to: .portrait)
+    }
 }
 
 /// A touch that is where the test says.
