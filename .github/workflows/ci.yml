@@ -1,5 +1,5 @@
 name: CI
-# Temporary, on this branch only: why the app stops answering when a test types. Never merge.
+# Temporary, on this branch only: what keeps the runner busy. Never merge.
 on:
   workflow_dispatch:
     inputs:
@@ -10,13 +10,9 @@ permissions:
   contents: read
 jobs:
   diagnose:
-    name: Diagnose the runner (typing ${{ matrix.copy }})
+    name: Diagnose the runner (load)
     runs-on: xcode-27
-    strategy:
-      fail-fast: false
-      matrix:
-        copy: ["1", "2"]
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - run: scripts/ci/select-xcode.sh
@@ -24,12 +20,4 @@ jobs:
         env:
           SIM_PREFER: iPhone 17 Pro,iPhone 18 Pro,iPhone 17,iPhone Air
         run: scripts/ci/pick-simulator.sh
-      - name: Build
-        env:
-          DESTINATION: ${{ steps.sim.outputs.destination }}
-        run: scripts/ci/build-for-testing.sh | tail -5
-      - run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
-      - name: The tests that type
-        env:
-          DESTINATION: ${{ steps.sim.outputs.destination }}
-        run: scripts/ci/diagnose.sh type BrowserTabsUITests/testFourthConcurrentRunShowsNoticeAndKeepsTheDraft BrowserTabsUITests/testTabOverviewOpenAddCloseByButtonAndSwipeAndDragReorder DrawerUITests/testTypingFollowUpKeepsSummaryPosition DrawerUITests/testLongPressOnACitedSummaryParagraphOffersCopy ForumMenuUITests
+      - run: scripts/ci/load.sh "${{ steps.sim.outputs.udid }}"
