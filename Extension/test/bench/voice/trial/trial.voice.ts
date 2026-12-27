@@ -18,7 +18,7 @@ import { playPaid } from './live-run';
 import { freshTrial, runTrial, type TrialState } from './loop';
 import { loadNoise, otherNoise } from './noise';
 import { pickRuns } from './plan';
-import { pricesFor, VOICE_MODEL, WORST_RUN_USD } from './prices';
+import { otherVoiceModel, pricesFor, type TrialPrices, VOICE_MODEL, WORST_RUN_USD } from './prices';
 import { renderPlan, renderReport } from './report';
 
 const RESULTS = resolve(import.meta.dirname, '../../../../test-results/voice-bench');
@@ -41,7 +41,7 @@ async function trial({ keys, scrub }: ReturnType<typeof takeKeys>): Promise<void
   if (!options) {
     throw new Error('start this with: pnpm voice-bench:trial');
   }
-  const prices = pricesFor(VOICE_MODEL, DEFAULT_LIVE_MODEL);
+  const prices = pricesFor(options.voiceModel ?? VOICE_MODEL, DEFAULT_LIVE_MODEL);
   const plan = pickRuns(TASKS, options.only);
   const clips = loadClips(plan, options.clips ? resolve(options.clips) : CLIPS_DIR);
   let noise: NoiseRecording | undefined;
@@ -54,14 +54,21 @@ async function trial({ keys, scrub }: ReturnType<typeof takeKeys>): Promise<void
   const startedAt = new Date().toISOString();
   const folder =
     options.resume === false
-      ? join(RESULTS, `trial-${startedAt.slice(0, 19).replace(/:/g, '-')}`)
+      ? join(RESULTS, `trial-${startedAt.slice(0, 19).replace(/:/g, '-')}-${prices.voiceModel}`)
       : options.resume === true
         ? newestTrial()
         : resolve(options.resume);
-  const before: TrialState =
+  const saved =
     options.resume === false
-      ? freshTrial(startedAt, noise)
-      : (JSON.parse(readFileSync(join(folder, 'results.json'), 'utf8')) as TrialState);
+      ? undefined
+      : (JSON.parse(readFileSync(join(folder, 'results.json'), 'utf8')) as TrialState & { readonly prices?: TrialPrices });
+  // Results from before the model could be chosen name it only with the prices.
+  const beganWith = saved?.voiceModel ?? saved?.prices?.voiceModel;
+  const mixed = otherVoiceModel(beganWith, prices.voiceModel);
+  if (mixed) {
+    throw new Error(`${mixed} Nothing was run and nothing was spent.`);
+  }
+  const before: TrialState = saved ? { ...saved, voiceModel: prices.voiceModel } : freshTrial(startedAt, prices.voiceModel, noise);
   noiseProblem ??= otherNoise(before.noise, noise);
 
   if (phase === 'plan') {

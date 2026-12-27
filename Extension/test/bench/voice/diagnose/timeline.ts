@@ -200,6 +200,16 @@ function rowsOf(
         return [{ at, lane: 'bench', text: `RATE LIMIT (${event.data.service}): ${event.data.message}` }];
       case 'spent':
         return [{ at, lane: 'bench', text: `spent $${event.data.usd} (${event.data.service}: ${event.data.detail})` }];
+      case 'voice_model':
+        return [{ at, lane: 'bench', text: `voice model: ${event.data.model}` }];
+      case 'voice_closed':
+        return [
+          {
+            at,
+            lane: 'bench',
+            text: `the provider CLOSED the voice line (${event.data.code}${event.data.reason && `: ${event.data.reason}`})`
+          }
+        ];
       case 'trigger_fired':
         return [{ at, lane: 'bench', text: `the moment for clip "${event.data.clipId}" has come` }];
       case 'trigger_missed':

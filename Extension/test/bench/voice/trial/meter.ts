@@ -37,7 +37,8 @@ export function voiceTokens(usage: unknown): VoiceTokens {
   };
   const input = split(count(u.promptTokenCount), u.promptTokensDetails);
   const tools = split(count(u.toolUsePromptTokenCount), u.toolUsePromptTokensDetails);
-  const output = split(count(u.responseTokenCount), u.responseTokensDetails);
+  // Vertex says "candidates" for the same thing. A bill that is not read would let a trial pass its cap.
+  const output = split(count(u.responseTokenCount) || count(u.candidatesTokenCount), u.responseTokensDetails ?? u.candidatesTokensDetails);
   return {
     textIn: input.text + tools.text,
     audioIn: input.audio + tools.audio,
@@ -187,7 +188,12 @@ export function createMeter(options: MeterOptions): Meter {
         const usd = freeVoice ? 0 : voiceUsd(tokens, prices.voice);
         lastTurnUsd = freeVoice ? 0 : voiceUsd({ ...tokens, textOut: 0, audioOut: 0 }, prices.voice);
         [heardSeconds, spokenSeconds] = [0, 0];
-        spend('voice', usd, `in ${tokens.textIn} text, ${tokens.audioIn} sound; out ${tokens.textOut} text, ${tokens.audioOut} sound`);
+        const cached = count(frame.usageMetadata.cachedContentTokenCount);
+        spend(
+          'voice',
+          usd,
+          `in ${tokens.textIn} text, ${tokens.audioIn} sound${cached > 0 ? `, of it cached ${cached}` : ''}; out ${tokens.textOut} text, ${tokens.audioOut} sound`
+        );
       }
       check();
     },

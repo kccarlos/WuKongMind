@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GEMINI_LIVE_MODEL } from '../../src/shared/voice/live-protocol';
 import type { VoiceAdapter } from '../bench/voice/core/adapter';
 import { encodeWav, toneClip } from '../bench/voice/core/audio';
 import { createEventLog, ofType, toJsonl } from '../bench/voice/core/events';
@@ -24,7 +25,7 @@ import { type Attempt, freshTrial, runTrial, type RunRecord, type TrialState } f
 import { backendUsd, createMeter, meteredSource, type Spending, voiceTokens, voiceUsd, worstRequestUsd } from '../bench/voice/trial/meter';
 import { askedAgain, loadNoise, otherNoise, readPair } from '../bench/voice/trial/noise';
 import { kindsMissing, pickRuns, type PlannedRun, planTrial, withoutTwin } from '../bench/voice/trial/plan';
-import { pricesFor, VOICE_MODEL, WORST_RUN_USD } from '../bench/voice/trial/prices';
+import { otherVoiceModel, pricesFor, VOICE_MODEL, WORST_RUN_USD } from '../bench/voice/trial/prices';
 import { renderPlan, renderReport } from '../bench/voice/trial/report';
 
 const PRICES = pricesFor(VOICE_MODEL, 'claude-sonnet-5-5');
@@ -139,6 +140,9 @@ describe('voice trial: arguments and keys', () => {
       clips: '/tmp/clips',
       noise: '/tmp/street.wav'
     });
+    expect(parseTrialArgs(['--cap=2', '--voice-model', 'gemini-live-1'])).toMatchObject({ voiceModel: 'gemini-live-1' });
+    expect(parseTrialArgs(['--cap=2', '--voice-model=gemini-live-1'])).toMatchObject({ voiceModel: 'gemini-live-1' });
+    expect(parseTrialArgs(['--cap=2', '--voice-model'])).toMatchObject({ error: expect.stringContaining('--voice-model needs a name') });
     expect(parseTrialArgs(['--cap=2', '--noise'])).toMatchObject({ error: expect.stringContaining('--noise needs a WAV file') });
   });
 
@@ -173,6 +177,17 @@ describe('voice trial: arguments and keys', () => {
     expect(() => pricesFor('gemini-new', 'claude-sonnet-5-5')).toThrow('no price is known for gemini-new');
     expect(() => pricesFor(VOICE_MODEL, 'claude-new')).toThrow('no price is known for claude-new');
     expect(() => pricesFor(VOICE_MODEL, 'toString')).toThrow('no price');
+  });
+
+  it('knows Live 1, and does not go on with another voice model than the trial began with', () => {
+    expect(VOICE_MODEL).toBe(GEMINI_LIVE_MODEL); // without --voice-model, what users get
+    expect(pricesFor('gemini-live-1', 'claude-sonnet-5-5')).toMatchObject({
+      voiceModel: 'gemini-live-1',
+      voice: { audioIn: 3, audioOut: 12 }
+    });
+    expect(otherVoiceModel(undefined, 'gemini-live-1')).toBeUndefined();
+    expect(otherVoiceModel('gemini-live-1', 'gemini-live-1')).toBeUndefined();
+    expect(otherVoiceModel('gemini-live-1', VOICE_MODEL)).toMatch(/began with .*gemini-live-1.*Resume with --voice-model gemini-live-1/);
   });
 });
 
@@ -250,7 +265,7 @@ describe('voice trial: noise', () => {
       { name: 'street.wav', sha256: 'a'.repeat(64) },
       { name: 'cafe.wav', sha256: 'b'.repeat(64) }
     ];
-    expect(freshTrial('now', street).noise).toEqual(street);
+    expect(freshTrial('now', VOICE_MODEL, street).noise).toEqual(street);
     expect(otherNoise(undefined, undefined)).toBeUndefined();
     expect(otherNoise(street, { ...street, name: 'renamed.wav' })).toBeUndefined();
     expect(otherNoise(street, cafe)).toContain('began with street.wav (sha256 aaaaaaaaaaaa) and would go on with cafe.wav');
@@ -316,9 +331,21 @@ describe('voice trial: meter', () => {
     const tokens = voiceTokens(REPORT);
     expect(tokens).toEqual({ textIn: 332, audioIn: 190, imageIn: 0, textOut: 0, audioOut: 178 });
     expect(voiceUsd(tokens, PRICES.voice)).toBeCloseTo((332 * 0.75 + 190 * 3 + 178 * 12) / 1e6, 12);
+    // The same answer in the words of the other endpoint. Nothing read would mean nothing charged.
+    expect(voiceTokens({ candidatesTokenCount: 50, candidatesTokensDetails: [{ modality: 'TEXT', tokenCount: 20 }] })).toMatchObject({
+      textOut: 20,
+      audioOut: 30
+    });
     expect(voiceTokens('nonsense')).toEqual({ textIn: 0, audioIn: 0, imageIn: 0, textOut: 0, audioOut: 0 });
     const usage = { input_tokens: 10_000, cache_read_input_tokens: 7_000, cache_creation_input_tokens: 2_000, output_tokens: 100 };
     expect(backendUsd(usage, PRICES.backend)).toBeCloseTo((1_000 * 2 + 2_000 * 2.5 + 7_000 * 0.1 + 100 * 10) / 1e6, 12);
+  });
+
+  it('writes down what came from the cache, and still counts it in full', () => {
+    const { meter, log } = meterWith();
+    meter.fromModel({ usageMetadata: { promptTokenCount: 1_000, cachedContentTokenCount: 800 } });
+    expect(ofType(log.events, 'spent')[0]?.data.detail).toContain('1000 sound, of it cached 800');
+    expect(meter.spending().usd).toBeCloseTo((1_000 * 3) / 1e6, 12);
   });
 
   it('adds up every report, logs it, and stops at the cap', () => {
@@ -405,7 +432,7 @@ describe('voice trial: the course of a trial', () => {
   const passes = (usd = 0.2): Attempt => attempt(usd, { grade: { task: 'toy', outcome: 'pass', reasons: [] } });
   const refused = (usd = 0.1): Attempt => attempt(usd, { refused: 'closed (1011): quota' });
 
-  function trial(attempts: Attempt[], capUsd = 10, before: TrialState = freshTrial('now')) {
+  function trial(attempts: Attempt[], capUsd = 10, before: TrialState = freshTrial('now', VOICE_MODEL)) {
     const played: string[] = [];
     const waits: number[] = [];
     const said: string[] = [];
@@ -521,7 +548,9 @@ describe('voice trial: the course of a trial', () => {
         }
       })
     ]);
-    const report = renderReport(await running, { options, prices: PRICES, planned: 3 });
+    const state = await running;
+    expect(state.runs.map(run => run.voiceModel)).toEqual([VOICE_MODEL, VOICE_MODEL, VOICE_MODEL]);
+    const report = renderReport(state, { options, prices: PRICES, planned: 3 });
     expect(report).toContain('2 pass, 1 fail, 0 invalid; 3 of 3 planned runs finished.');
     expect(report).toContain('Cost: $0.60 of $10.00');
     expect(report).toMatch(/not enough for a rate.*synthetic voice/s);
@@ -538,7 +567,7 @@ describe('voice trial: the course of a trial', () => {
     log.emit('voice_said', { text: 'Could you say it again?', about: 'unknown' }, { at: 20 });
     const failed = attempt(0.2, { events: log.events, grade: { task: 'toy', outcome: 'fail', segment: 'hear', reasons: ['misheard'] } });
     const attempts = [passes(), failed];
-    const state = await runTrial([toyRun(), noisyRun()], { capUsd: 10, worstRunUsd: 1 }, freshTrial('now'), {
+    const state = await runTrial([toyRun(), noisyRun()], { capUsd: 10, worstRunUsd: 1 }, freshTrial('now', VOICE_MODEL), {
       play: async () => attempts.shift() ?? passes(),
       sleep: async () => undefined,
       save: () => undefined,
@@ -581,7 +610,7 @@ describe('voice trial: a whole run against stand-ins for both providers', () => 
 
   interface Google {
     readonly address: string;
-    readonly lines: { url: string; closed: boolean }[];
+    readonly lines: { url: string; closed: boolean; model?: string }[];
   }
   async function fakeGoogle(
     answer: (frame: Record<string, unknown>, send: (frame: unknown) => void, socket: ServerSocket) => void
@@ -589,10 +618,16 @@ describe('voice trial: a whole run against stand-ins for both providers', () => 
     const lines: Google['lines'] = [];
     const server = createServer();
     server.on('upgrade', (request, raw, head) => {
-      const line = { url: request.url ?? '', closed: false };
+      const line: Google['lines'][number] = { url: request.url ?? '', closed: false };
       lines.push(line);
       const socket: ServerSocket | undefined = acceptSocket(request, raw, head, {
-        onMessage: text => socket && answer(JSON.parse(text), frame => socket.send(JSON.stringify(frame)), socket),
+        onMessage(text) {
+          const frame = JSON.parse(text) as Record<string, unknown>;
+          line.model ??= (frame.setup as { model?: string } | undefined)?.model;
+          if (socket) {
+            answer(frame, reply => socket.send(JSON.stringify(reply)), socket);
+          }
+        },
         onClose: () => {
           line.closed = true;
         }
@@ -746,6 +781,32 @@ describe('voice trial: a whole run against stand-ins for both providers', () => 
       expect(text).not.toContain(GEMINI_KEY);
       expect(text).not.toContain(ANTHROPIC_KEY);
     }
+  }, 30_000);
+
+  it('speaks to the chosen voice model, whatever the product asks for, and writes down which one it was', async () => {
+    for (const voiceModel of [VOICE_MODEL, 'gemini-live-1']) {
+      const google = await fakeGoogle(helpful);
+      const anthropic = await fakeAnthropic(() => [{ type: 'text', text: 'It is on.' }]);
+      const { attempt } = await play(google.address, anthropic.address, { prices: pricesFor(voiceModel, 'claude-sonnet-5-5') });
+      expect(google.lines.map(line => line.model)).toEqual([`models/${voiceModel}`]);
+      expect(attempt.grade?.reasons.join()).not.toContain('run_start');
+      expect(ofType(attempt.events, 'voice_model').map(event => event.data.model)).toEqual([voiceModel]);
+    }
+  }, 30_000);
+
+  it('gives up on a model that does not take the setup of the product', async () => {
+    const google = await fakeGoogle((frame, _send, socket) => frame.setup && socket.close(1007, 'Request contains an invalid argument.'));
+    const { attempt } = await play(google.address, 'http://127.0.0.1:9');
+    expect(attempt.hopeless).toBe('closed (1007): Request contains an invalid argument. (before the session was set up)');
+  }, 30_000);
+
+  it('writes down that the provider closed the line in the middle of a run', async () => {
+    const google = await fakeGoogle((frame, send, socket) =>
+      (frame.realtimeInput as { text?: string } | undefined)?.text === 'ask' ? socket.close(1008, 'not implemented') : helpful(frame, send)
+    );
+    const { attempt } = await play(google.address, 'http://127.0.0.1:9');
+    expect(attempt.hopeless).toBeUndefined();
+    expect(ofType(attempt.events, 'voice_closed').map(event => event.data)).toEqual([{ code: 1008, reason: 'not implemented' }]);
   }, 30_000);
 
   it('mixes the given recording into a noisy run and logs which one it was', async () => {

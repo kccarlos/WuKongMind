@@ -23,6 +23,10 @@ export type SaidAbout = `clip:${string}` | `run:${string}` | 'nothing' | 'unknow
 export interface EventData {
   run_start: { readonly task: string };
   run_end: { readonly reason: string };
+  /** The voice model behind the live endpoint, whatever name the product asked for. Once per line; only in paid runs. */
+  voice_model: { readonly model: string };
+  /** The provider ended the voice line in the middle of a run, for something the product sent or for no given reason. */
+  voice_closed: { readonly code: number; readonly reason: string };
   /** The user is in a noisy place. The recipe is enough to make the same sound again. */
   noise: NoiseFacts;
   speech_start: { readonly clipId: string };
@@ -79,6 +83,8 @@ export type EventType = keyof EventData;
 const SOURCE_OF: Record<EventType, EventSource> = {
   run_start: 'bench',
   run_end: 'bench',
+  voice_model: 'bench',
+  voice_closed: 'bench',
   noise: 'user',
   speech_start: 'user',
   speech_end: 'user',

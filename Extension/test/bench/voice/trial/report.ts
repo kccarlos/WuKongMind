@@ -126,7 +126,7 @@ export function renderReport(state: TrialState, facts: Pick<PlanFacts, 'options'
     `Models: ${prices.voiceModel} (voice), ${prices.backendModel} (backend).`,
     ...(state.ended ? ['', `**Ended early:** ${state.ended}`] : []),
     '',
-    `**Read this with care.** ${passed + failed} graded runs, each variant once: enough to find what is broken, not enough for a rate or for comparing two versions. `
+    `**Read this with care.** ${passed + failed} graded runs, each variant once: enough to find what is broken, not enough for a rate or for comparing two versions or two voice models. `
       + `The user was a synthetic voice${inNoise > 0 ? `; in ${inNoise} run(s) with ${state.noise ? `the recording ${state.noise.name}` : 'noise made by the bench'} mixed in, in the others clear and without noise` : ', clear and without noise'}. `
       + 'There was no echo, no distance and no second person, so real people will do worse. The read-aloud player got silence instead of a paid voice. '
       + 'Invalid means that the bench cannot tell; it is neither a pass nor a fail.',

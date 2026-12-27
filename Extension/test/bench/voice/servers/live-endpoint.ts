@@ -102,6 +102,7 @@ export async function startLiveEndpoint(options: LiveEndpointOptions): Promise<L
   const open = new Map<ServerSocket, LiveUpstream>();
   let hungUp: string | undefined;
   let settled = false;
+  let everSetUp = false;
   const listening = Promise.withResolvers<void>();
   const settle = (): void => {
     settled = true;
@@ -170,6 +171,7 @@ export async function startLiveEndpoint(options: LiveEndpointOptions): Promise<L
     open.set(socket, upstream);
     upstream.connect(
       frame => {
+        everSetUp ||= isObject(frame) && 'setupComplete' in frame;
         for (const watcher of watchers) {
           watcher.fromModel(frame);
         }
@@ -179,12 +181,16 @@ export async function startLiveEndpoint(options: LiveEndpointOptions): Promise<L
         if (!open.delete(socket)) {
           return; // the product left first
         }
-        const refusal = refusalOf(code, reason);
-        const message = `closed (${code})${reason ? `: ${reason}` : ''}`;
+        // No session at all, and not for load: this model does not take the product's setup, and never will.
+        const known = refusalOf(code, reason);
+        const refusal = known ?? (everSetUp ? undefined : 'hopeless');
+        const message = `closed (${code})${reason ? `: ${reason}` : ''}${refusal === known ? '' : ' (before the session was set up)'}`;
         if (refusal === 'hopeless') {
           onHopeless?.(message);
         } else if (refusal === 'try again') {
           log.emit('rate_limited', { service: 'voice', message });
+        } else {
+          log.emit('voice_closed', { code, reason });
         }
         if (refusal) {
           // The product would try again by itself. For the bench this run is over, and each try counts against a quota.

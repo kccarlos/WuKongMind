@@ -70,8 +70,10 @@ export async function playPaid(options: PaidRunOptions): Promise<Attempt> {
       clock: realClock,
       watchers: [watcher],
       onHopeless: giveUp,
-      voice: () => () =>
-        googleUpstream({ apiKey: keys.gemini, model: prices.voiceModel, ...(addresses ? { address: addresses.google } : {}) }),
+      voice: () => () => {
+        stage?.log.emit('voice_model', { model: prices.voiceModel });
+        return googleUpstream({ apiKey: keys.gemini, model: prices.voiceModel, ...(addresses ? { address: addresses.google } : {}) });
+      },
       backend: ({ log }) => {
         meter = createMeter({ prices, log, freeVoice, capLeftUsd, runLimitUsd, onStop: () => hangUp('the spending limit is reached') });
         const live = liveSource({

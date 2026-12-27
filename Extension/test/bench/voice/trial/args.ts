@@ -5,6 +5,8 @@ export interface TrialOptions {
   readonly dryRun: boolean;
   readonly only: readonly string[];
   readonly freeVoice: boolean;
+  /** Missing: the one the extension uses. */
+  readonly voiceModel?: string;
   /** true: the newest trial. A string: that folder. */
   readonly resume: boolean | string;
   readonly clips?: string;
@@ -12,10 +14,12 @@ export interface TrialOptions {
   readonly noise?: string;
 }
 
-export const USAGE = `usage: pnpm voice-bench:trial --cap <usd> [--dry-run] [--only <task or task/variant>,...] [--free-voice] [--resume [folder]] [--clips <folder>] [--noise <file.wav>]
+export const USAGE = `usage: pnpm voice-bench:trial --cap <usd> [--dry-run] [--only <task or task/variant>,...] [--voice-model <name>] [--free-voice] [--resume [folder]] [--clips <folder>] [--noise <file.wav>]
 
   --cap         required: what the whole trial may cost, in US dollars, --resume included
   --dry-run     prints the plan, the costs and what is missing; needs no key and no browser
+  --voice-model gemini-3.8-live (what the extension uses, and the default) or gemini-live-1. Only the bench's line to Google
+                changes, not the extension. One trial has one voice model; --resume needs the same one again
   --free-voice  the Gemini key is on the free tier: count its tokens, but no money
   --resume      goes on with a trial that stopped; finished runs are kept
   --noise       a real recording for the noisy runs, in place of the noise the bench makes: WAV, PCM16, mono, at least 1 s.
@@ -45,6 +49,7 @@ export function parseTrialArgs(argv: readonly string[]): TrialOptions | { readon
   let capUsd: number | undefined;
   let clips: string | undefined;
   let noise: string | undefined;
+  let voiceModel: string | undefined;
   let resume: boolean | string = false;
   let [dryRun, freeVoice] = [false, false];
   const only: string[] = [];
@@ -53,7 +58,7 @@ export function parseTrialArgs(argv: readonly string[]): TrialOptions | { readon
     const [flag = '', inline] = arg.split(/=(.*)/s);
     const next = args[i + 1];
     const value = inline ?? (next !== undefined && !next.startsWith('--') ? next : undefined);
-    const takesValue = ['--cap', '--only', '--clips', '--noise', '--resume'].includes(flag);
+    const takesValue = ['--cap', '--only', '--clips', '--noise', '--resume', '--voice-model'].includes(flag);
     if (takesValue && inline === undefined && value !== undefined) {
       i += 1;
     }
@@ -82,6 +87,12 @@ export function parseTrialArgs(argv: readonly string[]): TrialOptions | { readon
         }
         noise = value;
         break;
+      case '--voice-model':
+        if (!value) {
+          return { error: `--voice-model needs a name, such as gemini-live-1\n\n${USAGE}` };
+        }
+        voiceModel = value;
+        break;
       case '--resume':
         resume = value ?? true;
         break;
@@ -98,7 +109,16 @@ export function parseTrialArgs(argv: readonly string[]): TrialOptions | { readon
   if (capUsd === undefined) {
     return { error: `--cap is missing: there is no default\n\n${USAGE}` };
   }
-  return { capUsd, dryRun, only, freeVoice, resume, ...(clips ? { clips } : {}), ...(noise ? { noise } : {}) };
+  return {
+    capUsd,
+    dryRun,
+    only,
+    freeVoice,
+    resume,
+    ...(clips ? { clips } : {}),
+    ...(noise ? { noise } : {}),
+    ...(voiceModel ? { voiceModel } : {})
+  };
 }
 
 export const KEY_NAMES = ['GEMINI_API_KEY', 'ANTHROPIC_API_KEY'] as const;

@@ -5,7 +5,8 @@
 // - Gemini Live reports some tokens without saying whether they are text or sound (seen in public samples; unanswered).
 //   They count as sound.
 // - Google's usage reports count the whole conversation again at every turn, and people who compared them with their bill
-//   say that is what is charged. So every report is added up.
+//   say that is what is charged. So every report is added up. What it took from its cache is counted in full too, though
+//   Live 1 charges a twentieth for that: its real bill can be lower than the sum here.
 
 export interface VoicePrices {
   readonly textIn: number;
@@ -26,6 +27,7 @@ export interface BackendPrices {
   readonly readOn: string;
 }
 
+/** The one the extension uses. --voice-model takes any other one with a price. */
 export const VOICE_MODEL = 'gemini-3.8-live';
 
 export const VOICE_PRICES: Readonly<Record<string, VoicePrices>> = {
@@ -37,6 +39,17 @@ export const VOICE_PRICES: Readonly<Record<string, VoicePrices>> = {
     audioOut: 12,
     source: 'https://ai.google.dev/gemini-api/docs/pricing',
     readOn: '2026-12-25'
+  },
+  // Same setup as 3.8 Live, without a thinking level: with one, Google refuses the scheduling of tool answers, which the
+  // extension uses.
+  'gemini-live-1': {
+    textIn: 0.75,
+    audioIn: 3,
+    imageIn: 1,
+    textOut: 4.5,
+    audioOut: 12,
+    source: 'https://aistudio.google.com/docs/models/gemini-live-1',
+    readOn: '2026-12-27'
   }
 };
 
@@ -69,6 +82,13 @@ export function pricesFor(voiceModel: string, backendModel: string): TrialPrices
   }
   return { voiceModel, voice, backendModel, backend };
 }
+
+/** Why a trial that began with one voice model cannot go on with another. Undefined: it is the same. */
+export const otherVoiceModel = (before: string | undefined, now: string): string | undefined =>
+  before === undefined || before === now
+    ? undefined
+    : `this trial began with the voice model ${before} and would go on with ${now}; the scores of the two would be mixed. `
+      + `Resume with --voice-model ${before}, or start a new trial.`;
 
 /**
  * What one run may cost at most. Not a guess: the meter ends a run that gets there. About twice an expensive run, because

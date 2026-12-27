@@ -29,6 +29,8 @@ export interface RunRecord {
   readonly id: string;
   readonly task: string;
   readonly kind: string;
+  /** Missing in results from before it could be chosen: those are gemini-3.8-live. */
+  readonly voiceModel?: string;
   readonly outcome: Grade['outcome'];
   readonly segment?: Grade['segment'];
   readonly reasons: readonly string[];
@@ -54,6 +56,8 @@ export interface RunRecord {
 
 export interface TrialState {
   readonly startedAt: string;
+  /** One for the whole trial. */
+  readonly voiceModel?: string;
   readonly spentUsd: number;
   /** Set aside while a run is under way. Still there when the process was killed; then it counts as spent. */
   readonly reservedUsd: number;
@@ -85,8 +89,9 @@ const MAX_ERRORS = 3;
 export const QUOTA_ADVICE =
   'Daily quotas start again at midnight Pacific time. They belong to the Google project (or the Anthropic organisation), so another key of the same one does not help. Go on later with --resume.';
 
-export const freshTrial = (startedAt: string, noise?: NoiseFile): TrialState => ({
+export const freshTrial = (startedAt: string, voiceModel: string, noise?: NoiseFile): TrialState => ({
   startedAt,
+  voiceModel,
   spentUsd: 0,
   reservedUsd: 0,
   runs: [],
@@ -111,7 +116,16 @@ export async function runTrial(plan: readonly PlannedRun[], limits: TrialLimits,
   };
   const record = (run: PlannedRun, result: Omit<RunRecord, 'id' | 'task' | 'kind'>): void =>
     update({
-      runs: [...state.runs.filter(each => each.id !== run.id), { id: run.id, task: run.task.id, kind: run.variant.kind, ...result }]
+      runs: [
+        ...state.runs.filter(each => each.id !== run.id),
+        {
+          id: run.id,
+          task: run.task.id,
+          kind: run.variant.kind,
+          ...(state.voiceModel ? { voiceModel: state.voiceModel } : {}),
+          ...result
+        }
+      ]
     });
   const stop = (reason: string): TrialState => {
     deps.say(`STOPPED: ${reason}`);

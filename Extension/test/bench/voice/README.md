@@ -95,6 +95,21 @@ op run --env-file=test/bench/voice/trial/trial.env.example -- pnpm voice-bench:t
 - `--free-voice` for a Gemini key on the free tier. A refusal for quota is never a fail: it waits and plays the whole run
   again, and stops after three refusals of the same run. Another key of the same project does not help. `--resume` goes on later.
 - Real noise: `--noise <file.wav>`. Keep such files outside the repository.
+- `--voice-model gemini-live-1` plays the same runs with another voice model; without it, `gemini-3.8-live`, the one users
+  get. The bench swaps the name on its own line to Google, so the extension is the same build either way. The model is in the
+  folder's name, in `report.md`, in every run of `results.json` and in every log. `--resume` refuses to mix two models.
+
+### Comparing two voice models
+
+Same commit, same clips, same tier of the Gemini key, one trial right after the other. Then:
+
+- One run each decides nothing. Two rounds of the same model on 2026-12-26 both had 18 passes of 24, and 6 of the 24 variants
+  still ended differently. Play each variant at least three times with each model before you call one better.
+- The product's instructions were improved on this bench with 3.8 Live, so another model starts with a handicap.
+- Read the failures of a new model first for `voice_closed` in the log: there Google ended the line, and the run says
+  something about the protocol, not about how well the model listens.
+- No thinking level for Live 1. With one, Google refuses the scheduling of tool answers that the extension sends.
+- What Live 1 takes from its cache is counted in full, so the report can show more than Google charges.
 
 ## Improving the harness with it
 
