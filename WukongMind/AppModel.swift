@@ -474,6 +474,12 @@ final class AppModel: ObservableObject {
     /// Observable browser agent session (`BrowserAgent.swift`) for the active tab.
     var browserAgent: BrowserAgentSession { tabs.currentTab.agentSession }
     var agentRunSignals = AgentRunSignals()
+    /// Brings the card of a waiting request up over the page.
+    private(set) lazy var approvalCards = ApprovalCardRise(
+        raise: { [weak self] in self?.raiseApprovalCard() },
+        lower: { [weak self] in self?.router.closeDrawer() },
+        pushedDown: { [weak self] id in self?.agentConfirmations.onCardPushedDown?(id) }
+    )
 
     private static func makeBrowserTab(
         id: String,
@@ -515,7 +521,8 @@ final class AppModel: ObservableObject {
             if !(app.isAIViewShown && app.panelRoute == .topic), let words = AgentRingState.needsYou.accessibilityValue {
                 app.announce(words)
             }
-            if item.kind != nil {
+            // With the drawer closed the card comes up by itself and looks after the field (`ApprovalCardDrawer`).
+            if item.kind != nil, !app.router.usesDrawer || (app.isAIViewShown && app.router.drawerDetent != .card) {
                 // A Your step: the field must stay usable above the drawer, so it drops to its medium detent.
                 app.stepDownDrawerIfShown()
                 Task { await tabBrowser.agentBridge.revealPrivateField() }
@@ -525,6 +532,22 @@ final class AppModel: ObservableObject {
         }
         confirmations.onAnswer = { [weak sessionBox] tool, question, answer in
             sessionBox?.value?.recordConfirmation(tool: tool, question: question, answer: answer)
+        }
+        confirmations.onVoid = { [weak appBox] in
+            appBox?.value?.presentToast(TabClosedToastState(message: String(
+                localized: "The page changed. Nothing was sent.",
+                comment: "Toast when the page changed while a card asked to send something to another site: the request is void"
+            )))
+        }
+        confirmations.isSamePage = { [weak appBox] asked, now in
+            PageContext.samePage(asked, now) || appBox?.value?.isSameTopic(asked, now) == true
+        }
+        confirmations.pageWatch = tabBrowser.$currentURL.dropFirst().sink { [weak confirmations] url in
+            confirmations?.pageChanged(to: url)
+        }
+        tabBrowser.onPageTouch = { [weak appBox, weak tabBrowser] down in
+            guard let app = appBox?.value, !down || app.browser === tabBrowser else { return }
+            app.approvalCards.pageTouched(down)
         }
         let httpClient = AgentHTTPClient(
             pacer: forumService.pacer,
@@ -1562,6 +1585,7 @@ final class AppModel: ObservableObject {
         guard let closingIndex = tabs.index(of: id) else { return false }
         let closingTab = tabs.tabs[closingIndex]
         closingTab.agentSession.loadConversationIfNeeded()
+        let voidsSend = closingTab.confirmations.pending.contains { $0.sendsTo != nil }
         if closingTab.agentSession.isRunning {
             closingTab.agentSession.stop()
         }
@@ -1591,7 +1615,12 @@ final class AppModel: ObservableObject {
             recentlyClosed.removeLast(recentlyClosed.count - Self.recentlyClosedLimit)
         }
 
-        let toastMessage = hadConversation
+        let toastMessage = voidsSend
+            ? String(
+                localized: "Tab closed. Nothing was sent.",
+                comment: "Toast after closing a tab while a card asked to send something to another site: the request is void"
+            )
+            : hadConversation
             ? String(
                 localized: "Tab closed. Its conversation is in History.",
                 comment: "Toast shown for 5 seconds after closing a tab that had an Agent conversation"
@@ -1970,6 +1999,13 @@ final class AppModel: ObservableObject {
             if let link = links.parse(url, basePath: basePath) { return link }
             return known[AgentSources.knownKey(url, links: links)].map { SiteLink(topicID: $0, slug: nil, postNumber: nil) }
         }
+    }
+
+    /// Two places in one topic of a forum the app knows.
+    func isSameTopic(_ lhs: URL, _ rhs: URL) -> Bool {
+        guard let siteURL = siteURL(containing: lhs) else { return false }
+        let parse = linkParser(siteURL: siteURL)
+        return parse(lhs) != nil && AgentSources.topicIdentity(of: lhs, parse: parse) == AgentSources.topicIdentity(of: rhs, parse: parse)
     }
 
     /// The forum a URL is on: a directory forum, else the page's forum.

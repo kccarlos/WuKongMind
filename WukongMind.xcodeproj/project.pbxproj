@@ -13,6 +13,7 @@
 		002BEBA342A54F09C8414F1861C1A0FD /* VoiceToolBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 342323FB20331EC3CBEF1818EF44001A /* VoiceToolBridge.swift */; };
 		004818951E0DD306B9C52773C826B9E5 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-d89eae096fd0.json in Resources */ = {isa = PBXBuildFile; fileRef = 7AB96F29B8D54289D42AB8D92A02C104 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-d89eae096fd0.json */; };
 		0076E19ADE27B7FE771CEA18138BBF37 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-3753f7e57f5b.json in Resources */ = {isa = PBXBuildFile; fileRef = D350E52F57C895569FA23C1F6369D0A3 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-3753f7e57f5b.json */; };
+		0084A5731B16147FDE2F42EFF67F4953 /* ApprovalCardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51253BE66601E9FE906CE4F5B548DFC5 /* ApprovalCardTests.swift */; };
 		00A85712A21496290818639341259D2B /* WordPressAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 743887598349975475CE2EB4D571C6B7 /* WordPressAgent.swift */; };
 		00B700597BD2CA0B8DAC10553142B0DF /* ScriptViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C40672D19F42560E64626B98B4100398 /* ScriptViews.swift */; };
 		00FD5DB8CE63E5B3DFB71E04A7B9FEDC /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-218c28e64681.json in Resources */ = {isa = PBXBuildFile; fileRef = 2E61FC586BCB091ED46D25497D4B1C9D /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-218c28e64681.json */; };
@@ -133,6 +134,7 @@
 		1F3C629AA38DB1DD4170A30A0E6FF92D /* discourse-meta-appinn-net-raw-48996-246aa38b774f.json in Resources */ = {isa = PBXBuildFile; fileRef = 6AA48DCDE6E861DBBB866B01BC0C7111 /* discourse-meta-appinn-net-raw-48996-246aa38b774f.json */; };
 		1F4FA598646077F892A6168B77793954 /* HistorySeedGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B6C824D3684F7C4FF86882D6D89A8B4 /* HistorySeedGenerator.swift */; };
 		1FF9736BA450CE64BA7D5D4E6027CBC1 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-6858cc4f4790.json in Resources */ = {isa = PBXBuildFile; fileRef = D8AAA071708A2E08FD0FD2E35A6B1F35 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-6858cc4f4790.json */; };
+		2071FB32AC996E5B4A33E2853CDE026F /* ApprovalCardUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E3E4C1787F8FCD544996751EBFEB802 /* ApprovalCardUITests.swift */; };
 		207F7F3903ECDD1DD9C74D4A2F1836A4 /* TopicFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04849E0D80F7214F5A11854D5DEC1741 /* TopicFacts.swift */; };
 		208D84D5B1417D846E2ED2126BBEE967 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-162a21c3f2e6.json in Resources */ = {isa = PBXBuildFile; fileRef = BCCBF2FEC99E952CFEF6EBF3EF30AEA4 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-162a21c3f2e6.json */; };
 		20B4B2AAA75651CDD539D5ACCF8AB62D /* YourStepLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C2FA63FB06DE589EA07B04B214F4BEF /* YourStepLabel.swift */; };
@@ -345,6 +347,7 @@
 		5B8B919E3CF631E9C034350FA2D3225D /* ForumToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CB8D0081FB29D0C0B5B535953B6C26E /* ForumToolsTests.swift */; };
 		5BCA0771B7C3BB369EEE6E4E1308FDC2 /* WordPressRecognitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BB8A53AB3208A8C49BB119D017F7FCF /* WordPressRecognitionTests.swift */; };
 		5BD2F6AE362E6D1890A9385C97210881 /* SiteRecognizers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1478B927A10DC034FA5DFA88DF727CE9 /* SiteRecognizers.swift */; };
+		5C759497D12CB24E9360BB23F4D07A84 /* ApprovalCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86AA4C15178C72B004892DE8BB237E78 /* ApprovalCard.swift */; };
 		5CADED989EC4F472CC73F431C00892C2 /* hackernews-hn-algolia-com-api-v1-search-e8e428aa4a78.json in Resources */ = {isa = PBXBuildFile; fileRef = 231D7A396258CB1073061602276D9F3F /* hackernews-hn-algolia-com-api-v1-search-e8e428aa4a78.json */; };
 		5CB6C6CC48E40EC76465AA8834D71FF5 /* FakeSiteAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DE486C830E760855F28F612D4C2FE0F /* FakeSiteAdapter.swift */; };
 		5D623B4C2F60A9517E8E1F4B153A73D6 /* SuggestionSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19506241C089C80696790343EB94227 /* SuggestionSyncTests.swift */; };
@@ -1140,6 +1143,7 @@
 		2DAEE2C1C3679DA4D00BA0E42290B251 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-e87d1334e71c.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-e87d1334e71c.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-e87d1334e71c.json"; sourceTree = "<group>"; };
 		2DCEF8D32A0EC45BC2BF9C0537F55D5A /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-fe9c2b8223f0.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-fe9c2b8223f0.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-fe9c2b8223f0.json"; sourceTree = "<group>"; };
 		2E1617AF4EBA6217E1EEF60972883410 /* hackernews-hn-algolia-com-api-v1-search-eea161fb4aea.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "hackernews-hn-algolia-com-api-v1-search-eea161fb4aea.json"; path = "Fixtures/Comparison/hackernews/hackernews-hn-algolia-com-api-v1-search-eea161fb4aea.json"; sourceTree = "<group>"; };
+		2E3E4C1787F8FCD544996751EBFEB802 /* ApprovalCardUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApprovalCardUITests.swift; sourceTree = "<group>"; };
 		2E61FC586BCB091ED46D25497D4B1C9D /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-218c28e64681.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-218c28e64681.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-218c28e64681.json"; sourceTree = "<group>"; };
 		2E7CDC03FCF48139BC82B90685417D6F /* PageFacts.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PageFacts.swift; path = Sites/Recognition/PageFacts.swift; sourceTree = "<group>"; };
 		2E9D563BC78104258FA06957ECB02A71 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
@@ -1265,6 +1269,7 @@
 		4F08D59046F412BBD558ADDC19D66487 /* LearnOnAskAcceptanceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LearnOnAskAcceptanceTests.swift; sourceTree = "<group>"; };
 		5073585B13344F368D739E84D83A0937 /* DiscourseRecognizer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DiscourseRecognizer.swift; path = Sites/Recognition/DiscourseRecognizer.swift; sourceTree = "<group>"; };
 		50EB265697F82AF4AEF5D348A0C73F37 /* ScriptStoreWebTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScriptStoreWebTests.swift; sourceTree = "<group>"; };
+		51253BE66601E9FE906CE4F5B548DFC5 /* ApprovalCardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApprovalCardTests.swift; sourceTree = "<group>"; };
 		514228D7C2B8964E9164E10C1E143698 /* CloudSyncTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CloudSyncTests.swift; sourceTree = "<group>"; };
 		517AEE8D2317EB96B77EFA738823A95E /* AIConsentUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AIConsentUITests.swift; sourceTree = "<group>"; };
 		5188FADE4AC87BDE19D872C1649C17E9 /* ComparisonSnapshotTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ComparisonSnapshotTests.swift; sourceTree = "<group>"; };
@@ -1452,6 +1457,7 @@
 		8685F87FB8AD262E728B8C0951D0B6E6 /* FixturePageDriver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixturePageDriver.swift; path = Support/FixturePageDriver.swift; sourceTree = "<group>"; };
 		86A64019724FDE4AD06FDCEDC8A7BC82 /* GMAi.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GMAi.swift; sourceTree = "<group>"; };
 		86A746A9BF101D7AB4F2E1855254DF7D /* discourse-meta-appinn-net-search-json-1a79fbaabeb1.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-1a79fbaabeb1.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-1a79fbaabeb1.json"; sourceTree = "<group>"; };
+		86AA4C15178C72B004892DE8BB237E78 /* ApprovalCard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApprovalCard.swift; sourceTree = "<group>"; };
 		86CCFF833B924FC450400E3FD57BF0E3 /* HistoryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistoryTests.swift; sourceTree = "<group>"; };
 		86DBEBF8682F4D0BFB29036C7874A8AB /* discourse-meta-appinn-net-raw-75519-318911b3a161.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-raw-75519-318911b3a161.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-raw-75519-318911b3a161.json"; sourceTree = "<group>"; };
 		86E73247D68601ECFA7E10C5D68D750C /* TaskRecord.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TaskRecord.swift; sourceTree = "<group>"; };
@@ -1961,6 +1967,7 @@
 				1705C7E8F2DE4884D5BEB8F390DF12B6 /* AgentRingUITests.swift */,
 				BB696A30993A504C3170A93064E44CF5 /* AppLinkPromptUITests.swift */,
 				E9FE7E9EC0921B0B7DEB5BC630CE76C9 /* AppStoreScreenshotTests.swift */,
+				2E3E4C1787F8FCD544996751EBFEB802 /* ApprovalCardUITests.swift */,
 				3D18CBA89F15CBDB7229D7B29735F517 /* BookmarksUITests.swift */,
 				47E51659A896743CE7458812F5730AA1 /* BrowseUITests.swift */,
 				5C707DDCEC556E17B6B90DDE56FCA1A6 /* BrowserBarMorphUITests.swift */,
@@ -2052,6 +2059,7 @@
 				9ACC8307C9B1A2B8F5BECD1610072AE6 /* AppleIntelligenceClient.swift */,
 				37B7C4A8F1E744C320353A14561284FD /* AppleIntelligenceService.swift */,
 				61DA3881776399CAAB6793DF9DD23D6A /* AppleIntelligenceViews.swift */,
+				86AA4C15178C72B004892DE8BB237E78 /* ApprovalCard.swift */,
 				3302DDE3E18BFF284368ADF0CD0D7186 /* AskBox.swift */,
 				59D786D9BD6856EA38A3C9B2F030D262 /* AssistantFooter.swift */,
 				B47098DBDFDEC1EFEAF31D1EE7DADF2E /* AssistantStates.swift */,
@@ -2341,6 +2349,7 @@
 				40E310E63E3A1E56048C2CDB4ADB8461 /* AppIdentityTests.swift */,
 				ABC94328282E1EB284BEA552FD2DCFA5 /* AppStateDigestTests.swift */,
 				C2C8C53F0CA9A01547D8CCC51D6ED969 /* AppleIntelligenceTests.swift */,
+				51253BE66601E9FE906CE4F5B548DFC5 /* ApprovalCardTests.swift */,
 				157035370F17FE9B619B3E6667F7107C /* AskUserStepTests.swift */,
 				56A687AF6553AD4397043165F229AAF8 /* AssistantSourcesTests.swift */,
 				90F45C5304E27921350E43811E0CCA08 /* AuditLogTests.swift */,
@@ -3529,6 +3538,7 @@
 				6F3AC8A69851ACFFEE173EEAC1D73D70 /* AppIdentityTests.swift in Sources */,
 				99396FB5FE2B589F94064062E4413B1B /* AppStateDigestTests.swift in Sources */,
 				C4467C2742B062C9309B94596C46E8B4 /* AppleIntelligenceTests.swift in Sources */,
+				0084A5731B16147FDE2F42EFF67F4953 /* ApprovalCardTests.swift in Sources */,
 				47E144CD1B26CE8920897C26D62CCA6E /* AskUserStepTests.swift in Sources */,
 				9706B3591713B3757B90EDAA607C686A /* AssistantSourcesTests.swift in Sources */,
 				1AD67B9B74C776E17BE7660B313ED939 /* AuditLogTests.swift in Sources */,
@@ -3758,6 +3768,7 @@
 				3BD88005C32986645C5BA2A3A6DBF9F9 /* AppleIntelligenceClient.swift in Sources */,
 				2C809D61CB17E02314FDA3989BEFE136 /* AppleIntelligenceService.swift in Sources */,
 				0CAC5339C99B0AE4A7AD017AB492797F /* AppleIntelligenceViews.swift in Sources */,
+				5C759497D12CB24E9360BB23F4D07A84 /* ApprovalCard.swift in Sources */,
 				F2E9A1F99EB8604C1A9E2A892F49E02C /* AskBox.swift in Sources */,
 				AA20E9604FC731094C70C4477DBFDB65 /* AssistantFooter.swift in Sources */,
 				1B75A55B0DDDA0E6FF4EB3004ECE6187 /* AssistantStates.swift in Sources */,
@@ -3999,6 +4010,7 @@
 				E3C740C19D8B1396A3ED3059C63819F5 /* AgentRingUITests.swift in Sources */,
 				5A41FDB02BCBC33C1705BE7F6A45BE07 /* AppLinkPromptUITests.swift in Sources */,
 				C5D02EE7112B86B3B059A2FEC6644657 /* AppStoreScreenshotTests.swift in Sources */,
+				2071FB32AC996E5B4A33E2853CDE026F /* ApprovalCardUITests.swift in Sources */,
 				63210E0797EC9520C774912DF58EEB54 /* BookmarksUITests.swift in Sources */,
 				27AB1FF22B2F3D3B71D0BE852CBB16E8 /* BrowseUITests.swift in Sources */,
 				E34EC60333012369413FEC932E1ABF6A /* BrowserBarMorphUITests.swift in Sources */,

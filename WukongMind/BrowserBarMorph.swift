@@ -648,6 +648,14 @@ final class BrowserBarScrollCoordinator: NSObject, UIScrollViewDelegate {
     private(set) var safeAreaBottom: CGFloat = 34
     private(set) var isLandscape = false
     var reduceMotion = false
+    /// How much of the page a card over it covers (`ApprovalCardDrawer`): room to scroll the page's end into view.
+    /// Only the inset; the bar's own numbers do not know it. 0 when no card is up.
+    var coveredBottom: CGFloat = 0 {
+        didSet {
+            // While the page moves, the end of that movement applies it.
+            if !state.isTracking, !state.isDecelerating, !state.isSpringAnimating { syncScrollViewInsets() }
+        }
+    }
 
     private var springStartDate: Date?
     private var springCompletionTask: Task<Void, Never>?
@@ -879,7 +887,7 @@ final class BrowserBarScrollCoordinator: NSObject, UIScrollViewDelegate {
     private func syncScrollViewInsets() {
         guard let scrollView else { return }
         let desiredTop: CGFloat
-        let desiredBottom: CGFloat
+        var desiredBottom: CGFloat
         if !managesWebViewInsets {
             desiredTop = 0
             desiredBottom = 0
@@ -893,6 +901,7 @@ final class BrowserBarScrollCoordinator: NSObject, UIScrollViewDelegate {
             desiredTop = 0
             desiredBottom = state.appliedBottomInset
         }
+        desiredBottom = max(desiredBottom, coveredBottom)
 
         let current = scrollView.contentInset
         guard abs(current.top - desiredTop) > 0.5 || abs(current.bottom - desiredBottom) > 0.5 else {

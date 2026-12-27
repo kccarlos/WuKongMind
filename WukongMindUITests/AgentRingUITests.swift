@@ -37,7 +37,7 @@ final class AgentRingUITests: DCUITestCase {
         XCTAssertTrue(reads("Needs your answer"), "Got: \(aiButton.value ?? "")")
         tapBarItem(aiButton)
         let deny = app.buttons["agentConfirmDeny"]
-        XCTAssertTrue(waitForHittable(deny), "The confirmation card did not appear.")
+        XCTAssertTrue(waitForHittable(deny) && wait(timeout: 5) { deny.isEnabled }, "The confirmation card did not appear.")
         deny.tap()
         XCTAssertTrue(waitForGone(deny, timeout: 10), "The confirmation card did not go.")
         closeDrawer(in: app)

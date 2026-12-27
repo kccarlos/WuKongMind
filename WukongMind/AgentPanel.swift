@@ -526,17 +526,11 @@ private struct LatestRunConfirmationsView: View {
     let gate: AgentConfirmationGate
     @Environment(\.cardArrivals) private var cardArrivals
     var body: some View {
-        ForEach(gate.pending) { item in
-            Group {
-                if item.kind != nil {
-                    AgentYourStepCard(confirmation: item, gate: gate)
-                } else if item.sendsTo != nil {
-                    AgentCrossSiteCard(confirmation: item, gate: gate)
-                } else {
-                    AgentConfirmationCard(confirmation: item, gate: gate)
-                }
-            }
-            .dcRiseIn(cardArrivals, run: runID, card: item.id)
+        if let item = gate.current {
+            AgentRequestCard(confirmation: item, gate: gate)
+                .dcRiseIn(cardArrivals, run: runID, card: item.id)
+                .onAppear { gate.cardShown(item.id) }
+                .id(item.id)
         }
     }
 }
