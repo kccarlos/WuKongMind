@@ -311,13 +311,13 @@ final class DictationTests: XCTestCase {
         model.isRunning = true
         try await Task.sleep(for: .milliseconds(300))
         let runningOCR = snapshot("composer-1-running")
-        XCTAssertEqual(runningOCR.filter { $0.contains("Write your next message") }.count, 1, "\(runningOCR)")
+        XCTAssertEqual(runningOCR.filter { $0.contains("Add to this request") }.count, 1, "\(runningOCR)")
 
         model.isRunning = false
         try await Task.sleep(for: .milliseconds(40))
         let midOCR = snapshot("composer-2-just-finished-40ms")
         XCTAssertEqual(midOCR.filter { $0.contains("Ask the Agent") }.count, 1, "Placeholder overlapped right after run finished: \(midOCR)")
-        XCTAssertFalse(midOCR.joined(separator: " ").localizedCaseInsensitiveContains("message"), "Running placeholder overlapped idle placeholder: \(midOCR)")
+        XCTAssertFalse(midOCR.joined(separator: " ").localizedCaseInsensitiveContains("Add to this"), "Running placeholder overlapped idle placeholder: \(midOCR)")
 
         try await Task.sleep(for: .milliseconds(350))
         let afterOCR = snapshot("composer-3-settled")

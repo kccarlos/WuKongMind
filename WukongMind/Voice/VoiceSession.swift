@@ -185,6 +185,8 @@ final class VoiceSession: ObservableObject {
 
     @Published private(set) var state: State = .idle
     @Published private(set) var isMuted = false
+    /// Muted because the user is typing (`setPausedForTyping`), not by them.
+    @Published private(set) var isPausedForTyping = false
     /// Muted for long enough that the connection closed; the session goes on, and unmuting connects again.
     @Published private(set) var isParked = false
     /// Whole minutes left of the session's or today's allowance, once it runs out soon.
@@ -277,6 +279,8 @@ final class VoiceSession: ObservableObject {
     /// Audio or typed text of the user went out in this session.
     private var userTookATurn = false
     private var briefingQueue: [VoiceBriefing] = []
+    /// A turn that asks for a reply, waiting for the connection.
+    private var pendingTurn: String?
     private var briefingSequence = 0
     private var comfortNoise: (start: Date, sent: Int)?
     private var earlySpeech: [Data] = []
@@ -328,7 +332,7 @@ final class VoiceSession: ObservableObject {
         case refresh
         case dropped
         case sessionGone
-        /// The microphone is on again after the connection closed while muted.
+        /// The microphone is on again, or a correction needs an answer, after the connection closed while muted.
         case unmuted
     }
 
@@ -452,14 +456,12 @@ final class VoiceSession: ObservableObject {
     func setMuted(_ muted: Bool) {
         guard muted != isMuted else { return }
         isMuted = muted
+        isPausedForTyping = false
         audio.setMuted(muted)
         guard muted else {
             mutedAt = nil
             lastActivityAt = clock.now
-            if isParked {
-                isParked = false
-                Task { await reconnect(.unmuted) }
-            }
+            unpark()
             return
         }
         mutedAt = clock.now
@@ -471,6 +473,19 @@ final class VoiceSession: ObservableObject {
             sentAudioThisTurn = false
             if heardThisTurn { awaitingReplySince = clock.now }
         }
+    }
+
+    /// The keyboard is up: nothing is heard until the user is back at the page. A Mute of their own stays.
+    func setPausedForTyping(_ paused: Bool) {
+        guard paused != isPausedForTyping, !(paused && isMuted), !state.isOver else { return }
+        setMuted(paused)
+        isPausedForTyping = paused
+    }
+
+    private func unpark() {
+        guard isParked else { return }
+        isParked = false
+        Task { await reconnect(.unmuted) }
     }
 
     /// Closes the connection of a session muted for a while; the handle stays for `reconnect(.unmuted)`.
@@ -700,7 +715,18 @@ final class VoiceSession: ObservableObject {
         state = .listening
         flushBriefings()
         sendEarlySpeech()
+        if let turn = pendingTurn {
+            pendingTurn = nil
+            flushNotesBeforeUserTurn()
+            sendTurn(turn)
+        }
         flushNotes()
+    }
+
+    private func sendTurn(_ text: String) {
+        userTookATurn = true
+        send(.content(text, turnComplete: true))
+        awaitingReplySince = clock.now
     }
 
     private func resumptionUpdated(handle: String?, resumable: Bool) {
@@ -1085,6 +1111,45 @@ final class VoiceSession: ObservableObject {
         send(.text(text))
         awaitingReplySince = now
         updateState()
+    }
+
+    /// The user edited the sentence just heard. When the Agent has the new one, voice only learns of it; else it
+    /// acts on it now.
+    func correct(_ correction: SpokenCorrection, agentHasIt: Bool) {
+        guard !state.isOver else { return }
+        let changed = "the user corrected their last sentence on the screen. You heard: \"\(correction.heard)\". "
+            + "They meant: \"\(correction.meant)\". Forget what you heard"
+        let note = "[WukongMind: \(changed)." + (agentHasIt
+            ? " The Agent already has the corrected sentence: don't hand it off again, and say nothing now. Its answer arrives as a briefing.]"
+            : "]")
+        // Goes with every later connection too.
+        context.noteCorrection(note)
+        lastUserText = correction.meant
+        lastActivityAt = clock.now
+        // What was still to be said answers the old words.
+        briefingQueue = []
+        unspokenWatch = nil
+        acknowledgementWatch = nil
+        if isSpeaking {
+            audio.flushPlayback()
+            // The rest of a turn still arriving; its end lifts this.
+            suppressingModelTurn = modelSpeaking
+            modelSpeaking = false
+        }
+        if agentHasIt {
+            if setupDone { queueNote(note) }
+            return
+        }
+        let turn = "[WukongMind: \(changed) and do nothing more for it. Act on the corrected sentence now, as if they had just said it.]"
+        if setupDone {
+            flushNotesBeforeUserTurn()
+            sendTurn(turn)
+            updateState()
+        } else {
+            pendingTurn = turn
+            if isMuted { mutedAt = clock.now }
+            unpark()
+        }
     }
 
     // MARK: Audio in

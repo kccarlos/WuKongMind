@@ -52,9 +52,11 @@ struct TaskExportDocument: Codable, Equatable, Sendable {
         var model: String?
         var response: AgentModelTurnResponse?
         var toolResults: [ToolResult]
+        /// The user turn put in before this request: what was typed while the task ran.
+        var addition: String?
 
         enum CodingKeys: String, CodingKey {
-            case turn, model, response
+            case turn, model, response, addition
             case systemHash = "system_hash", toolsHash = "tool_set_hash", historyCount = "history_count"
             case pageURL = "page_url", rawRequest = "raw_request", rawResponse = "raw_response"
             case toolResults = "tool_results"
@@ -196,6 +198,7 @@ enum TaskExport {
         var startHistory: [AgentModelTurn] = []
         var startTime = now
         var prompt = ""
+        var addition: String?
         for event in events {
             let fields = event.fields.mapValues(scrubber.scrub)
             func string(_ key: String) -> String? { if case .string(let value)? = fields[key] { value } else { nil } }
@@ -221,8 +224,11 @@ enum TaskExport {
                 document.turns.append(.init(
                     turn: int("turn") ?? document.turns.count + 1, systemHash: string("systemHash") ?? "",
                     toolsHash: string("toolsHash") ?? "", historyCount: int("historyCount") ?? 0,
-                    pageURL: string("pageURL"), toolResults: []
+                    pageURL: string("pageURL"), toolResults: [], addition: addition
                 ))
+                addition = nil
+            case "addition":
+                addition = string("text")
             case "raw_request" where !document.turns.isEmpty:
                 document.turns[document.turns.count - 1].rawRequest = .init(
                     url: string("url") ?? "", method: string("method") ?? "", body: string("body") ?? ""
@@ -268,6 +274,7 @@ enum TaskExport {
     static func history(start: [AgentModelTurn], turns: [TaskExportDocument.Turn]) -> [AgentModelTurn] {
         var history = start
         for turn in turns {
+            if let addition = turn.addition { history.append(.user(addition)) }
             guard let response = turn.response else { continue }
             if response.toolCalls.isEmpty {
                 if !response.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

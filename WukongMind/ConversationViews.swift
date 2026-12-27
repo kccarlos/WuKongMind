@@ -590,19 +590,47 @@ struct DCUserBubbleShape: Shape {
 struct DCVoiceBubble: View {
     let text: String
     let isUser: Bool
+    /// The user corrected what was heard.
+    var isEdited = false
+    /// The sentence just spoken: a tap edits it.
+    var onCorrect: (() -> Void)?
 
     var body: some View {
         if isUser {
-            HStack {
-                Spacer(minLength: 44)
-                content
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(DCTheme.surfaceRaised, in: DCUserBubbleShape())
+            VStack(alignment: .trailing, spacing: 0) {
+                HStack {
+                    Spacer(minLength: 44)
+                    content
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(DCTheme.surfaceRaised, in: DCUserBubbleShape())
+                        .onTapGesture { onCorrect?() }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Text("You said: \(text)", comment: "Accessibility label of a voice bubble with what the user said; the placeholder is the transcript"))
+                .accessibilityIdentifier("agentVoiceUser")
+                if isEdited || onCorrect != nil {
+                    HStack(spacing: DCTheme.space2) {
+                        if isEdited {
+                            Text("Edited", comment: "Under a spoken sentence the user corrected in the conversation")
+                                .foregroundStyle(DCTheme.inkMuted)
+                                .accessibilityIdentifier("agentVoiceEdited")
+                        }
+                        if let onCorrect {
+                            Button(action: onCorrect) {
+                                Text("Misheard? Edit", comment: "Button under the sentence just spoken; opens it in the composer to correct it")
+                                    .foregroundStyle(DCTheme.goldInk)
+                                    .frame(minHeight: DCTheme.controlHeight)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("agentVoiceCorrect")
+                        }
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .padding(.top, isEdited && onCorrect == nil ? DCTheme.space1 : 0)
+                }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("You said: \(text)", comment: "Accessibility label of a voice bubble with what the user said; the placeholder is the transcript"))
-            .accessibilityIdentifier("agentVoiceUser")
         } else {
             content
                 .padding(.vertical, 2)

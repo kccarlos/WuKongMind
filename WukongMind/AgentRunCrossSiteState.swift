@@ -87,6 +87,14 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
 
     func allow(_ key: String) { lock.withLock { _ = grants.insert(key) } }
     func isAllowed(_ key: String) -> Bool { lock.withLock { grants.contains(key) } }
+    /// The user typed more while the run worked: as much their own words as the first request.
+    func add(prompt text: String) {
+        lock.withLock {
+            prompt += "\n" + text
+            offer(text)
+        }
+    }
+
     var grantCount: Int { lock.withLock { grants.count } }
 
     /// The run ended: the grants go. A run that paused (step limit, failure) and may continue keeps what it read, because its

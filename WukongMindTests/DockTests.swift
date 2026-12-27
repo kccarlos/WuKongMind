@@ -137,6 +137,45 @@ final class DockTests: XCTestCase {
     }
 }
 
+/// The chat's keyboard and the voice session (`composerFocusChanged`, `aiViewVisibilityChanged`).
+@MainActor
+final class VoiceWhileTypingTests: XCTestCase {
+    func testTheKeyboardPausesVoiceUntilTheDrawerCloses() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let app = AppModel(store: PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()))
+        var gemini = app.settings.configuration(for: .gemini)
+        gemini.apiKey = "test-gemini-key"
+        app.settings.setConfiguration(gemini, for: .gemini)
+        app.settings.voiceConsent[VoiceConsent.key(.aiStudio)] = Date()
+        app.voice.useScriptedSession = true
+        app.voice.start()
+        let session = try XCTUnwrap(app.voice.session)
+        defer { app.voice.end() }
+
+        app.router.splitLayout = false
+        app.router.openDrawer()
+        app.router.presentDrawer()
+        app.router.drawerAppeared()
+        app.composerFocusChanged(true)
+        XCTAssertTrue(session.isPausedForTyping, "At once, with the keyboard")
+        app.composerFocusChanged(false)
+        app.aiViewVisibilityChanged()
+        XCTAssertTrue(session.isPausedForTyping, "Sent, but still in the chat")
+        app.router.closeDrawer()
+        app.router.drawerDismissed()
+        app.aiViewVisibilityChanged()
+        XCTAssertFalse(session.isMuted, "Back at the page it hears again")
+
+        // The split panel stays beside the page: the end of typing is enough.
+        app.router.splitLayout = true
+        app.composerFocusChanged(true)
+        XCTAssertTrue(session.isPausedForTyping)
+        app.composerFocusChanged(false)
+        XCTAssertFalse(session.isPausedForTyping)
+    }
+}
+
 /// One layout-aware "show the AI view" for every entry point, and Answer
 /// ready on the finished record's run (audit A1, A2).
 @MainActor

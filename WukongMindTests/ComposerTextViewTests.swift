@@ -23,10 +23,11 @@ final class ComposerTextViewTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.3))
     }
 
-    private func host(_ draft: ComposerDraft, isRunning: Bool = false) throws -> UITextView {
+    private func host(_ draft: ComposerDraft, isRunning: Bool = false, room: CGFloat? = nil) throws -> UITextView {
         let box = VStack {
             Spacer()
             AssistantComposer(draft: draft, isRunning: isRunning, onSend: { [weak self] in self?.sent += 1 }, onStop: {})
+                .frame(maxHeight: room)
                 .padding(14)
         }
         let host = UIHostingController(rootView: box)
@@ -91,12 +92,12 @@ final class ComposerTextViewTests: XCTestCase {
         XCTAssertFalse(draft.isEmpty)
     }
 
-    func testReturnAddsALineWhileARunIsGoing() throws {
+    func testReturnSendsWhileARunIsGoing() throws {
         let editor = try host(ComposerDraft(), isRunning: true)
         editor.insertText("next")
         pressReturn(editor)
-        XCTAssertEqual(editor.text, "next\n")
-        XCTAssertEqual(sent, 0)
+        XCTAssertEqual(editor.text, "next", "Return must not add a line")
+        XCTAssertEqual(sent, 1)
     }
 
     func testReturnThatCommitsMarkedTextDoesNotSend() throws {
@@ -120,6 +121,15 @@ final class ComposerTextViewTests: XCTestCase {
         }
         XCTAssertEqual(editor.text, "question\none\ntwo\n")
         XCTAssertEqual(sent, 0)
+    }
+
+    /// Largest text with the keyboard up: less room than the lines need.
+    func testWithLittleRoomTheTextScrollsInTheBox() throws {
+        let draft = ComposerDraft()
+        draft.set(Array(repeating: "line", count: 5).joined(separator: "\n"))
+        let editor = try host(draft, room: 60)
+        XCTAssertLessThanOrEqual(editor.bounds.height, 60.5)
+        XCTAssertGreaterThan(editor.contentSize.height, editor.bounds.height)
     }
 
     func testFocusAskedBeforeTheViewExistsIsApplied() throws {

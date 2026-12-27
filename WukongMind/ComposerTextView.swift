@@ -143,7 +143,6 @@ struct ComposerTextView: UIViewRepresentable {
     let draft: ComposerDraft
     /// Passed as a value so a change of it updates the view.
     let isFocused: Bool
-    let isRunning: Bool
     /// The placeholder, which VoiceOver reads as the box's name.
     let label: String
     let onSend: () -> Void
@@ -181,7 +180,8 @@ struct ComposerTextView: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: ComposerUITextView, context: Context) -> CGSize? {
         let width = proposal.width ?? uiView.bounds.width
         let measured = width.isFinite && width > 0 ? width : max(uiView.bounds.width, 300)
-        return CGSize(width: width, height: uiView.height(for: measured))
+        // Little room (large text, keyboard up): the text scrolls in the box instead of drawing outside it.
+        return CGSize(width: width, height: min(uiView.height(for: measured), proposal.height ?? .infinity))
     }
 
     static func dismantleUIView(_ view: ComposerUITextView, coordinator: Coordinator) {
@@ -193,10 +193,10 @@ struct ComposerTextView: UIViewRepresentable {
 
         init(_ parent: ComposerTextView) { self.parent = parent }
 
-        /// Return sends. While a run is going it is a new line, and so is a pasted one;
-        /// with marked text it belongs to the input method.
+        /// Return sends, also while a run is going. A pasted new line is a new line;
+        /// with marked text Return belongs to the input method.
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            guard text == "\n", textView.markedTextRange == nil, !parent.isRunning else { return true }
+            guard text == "\n", textView.markedTextRange == nil else { return true }
             if parent.draft.hasText { parent.onSend() }
             return false
         }

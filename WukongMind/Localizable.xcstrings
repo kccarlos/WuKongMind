@@ -2410,6 +2410,23 @@
         }
       }
     },
+    "Add to this request…" : {
+      "comment" : "Composer placeholder while the Agent works; what is sent reaches it before its next step",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "补充一句…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "補充一句…"
+          }
+        }
+      }
+    },
     "Add your own" : {
       "comment" : "Settings › Agent › Suggestions section header above the add field",
       "localizations" : {
@@ -5369,6 +5386,23 @@
         }
       }
     },
+    "Collapse" : {
+      "comment" : "Button at the top of the chat drawer; closes it and goes back to the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合"
+          }
+        }
+      }
+    },
     "Continued" : {
       "comment" : "Agent turn note under a turn that hit the step limit and was continued",
       "localizations" : {
@@ -6015,6 +6049,40 @@
         }
       }
     },
+    "Edited" : {
+      "comment" : "Under a spoken sentence the user corrected in the conversation",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改过"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改過"
+          }
+        }
+      }
+    },
+    "Editing what you said" : {
+      "comment" : "Over the composer while the user corrects a sentence voice misheard",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在修改你说的话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在修改你說的話"
+          }
+        }
+      }
+    },
     "End it with … to fill the box instead of sending at once." : {
       "comment" : "Settings › Agent › Suggestions footer under the add field",
       "localizations" : {
@@ -6326,6 +6394,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在製作 PDF…"
+          }
+        }
+      }
+    },
+    "Microphone paused" : {
+      "comment" : "Voice bar state: the microphone is off because the user is typing in the chat; it comes back when the chat closes",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麦克风已暂停"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麥克風已暫停"
+          }
+        }
+      }
+    },
+    "Misheard? Edit" : {
+      "comment" : "Button under the sentence just spoken; opens it in the composer to correct it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听错了，改"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聽錯了，改"
           }
         }
       }
@@ -13012,19 +13114,19 @@
         }
       }
     },
-    "Live microphone audio while a voice session is active" : {
+    "Live microphone audio while a voice session is active, and what you type to correct it" : {
       "comment" : "Live voice consent: what is sent",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "语音会话进行时的实时麦克风音频"
+            "value" : "语音会话进行时的实时麦克风音频，以及你为改正它而输入的文字"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "語音對話進行時的即時麥克風音訊"
+            "value" : "語音對話進行時的即時麥克風音訊，以及你為更正它而輸入的文字"
           }
         }
       }
@@ -26771,6 +26873,23 @@
         }
       }
     },
+    "Waiting: the Agent reads this before its next step" : {
+      "comment" : "Under a message typed while the Agent works, until the Agent has it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待中：Agent 开始下一步前会看到"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待中：Agent 開始下一步前會看到"
+          }
+        }
+      }
+    },
     "Watching" : {
       "comment" : "Ask the forum step outcome: the topic was added to the watch list",
       "localizations" : {
@@ -27320,23 +27439,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "國際新聞、專題報導與廣播。"
-          }
-        }
-      }
-    },
-    "Write your next message…" : {
-      "comment" : "Browser agent composer placeholder while a run is in progress",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输入下一条消息…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "輸入下一則訊息…"
           }
         }
       }

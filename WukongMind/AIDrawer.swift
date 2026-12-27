@@ -233,6 +233,8 @@ extension AppModel {
     /// History or Settings it last showed. Not while a dropped drawer is
     /// tried again (still wanted) or while the tab overview temporarily hides the panel.
     func aiViewVisibilityChanged() {
+        // Back at the page after typing: voice hears again.
+        if !isAIViewShown, !router.wantsDrawer { voice.session?.setPausedForTyping(false) }
         guard !router.isTabOverviewPresented else { return }
         if isAIViewShown {
             browserAgent.markCurrentRunSeen()

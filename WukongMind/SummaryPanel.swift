@@ -632,7 +632,7 @@ private struct HeaderSectionObserver: View {
                 showsPullPost: s.hasCurrentTopic && !s.hasSummaryOnSession,
                 pullPostDisabled: s.activeSummary != nil || s.activePull != nil,
                 developerMode: s.developerMode, finishedTaskID: finished,
-                auditLogRequest: s.auditLogRequest
+                auditLogRequest: s.auditLogRequest, showsCollapse: app.router.usesDrawer
             ),
             app: app, onNewConversation: onNewConversation, onFixScript: onFixScript
         )
@@ -651,6 +651,8 @@ struct DrawerHeader: View, Equatable {
         let modelSubtitle: String; let currentSelection: ModelSelection; let favorites: [FavoriteItem]
         let hasCurrentTopic: Bool; let showsPullPost: Bool; let pullPostDisabled: Bool
         let developerMode: Bool; let finishedTaskID: String?; let auditLogRequest: AuditLogRequest?
+        /// The iPhone's drawer; the split panel has its own button in the bar.
+        let showsCollapse: Bool
     }
 
     let model: Model
@@ -703,6 +705,7 @@ struct DrawerHeader: View, Equatable {
                 Spacer(minLength: 0)
                 newConversationButton
                 drawerMoreMenu
+                if model.showsCollapse { collapseButton }
             }
             if dynamicTypeSize.isAccessibilitySize {
                 headerStatusOrPageSeal
@@ -846,6 +849,32 @@ struct DrawerHeader: View, Equatable {
     }
 
     // MARK: Header ··· menu
+
+    private var collapseButton: some View {
+        Button {
+            DCHaptics.tap()
+            app.router.closeDrawer()
+        } label: {
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold))
+                } else {
+                    Text("Collapse", comment: "Button at the top of the chat drawer; closes it and goes back to the page")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .foregroundStyle(DCTheme.goldInk)
+            .frame(minWidth: DCTheme.controlHeight, minHeight: DCTheme.controlHeight)
+            .padding(.trailing, DCTheme.space1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityLabel(Text("Collapse", comment: "Button at the top of the chat drawer; closes it and goes back to the page"))
+        .accessibilityIdentifier("drawerCollapse")
+    }
 
     private var newConversationButton: some View {
         Button {
@@ -1126,7 +1155,10 @@ private struct TopicPanelBody: View, Equatable {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             FooterSectionObserver(
                 slice: relay.footer, keyboardState: keyboardState, relay: relay, app: app, scriptMatchesCache: scriptMatchesCache,
-                onFocusChange: { keyboardState.setComposerFocused($0, browser: app.browser) },
+                onFocusChange: {
+                    keyboardState.setComposerFocused($0, browser: app.browser)
+                    app.composerFocusChanged($0)
+                },
                 onSuggestion: runSuggestion, onSend: submitPrompt
             )
         }
@@ -1191,6 +1223,12 @@ private struct TopicPanelBody: View, Equatable {
     /// The footer's send, after it has closed the microphone: provider and run-limit
     /// checks, then the run. The footer empties the box when this says `.sent`.
     private func submitPrompt(_ prompt: String, attachedBlock: String?) -> ComposerSendOutcome {
+        if browserAgent.isRunning {
+            // It joins the run that is going: nothing starts, so nothing is checked. A page report is a request of its own.
+            guard attachedBlock == nil, browserAgent.add(prompt) else { return .blocked }
+            sendAccepted()
+            return .sent
+        }
         guard app.isProviderReady(for: .browserAgent) else {
             requestedProviderSetup = true
             return .needsProvider
@@ -1200,6 +1238,12 @@ private struct TopicPanelBody: View, Equatable {
             announceRunLimitNoticeIfPresent()
             return .blocked
         }
+        sendAccepted()
+        browserAgent.send(prompt, context: nil, attachedBlock: attachedBlock)
+        return .sent
+    }
+
+    private func sendAccepted() {
         DCHaptics.tap()
         if app.router.drawerPhase == .shown,
            app.router.drawerDetent == .large,
@@ -1208,8 +1252,6 @@ private struct TopicPanelBody: View, Equatable {
                 app.router.drawerDetent = .medium
             }
         }
-        browserAgent.send(prompt, context: nil, attachedBlock: attachedBlock)
-        return .sent
     }
 }
 

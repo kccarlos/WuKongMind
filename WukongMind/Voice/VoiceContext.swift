@@ -54,6 +54,9 @@ struct VoiceContext {
     /// Posts (`topicKey#n`) whose full text the model has.
     private(set) var fullTextSent: Set<String> = []
 
+    /// Sentences the user corrected.
+    private var corrections: [String] = []
+
     var hasSentPage: Bool { briefedTopic != nil || pageNote != nil }
 
     // MARK: Settled page
@@ -241,12 +244,17 @@ struct VoiceContext {
         fullTextSent.remove(Self.postKey(topicKey: topicKey, number: number))
     }
 
+    /// A sentence the user corrected; only the newest few matter.
+    mutating func noteCorrection(_ note: String) {
+        corrections = Array((corrections + [note]).suffix(3))
+    }
+
     // MARK: Reconnect
 
     /// Everything the model should know now, whole: sent first on a new
     /// connection. Clears the delta state so later notes build on it.
     mutating func fullContextNotes() -> [String] {
-        let notes = [pageNote, briefNote, briefNote?.contains("[WukongMind: AI summary") == true ? nil : summaryNote, lastPositionNote]
+        let notes = corrections + [pageNote, briefNote, briefNote?.contains("[WukongMind: AI summary") == true ? nil : summaryNote, lastPositionNote]
             .compactMap { $0 }
         fullTextSent = []
         return notes

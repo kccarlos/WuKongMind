@@ -134,7 +134,9 @@ final class FakeVoiceAudio: VoiceAudioIO {
     private(set) var played: [Data] = []
     private(set) var flushes = 0
     private(set) var stopped = false
+    private(set) var muted = false
 
+    func setMuted(_ muted: Bool) { self.muted = muted }
     func start(frame: @escaping @MainActor (Data) -> Void, gate: @escaping @MainActor (Bool) -> Void) async throws {}
     func stop() { stopped = true }
     func play(_ pcm: Data) { played.append(pcm) }

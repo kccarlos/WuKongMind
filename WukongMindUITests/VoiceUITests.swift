@@ -212,6 +212,63 @@ final class VoiceUITests: DCUITestCase {
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: .default, thenHoldForDuration: 0.2)
     }
 
+    /// Voice misheard: the sentence is edited in the chat, its request goes away with its card, and the new one runs.
+    /// The microphone is off from the first key until the drawer closes.
+    func testAMisheardSentenceIsCorrectedInTheChat() throws {
+        try skipUnlessPhone("The drawer is an iPhone behavior.")
+        let server = FixtureWordPressServer()
+        try server.start()
+        defer { server.stop() }
+        let target = server.baseURL + "/wp-json/"
+        server.toolChatHandler = { messages in
+            let texts = messages.compactMap { $0["content"] as? String }
+            if texts.contains(where: { $0.hasSuffix("The user's message:\nOrder the toffee, no, coffee") }) {
+                return ["message": ["role": "assistant", "content": "Coffee it is."], "done": true, "done_reason": "stop"]
+            }
+            let call: [String: Any] = ["id": "call_post", "function": ["name": "http_request", "arguments": ["method": "POST", "url": target]]]
+            return ["message": ["role": "assistant", "content": "", "tool_calls": [call]], "done": true, "done_reason": "stop"]
+        }
+        let app = launch([
+            "-dc-open", server.postURL, "-dc-fixture-model", server.baseURL,
+            "-dc-browse-debug", "-dc-voice-fake", "-dc-voice-fake-hears", "Order the toffee"
+        ])
+        startVoice(in: app)
+        XCTAssertTrue(waitOrDump(any(app, "voiceBand"), timeout: 10, in: app), "Voice did not start.")
+        tapBarItem(app.buttons["aiButton"])
+
+        let deny = app.buttons["agentConfirmDeny"]
+        XCTAssertTrue(waitOrDump(deny, timeout: 20, in: app), "The spoken request did not reach the Agent.")
+        let correct = app.buttons["agentVoiceCorrect"]
+        XCTAssertTrue(waitOrDump(correct, timeout: 5, in: app), "The sentence cannot be corrected.")
+        // At medium the page's summary and the card leave no room for it.
+        dragDrawer(in: app, to: 0.08, settle: 0)
+        XCTAssertTrue(wait(timeout: 5) { drawerState(in: app).label == "detent=large" }, "The drawer did not go up.")
+        XCTAssertTrue(wait(timeout: 5) { any(app, "agentScroll").frame.contains(correct.frame) }, "The sentence is not in the drawer.")
+        captureIfRequested("6-spoken")
+        tapBarItem(correct)
+        XCTAssertTrue(waitOrDump(any(app, "correctionBanner"), timeout: 5, in: app))
+        let mute = app.buttons["drawerVoiceMute"]
+        if isEnglish(app) { XCTAssertTrue(wait(timeout: 5) { mute.label == "Unmute" }, "The microphone is still on: \(mute.label)") }
+        captureIfRequested("6-editing")
+        let input = app.textViews["agentPromptInput"]
+        XCTAssertEqual(input.value as? String, "Order the toffee")
+        input.typeText(", no, coffee")
+        app.buttons["agentSendButton"].tap()
+
+        XCTAssertTrue(waitForGone(deny, timeout: 10), "The old request's card stayed.")
+        XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 15, in: app), "The corrected request did not run.")
+        XCTAssertTrue(any(app, "agentVoiceEdited").exists)
+        captureIfRequested("6-corrected")
+        XCTAssertEqual(server.requests.filter { $0.path == "/wp-json/" && $0.method == "POST" }.count, 0)
+        if isEnglish(app) { XCTAssertEqual(mute.label, "Unmute", "Still in the chat, still off") }
+
+        app.buttons["drawerCollapse"].tap()
+        let band = any(app, "voiceBand")
+        XCTAssertTrue(waitOrDump(band, timeout: 10, in: app), "Voice did not go on after the chat.")
+        XCTAssertTrue(wait(timeout: 5) { band.label.hasSuffix(" on") }, "The microphone did not come back: \(band.label)")
+        captureIfRequested("6-listening-again")
+    }
+
     /// Split layout: with History open in the AI panel, the voice status row
     /// stays above it with Mute and End (audit A7).
     func testVoiceCanBeMutedAndEndedOverHistoryInThePanel() throws {

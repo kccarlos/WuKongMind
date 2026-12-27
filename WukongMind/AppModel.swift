@@ -413,7 +413,11 @@ final class AppModel: ObservableObject {
     /// topic for navigation (AppModel+Navigation.swift).
     var topicOverviews: [String: ForumTopicOverview] = [:]
     /// Voice's hand-off to the Agent (`hand_off_to_agent`), targeting the active tab's session.
-    private(set) lazy var agentHandOff = AgentHandOff(sessionProvider: { [unowned self] in self.browserAgent })
+    private(set) lazy var agentHandOff: AgentHandOff = {
+        let handOff = AgentHandOff(sessionProvider: { [unowned self] in self.browserAgent })
+        handOff.secrets = { [unowned self] in self.browserAgentRuntimeConfig.redactedSecrets }
+        return handOff
+    }()
     /// Feeds the voice session's silent context (AppModel+Voice.swift).
     var voicePageSubscription: AnyCancellable?
     /// Starts voice sessions for the UI (Voice/VoiceController.swift).
