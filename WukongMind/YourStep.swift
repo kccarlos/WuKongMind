@@ -169,19 +169,19 @@ enum YourStep {
     static func codeMaySendOffPage(_ code: String) -> Bool { matchesAny(code, sendAPIs) }
 
     /// `code` for a report, without comments, long numbers and the contents of its strings: they may be text it types. Kept
-    /// are those it looks something up by, a selector or a label, without what they repeat of a typed text. `typed` is what
-    /// it may put into a field, when it fills one; numbers it assigns or passes go then too, short ones as well.
+    /// are those it looks something up by, a selector or a label, without the values that repeat a typed text. `typed` is what
+    /// it may put into a field, when it fills one: every other string, wherever it stands. Numbers go then too, short ones
+    /// as well, but not an index.
     /// No code when its quotes cannot be paired for sure.
     static func withoutTypedText(_ code: String) -> (code: String?, typed: [String]) {
         let fills = fillsField.test(code)
         var typed: [String] = []
         var isSure = true
         var collecting = true
-        func collect(_ text: String, from use: String) {
+        func collect(_ text: String) {
             for part in templateValue.replace(in: text, with: "\u{0}").split(separator: "\u{0}") {
                 let text = plain(String(part)).trimmingCharacters(in: .whitespaces)
-                guard text.contains(where: { $0.isLetter || $0.isNumber }), !fieldWords.contains(text) else { continue }
-                if !isShort(text) || use == "=" || use == "," || use.hasSuffix("(") { typed.append(text) }
+                if text.contains(where: { $0.isLetter || $0.isNumber }), !fieldWords.contains(text) { typed.append(text) }
             }
         }
         func shown(_ token: String) -> String {
@@ -201,9 +201,14 @@ enum YourStep {
             // A quote left over, or a template cut at a quote inside its own `${}`.
             if token.count == 1 || (token[quote] == "`" && text.filter { $0 == "{" }.count != text.filter { $0 == "}" }.count) { isSure = false }
             let use = head.trimmingCharacters(in: .whitespacesAndNewlines)
-            if use.isEmpty || use.hasPrefix(".value") { return "\(head)…" }
-            if ["=", ",", "+", "?", ":", "setRangeText(", "insertText("].contains(use) {
-                if fills, collecting { collect(text, from: use) }
+            if fills, collecting, token[quote] == "`" {
+                // What a template puts in may be a string of its own.
+                for value in templateValue.matches(in: text) {
+                    _ = reported.replace(in: "(\((text as NSString).substring(with: value.range).dropFirst(2).dropLast()))", with: shown)
+                }
+            }
+            if use.isEmpty || use.hasPrefix(".value") {
+                if fills, collecting { collect(text) }
                 return "\(head)…"
             }
             let isText = ["=", "!", "includes", "startsWith", "endsWith"].contains { use.hasPrefix($0) }
@@ -223,9 +228,10 @@ enum YourStep {
         return typed.contains { has(result, String($0.prefix(12))) }
     }
 
-    /// `lookup` with "…" for each typed text in it, and for each value in it (all of it, when `isText`) that is a part of
-    /// one. Nil when it has nothing of them.
+    /// `lookup` with "…" for each value in it (all of it, when `isText`) that has a typed text or is a part of one, and for
+    /// a typed text elsewhere in it. Nil when it has nothing of them.
     private static func withoutRepeats(_ lookup: String, of typed: [String], isText: Bool) -> String? {
+        guard !typed.isEmpty else { return nil }
         let before = plain(lookup)
         var text = before
         for typed in typed {
@@ -237,9 +243,9 @@ enum YourStep {
             let value = value.trimmingCharacters(in: .alphanumerics.inverted)
             return !value.isEmpty && typed.contains { has($0, value) }
         }
-        if isText, isPart(text) { return "…" }
+        if isText, text != before || isPart(text) { return "…" }
         text = lookupValue.replace(in: text) { value in
-            guard !value.hasPrefix("["), isPart(value) else { return value }
+            guard !value.hasPrefix("["), value.contains("…") || isPart(value) else { return value }
             let quote = value.first.flatMap { "\"'".contains($0) ? String($0) : nil } ?? ""
             return "\(quote)…\(quote)"
         }
@@ -538,19 +544,21 @@ enum YourStep {
     private static let blanked = Pattern.exact(#"//[^\n]*|/\*[\s\S]*?\*/|(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1"#)
     // Comments, regex literals, strings with what they are used for, a quote left over, and long numbers.
     private static let reported = Pattern.exact(
-        #"//[^\n]*|/\*[\s\S]*?\*/|(?<=[(,=:!&|?;{]\s{0,8}|return\s{1,8})/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[a-z]*"#
+        #"//[^\n]*|/\*[\s\S]*?\*/|(?<=[(,=:!&|?;{>\[]\s{0,8}|return\s{1,8})/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[a-z]*"#
             + #"|(?:\.value[A-Za-z0-9_$.()?]*\s*(?:[!=]==?\s*)?"#
             + #"|(?:querySelector(?:All)?|getElementById|getElementsBy[A-Za-z]+|closest|matches|evaluate|includes|startsWith|endsWith)\(\s*"#
-            + #"|(?:setRangeText|insertText)\(\s*|[!=]==?\s*|[=,+?:]\s*)?"#
+            + #"|[!=]==?\s*)?"#
             + #"(?:(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1|`(?:\\[\s\S]|[^`\\])*`)|["'`]"#
-            + #"|(?:\.(?:value|valueAsNumber|textContent|innerText|innerHTML)\s*\+?=\s*|[=,(:?+|]\s*)-?\s*\.?[0-9][A-Za-z0-9_.]*"#
+            + #"|(?:\.(?:value|valueAsNumber|textContent|innerText|innerHTML)\s*\+?=\s*|[=,(:?+|&]\s*|=>\s*|return\s+|(?<![A-Za-z0-9_$\])])\[\s*)-?\s*\.?[0-9][A-Za-z0-9_.]*"#
             + #"|(?<![A-Za-z0-9_$.])[0-9]{4,}"#)
     private static let fillsField = Pattern.exact(
-        #"\.(value|valueAsNumber|textContent|innerText|innerHTML)\s*\+?=(?!=)|\[\s*["'`]value["'`]\s*\]\s*\+?=(?!=)|\.call\s*\("#
+        #"\.(value|valueAsNumber|textContent|innerText|innerHTML)\s*\+?=(?!=)|\[\s*["'`]value["'`]\s*\]\s*\+?=(?!=)|\.(call|apply)\s*\(|\b(Object\.assign|Reflect\.set)\s*\("#
             + #"|\bsetAttribute\s*\(\s*["'`]value["'`]|\b(insertText|setRangeText|execCommand)\b"#)
     private static let templateValue = Pattern.exact(#"\$\{[^}]*\}"#)
-    /// Words of the page's own language that a script which fills a field passes around; not typed text.
-    private static let fieldWords: Set<String> = ["value", "input", "change", "text", "button", "insertText"]
+    /// Words of the page's own language that a script which fills a field passes around, and a plain "ok"; not typed text.
+    private static let fieldWords: Set<String> = [
+        "value", "input", "change", "text", "button", "insertText", "textarea", "select", "option", "form", "submit", "click", "ok"
+    ]
     // A value inside a selector or an XPath; with its "[" when it only names the kind of element.
     private static let lookupValue = Pattern.exact(
         #"(?:\[\s*@?(?:type|name|id|class|role|for)\s*[~|^$*]?=\s*)?(?:"[^"]*"|'[^']*'|(?<==)[^\]"'=\s][^\]"']*(?=\]))"#)
