@@ -239,6 +239,52 @@ final class AIDataConsentTests: XCTestCase {
         }
     }
 
+    /// A consent given before the page named chats (saved under the bare provider name) does not count: every way to
+    /// start voice asks again, and after Don't Allow nothing reaches the transport.
+    func testAnOlderVoiceConsentAsksAgainAndNothingIsSentAfterDontAllow() async {
+        let app = makeApp()
+        app.settings.hasCompletedOnboarding = true
+        select(app, .gemini, model: "gemini-test", key: "voice-key")
+        app.settings.voiceEnabled = true
+        app.settings.voiceConsent = ["aistudio": Date(timeIntervalSince1970: 1_790_000_000)]
+        var transports: [FakeLiveTransport] = []
+        let (sends, send) = AsyncStream<Void>.makeStream()
+        let makeTransport: LiveTransportFactory = {
+            let transport = FakeLiveTransport()
+            transport.onSend = { _ in send.yield() }
+            transports.append(transport)
+            return transport
+        }
+        app.voice.useScriptedSession = true
+        app.voice.scriptedTransport = makeTransport
+
+        let starts: [(name: String, start: () -> Void)] = [
+            ("start", { app.voice.start() }),
+            ("microphone", { app.voice.toggle() }),
+            ("Siri and Shortcuts", { app.perform(.startVoice) })
+        ]
+        for (name, start) in starts {
+            start()
+            XCTAssertEqual(app.voice.consentProvider, .aiStudio, "\(name) asks again")
+            app.voice.declineConsent()
+            XCTAssertNil(app.voice.consentProvider, name)
+            XCTAssertNil(app.voice.session, "\(name) made a session after Don't Allow")
+        }
+        switch app.makeVoiceSession(audio: FakeVoiceAudio(), transport: makeTransport) {
+        case .success: XCTFail("The backstop let an older consent through")
+        case .failure(let failure): XCTAssertEqual(failure, .consentRequired)
+        }
+
+        // After Allow one session connects and sends, so the transport above does see what goes out;
+        // the refused starts left none behind.
+        app.voice.start()
+        app.voice.agree(.aiStudio)
+        guard app.voice.isActive else { return XCTFail("Allow did not start voice") }
+        for await _ in sends { break }
+        XCTAssertEqual(transports.count, 1)
+        app.voice.end()
+    }
+
     /// Read aloud falls back to `.onDevice` when consent is undecided or
     /// declined, and `GeminiSpeechEngine` refuses requests without consent.
     func testPodcastTTSFallsBackToOnDeviceAndBlocksGoogleWithoutConsent() async throws {
@@ -662,7 +708,7 @@ extension AppModel {
             settings.aiConsent[provider.rawValue] = .allowed(now)
         }
         for provider in VoiceProvider.allCases {
-            settings.voiceConsent[provider.rawValue] = now
+            settings.voiceConsent[VoiceConsent.key(provider)] = now
         }
     }
 }

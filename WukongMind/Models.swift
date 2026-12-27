@@ -172,7 +172,7 @@ struct AppSettings: Codable, Equatable {
     var voiceModel = ""
     /// Per-provider AI data consent (App Review 5.1.2(i)). Synced one unit per provider.
     var aiConsent: [String: AIConsentDecision] = [:]
-    /// Per-endpoint live voice microphone consent. Kept on this device.
+    /// Live voice consent dates by `VoiceConsent.key`. Kept on this device.
     var voiceConsent: [String: Date] = [:]
     /// Read aloud speech settings (WukongMind/Podcast).
     var podcast = PodcastSettings()

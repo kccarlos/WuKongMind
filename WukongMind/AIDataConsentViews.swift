@@ -139,13 +139,21 @@ struct VoiceConsentPage: View {
                         .accessibilityIdentifier("voiceConsentTitle")
 
                     VStack(alignment: .leading, spacing: DCTheme.spacingS) {
-                        Text("What WukongMind sends", comment: "AI data consent: heading above the list of what is sent")
+                        Text("What WukongMind may send", comment: "Live voice consent: heading above the list of what may be sent")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.secondary)
                         ConsentBullet(Text("Live microphone audio while a voice session is active", comment: "Live voice consent: what is sent"))
-                        ConsentBullet(Text("The web page content you ask about", comment: "Live voice consent: what is sent"))
+                        ConsentBullet(Text("The title and site name of each page you view while voice is on", comment: "Live voice consent: what is sent"))
+                        ConsentBullet(Text("The web page content you ask about, and on forums the topic you have open", comment: "Live voice consent: what is sent"))
+                        ConsentBullet(Text("The last three rounds of your typed chat, with the answers", comment: "Live voice consent: what may be sent when voice starts; a round is one message and its answer"))
+                        ConsentBullet(Text("Titles of up to eight older chats, and the passages found when you ask about one", comment: "Live voice consent: what may be sent"))
                         ConsentBullet(Text("Your API key, only to \(provider.displayName)", comment: "AI data consent: what is sent; the placeholder is an AI provider's name"))
                     }
+
+                    Text("Before chat text is sent, anything that looks like a password, key, or verification code is taken out. This can miss some.", comment: "Live voice consent: below the list of what may be sent")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if let note = policy?.note {
                         ConsentNoteBox(text: note, id: "voiceConsentNote")
@@ -329,7 +337,7 @@ struct AIDataFlowSection: View {
             flowRow(
                 title: String(localized: "Live voice", comment: "Settings › Data & privacy: live voice"),
                 detail: String(localized: "Your microphone audio and the page → Google Gemini Live", comment: "Settings › Data & privacy: where live voice sends data"),
-                value: agreedText(VoiceProvider.allCases.compactMap { app.settings.voiceConsent[$0.rawValue] }.max())
+                value: agreedText(VoiceProvider.allCases.compactMap { VoiceConsent.date($0, in: app.settings) }.max())
             )
             Link(destination: AppVersion.privacyPolicyURL) {
                 Label(String(localized: "Privacy Policy", comment: "Settings › Data & privacy: link to the app's privacy policy"), systemImage: "hand.raised")
@@ -360,7 +368,7 @@ struct AIDataFlowSection: View {
                         ProviderBadge(provider: provider.keyProvider, size: 30)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(provider.displayName)
-                            Text(agreedText(app.settings.voiceConsent[provider.rawValue]))
+                            Text(agreedText(VoiceConsent.date(provider, in: app.settings)))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
