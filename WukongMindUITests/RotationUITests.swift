@@ -127,9 +127,13 @@ final class RotationUITests: RotationTestCase {
         let typesOnScreen = settled(app).showsKeyboard
         if usesDrawerLayout(app), typesOnScreen { XCTAssertTrue(waitForGone(app.buttons["browserTitle"], timeout: 5)) }
         for (index, orientation) in [UIDeviceOrientation.landscapeLeft, .portrait].enumerated() {
-            let seen = turn(app, to: orientation)
+            var seen = turn(app, to: orientation)
+            let hidesBar = typesOnScreen && (isPhone || seen.window.width < 850)
+            // The keyboard comes back after the turn, and the bar goes with it.
+            if hidesBar { seen = settled(app) { $0.count("browserBar") + $0.count("browserChromeStrip") == 0 && $0.showsKeyboard } }
             note("page-field-\(index + 1)-turned", seen)
-            if isPhone || seen.window.width < 850, typesOnScreen {
+            if hidesBar {
+                XCTAssertTrue(seen.showsKeyboard, "The turn closed the page's keyboard.")
                 XCTAssertEqual(seen.count("browserBar") + seen.count("browserChromeStrip"), 0, "The bar shows over the page's keyboard.")
             }
         }
