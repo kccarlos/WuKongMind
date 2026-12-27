@@ -570,6 +570,16 @@
       "text": "live microphone audio while a voice session is active"
     },
     {
+      "key": "browser.lines.4",
+      "src": "PRIVACY.md",
+      "text": "a voice session sends your microphone audio, the title and site name of each page you view while it is on, and the page content you ask about"
+    },
+    {
+      "key": "browser.lines.4",
+      "src": "PRIVACY.md",
+      "text": "It may also send the last three rounds of your typed chat with the answers"
+    },
+    {
       "key": "browser.lines.5",
       "src": "README.md",
       "text": "localized in English, Simplified Chinese (`zh-Hans`), and Traditional Chinese (`zh-Hant`)"
