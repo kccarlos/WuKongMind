@@ -363,23 +363,18 @@ final class HistoryTimelineTests: XCTestCase {
         print("HISTORY-TIMELINE-SITE | queries=\(siteCosts.count) \(line(siteCosts))")
         XCTAssertLessThan(p95(siteCosts.map(\.cpu)), 30)
 
-        // A shared machine also makes the same work cost more CPU time (17 to 39 ms at p95 in CI), never less, and search
-        // has the least room. So each query counts with its cheapest of three rounds: a slower query is slow in all three.
+        // Three rounds, and every sample counts: a query that is slow in only some of them still costs budget.
         let queries = hosts.prefix(40).flatMap { [String($0.prefix(4)), String($0.prefix(6)), "forum", "Page 12", "text body", "no"] }
-        var searchCosts: [[QueryCost]] = []
+        var searchCosts: [QueryCost] = []
         for _ in 0..<3 {
-            var round: [QueryCost] = []
             for (index, query) in queries.enumerated() {
                 let (found, cost) = await store.measured { $0.search(query: query, type: .all, host: nil, after: nil) }
-                round.append(cost)
+                searchCosts.append(cost)
                 if index % 6 == 0 { XCTAssertFalse(found.rows.isEmpty, query) }
             }
-            print("HISTORY-TIMELINE-SEARCH | queries=\(round.count) \(line(round))")
-            searchCosts.append(round)
         }
-        let searchCPU = p95(queries.indices.map { index in searchCosts.map { $0[index].cpu }.min() ?? 0 })
-        print(String(format: "HISTORY-TIMELINE-SEARCH-BEST | p95_cpu_ms=%.2f", searchCPU))
-        XCTAssertLessThan(searchCPU, 50)
+        print("HISTORY-TIMELINE-SEARCH | queries=\(searchCosts.count) \(line(searchCosts))")
+        XCTAssertLessThan(p95(searchCosts.map(\.cpu)), 50)
 
         var siteSheet: [QueryCost] = []
         for host in hosts.prefix(40) {
