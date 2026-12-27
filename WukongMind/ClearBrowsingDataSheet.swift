@@ -87,6 +87,7 @@ struct ClearBrowsingDataSheet: View {
                 }
                 Spacer(minLength: 0)
             }
+            .contentShape(Rectangle()) // the empty end of a wide row takes the tap too
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
