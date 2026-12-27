@@ -118,6 +118,7 @@ Open:
 - The first-run test once saw "Continue" stay disabled after the tap on "I agree" (1 of about 250 taps, cause unknown). It now saves the screen tree and the switch value if it happens again.
 - Command-comma with a sheet up opens iOS Settings on the iPad simulator, not the app's. Check on a real iPad.
 - One run waited 60 s per action on "App animations complete notification not received" in the collapse journey; not seen again in 15 runs.
+- `AgentPageCaptureTests.testFullPageCaptureCoversThePageEveryExitTakesItOffAndTheCaptureHasNoCover` failed once (run 52018554132, attempt 2): the first capture laid no picture, the second was white over the page's full height. Cause unknown, not reproduced. On a failure the test now says how the load ended and what the first capture answered and when, and keeps the picture.
 - Two booted simulators pass a Grok cloud Mac's process limit ("Unable to spawn process"); `scripts/check-ios-cloud.sh` shuts the others down.
 
 ## Tests that only passed on a rerun (FL1, 2026-12-11)
