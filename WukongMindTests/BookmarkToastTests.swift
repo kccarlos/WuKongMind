@@ -8,6 +8,7 @@ import XCTest
 final class BookmarkToastTests: XCTestCase {
     private var directory: URL!
     private var app: AppModel!
+    private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
     private let page = URL(string: "https://news.example.com/story")!
 
     override func setUpWithError() throws {
@@ -37,6 +38,48 @@ final class BookmarkToastTests: XCTestCase {
         XCTAssertEqual(app.tabClosedToast?.action?.title, "View")
         let list = await app.bookmarkStore().list()
         XCTAssertEqual(list?.map(\.title), ["Harbour towns"])
+    }
+
+    /// A place on the bar for Wukong, in a window.
+    private func perch() -> WukongSpriteView {
+        let view = WukongSpriteView(spot: .composer, stage: app.voice.wukong)
+        view.frame = CGRect(x: 100, y: 600, width: 72, height: 70)
+        window.addSubview(view)
+        return view
+    }
+
+    func testTheToastWaitsUntilWukongHasLeftTheBar() async throws {
+        _ = perch()
+        var conditions = WukongStage.Conditions(reduceMotion: true)
+        conditions.scene.voice = .listening
+        app.voice.wukong.update(conditions)
+        XCTAssertTrue(app.voice.wukong.isStanding)
+        await app.addBookmark(url: page, title: "Harbour towns")
+        XCTAssertNotNil(app.tabClosedToast)
+        XCTAssertNil(app.noticeToShow, "He still stands there.")
+        conditions.isAway = true
+        app.voice.wukong.update(conditions)
+        XCTAssertEqual(app.noticeToShow?.message, "Bookmark added.")
+    }
+
+    /// The bar is on top and its address is edited while voice runs: the words go, and his place with them.
+    func testNoToastWaitsForAWukongWhosePlaceIsGone() async throws {
+        for reduceMotion in [true, false] {
+            let motion = reduceMotion ? "reduced motion" : "normal motion"
+            let view = perch()
+            var conditions = WukongStage.Conditions(reduceMotion: reduceMotion)
+            conditions.scene.voice = .listening
+            app.voice.wukong.update(conditions)
+            await app.addBookmark(url: page, title: "Harbour towns")
+            XCTAssertNotNil(app.tabClosedToast, motion)
+            XCTAssertNil(app.noticeToShow, "He still stands there, \(motion).")
+            view.removeFromSuperview()
+            XCTAssertNotNil(app.noticeToShow, "The toast that waited, \(motion).")
+            // Voice ends with nothing on screen to tell the stage.
+            app.dismissTabClosedToast()
+            await app.addBookmark(url: page, title: "Harbour towns")
+            XCTAssertEqual(app.noticeToShow?.message, "Already in Bookmarks.", motion)
+        }
     }
 
     func testViewOpensTheListAndDismissesTheToast() async throws {

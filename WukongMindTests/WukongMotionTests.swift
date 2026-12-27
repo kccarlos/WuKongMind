@@ -28,6 +28,8 @@ final class WukongMotionTests: XCTestCase {
         XCTAssertEqual(scene.state, .rest)
         scene.voice = .listening
         XCTAssertEqual(scene.state, .hear)
+        scene.voice = .thinking
+        XCTAssertEqual(scene.state, .think)
         for (work, state) in [(WukongScene.Work.thinking, WukongState.think), (.reading, .search), (.acting, .run), (.paused, .rest)] {
             scene.work = work
             XCTAssertEqual(scene.state, state)
@@ -168,6 +170,25 @@ final class WukongMotionTests: XCTestCase {
         }
     }
 
+    func testHeIsOutOfTheWayWithinASecondFromAnywhere() throws {
+        let catalog = try catalog()
+        for first in WukongState.allCases {
+            for second in WukongState.allCases {
+                for step in 0..<70 {
+                    var player = WukongPlayer(catalog: catalog)
+                    var now: TimeInterval = 0
+                    player.ask(first, at: now)
+                    run(&player, from: &now, to: 4, catalog)
+                    player.ask(second, at: now)
+                    run(&player, from: &now, to: 4 + Double(step) * 0.05, catalog)
+                    player.ask(.none, inHurry: true, at: now)
+                    run(&player, from: &now, to: now + 1, catalog)
+                    XCTAssertNil(player.segment, "\(first) to \(second), sent away after \(Double(step) * 0.05) s")
+                }
+            }
+        }
+    }
+
     func testQuickChangesSkipToTheLastOne() throws {
         let catalog = try catalog()
         var player = WukongPlayer(catalog: catalog)
@@ -299,6 +320,90 @@ final class WukongMotionTests: XCTestCase {
             pause(false)
             XCTAssertEqual(stage.picture?.segment, moving?.segment)
             XCTAssertEqual(stage.picture?.frame, still?.frame)
+        }
+    }
+
+    @MainActor
+    func testInAQuietMomentHeHoldsHisPoseUntilSomethingHappens() {
+        let theatre = Theatre()
+        let stage = theatre.stage
+        _ = theatre.add(.composer, CGRect(x: 14, y: 600, width: 72, height: 66))
+        theatre.set { $0.scene.voice = .listening }
+        theatre.wait(3)
+        theatre.set {
+            $0.scene.voice = .quiet
+            $0.holdsStill = true
+        }
+        XCTAssertNotNil(stage.nextWake, "he lowers his hand first")
+        theatre.wait(3)
+        XCTAssertEqual(stage.picture?.clip, .loop(.rest))
+        XCTAssertNil(stage.picture?.segment, "no clip runs")
+        XCTAssertNil(stage.nextWake)
+        theatre.wait(60)
+        theatre.set {
+            $0.scene.voice = .speaking
+            $0.holdsStill = false
+        }
+        XCTAssertEqual(stage.picture?.clip, .join(.rest, .say), "he goes on from the pose he held")
+        theatre.wait(1)
+        XCTAssertEqual(stage.picture?.clip, .loop(.say))
+    }
+
+    /// A turned iPad swaps the bar he stands on: the new place shows him, the old one doesn't, and he goes on.
+    @MainActor
+    func testANewPlaceTakesHimOverWithoutASecondOne() throws {
+        let theatre = Theatre()
+        let old = theatre.add(.composer, CGRect(x: 100, y: 600, width: 72, height: 70))
+        theatre.set { $0.scene.voice = .listening }
+        theatre.wait(3)
+        let clip = theatre.stage.picture?.clip
+        let info = try XCTUnwrap(catalog().info(.loop(.hear)))
+        let image = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }.cgImage)
+        old.show(image, info: info, picture: try XCTUnwrap(theatre.stage.picture), elapsed: 0, path: nil)
+        XCTAssertNotNil(old.layer.sublayers?.first?.contents)
+        _ = theatre.add(.composer, CGRect(x: 100, y: 300, width: 72, height: 56))
+        XCTAssertNil(old.layer.sublayers?.first?.contents, "two of him")
+        old.removeFromSuperview()
+        XCTAssertTrue(theatre.stage.isStanding)
+        XCTAssertEqual(theatre.stage.picture?.clip, clip)
+    }
+
+    @MainActor
+    func testHeStandsNowhereWithoutAPlace() {
+        for reduceMotion in [true, false] {
+            let motion = reduceMotion ? "reduced motion" : "normal motion"
+            let theatre = Theatre()
+            let stage = theatre.stage
+            let place = CGRect(x: 100, y: 600, width: 72, height: 70)
+            let view = theatre.add(.composer, place)
+            theatre.set {
+                $0.reduceMotion = reduceMotion
+                $0.scene.voice = .listening
+            }
+            XCTAssertTrue(stage.isStanding, motion)
+            view.removeFromSuperview()
+            XCTAssertFalse(stage.isStanding, motion)
+            XCTAssertNil(stage.picture, motion)
+            theatre.set { $0.scene.voice = .speaking }
+            XCTAssertFalse(stage.isStanding, "news without a place, \(motion)")
+            _ = theatre.add(.composer, place)
+            XCTAssertTrue(stage.isStanding, "he is back with a new place, \(motion)")
+        }
+    }
+
+    @MainActor
+    func testHisFeetStayWhereTheyAreInEveryPose() throws {
+        let theatre = Theatre()
+        let view = theatre.add(.composer, CGRect(x: 100, y: 600, width: 72, height: 70))
+        let image = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }.cgImage)
+        view.layoutIfNeeded()
+        for (name, info) in try catalog().loops where name != "hello" && name != "tumble" {
+            let picture = WukongStage.Picture(spot: .composer, clip: .loop(.rest), row: 0, segment: nil, frame: 0)
+            view.show(image, info: info, picture: picture, elapsed: 0, path: nil)
+            let sprite = try XCTUnwrap(view.layer.sublayers?.first)
+            XCTAssertEqual(sprite.position, CGPoint(x: 36, y: 70), name)
+            XCTAssertEqual(sprite.anchorPoint.x * sprite.bounds.width, -info.rect[0] * 70, accuracy: 0.01, name)
+            XCTAssertEqual(sprite.anchorPoint.y * sprite.bounds.height, -info.rect[1] * 70, accuracy: 0.01, name)
         }
     }
 

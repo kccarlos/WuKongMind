@@ -116,6 +116,8 @@ struct AppSettings: Codable, Equatable {
     var launchDestination: LaunchDestination = .automatic
     /// Cold-start logo assembly animation (`Settings › Browser`). On by default; synced.
     var launchLogoAnimationEnabled = true
+    /// Wukong on the address bar while voice runs (`Settings › Voice`). On by default; synced.
+    var showsWukong = true
     /// Confirmation before write actions (`Settings › Agent`). On by default.
     var agentConfirmBeforeWrites = true
     /// One-time upgrade marker: existing installs saved `agentConfirmBeforeWrites = false`
@@ -209,6 +211,7 @@ struct AppSettings: Codable, Equatable {
         case searchEngine
         case launchDestination
         case launchLogoAnimationEnabled
+        case showsWukong
         case agentConfirmBeforeWrites
         case didMigrateAgentConfirmBeforeWritesDefault
         case agentShareCookieValues
@@ -293,6 +296,7 @@ struct AppSettings: Codable, Equatable {
         searchEngine = try container.decodeIfPresent(SearchEngine.self, forKey: .searchEngine) ?? stock.searchEngine
         launchDestination = try container.decodeIfPresent(LaunchDestination.self, forKey: .launchDestination) ?? stock.launchDestination
         launchLogoAnimationEnabled = try container.decodeIfPresent(Bool.self, forKey: .launchLogoAnimationEnabled) ?? stock.launchLogoAnimationEnabled
+        showsWukong = try container.decodeIfPresent(Bool.self, forKey: .showsWukong) ?? stock.showsWukong
         let migratedConfirmDefault = try container.decodeIfPresent(Bool.self, forKey: .didMigrateAgentConfirmBeforeWritesDefault) ?? false
         if migratedConfirmDefault {
             agentConfirmBeforeWrites = try container.decodeIfPresent(Bool.self, forKey: .agentConfirmBeforeWrites) ?? stock.agentConfirmBeforeWrites

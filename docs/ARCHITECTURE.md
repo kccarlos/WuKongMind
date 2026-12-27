@@ -441,6 +441,7 @@ follow them. Search keeps its own UI.
 | `Voice/VoiceController.swift` | Starts and ends sessions for the UI: the microphone and the bar. |
 | `Voice/VoiceDebug.swift` | The typed-input switch and the scripted session for UI tests (`-dc-voice-fake`). |
 | `VoiceBandViews.swift`, `Voice/VoiceBand.swift` | Voice around the address bar: the band, the light, the slide and the words above; and their rules as plain values. |
+| `Voice/VoiceBreath.swift` | How the band breathes and follows the voices (`VoiceBreath`, `VoicePulse`), and what a session means for the band and Wukong (`VoiceMood`). |
 | `RingGesture.swift`, `RingPullEdge.swift`, `AppModel+Ring.swift` | The gold ring: what it shows and does, tap or pull as plain values; the drawer's edge under the finger; the ring with the app behind it. |
 | `VoiceGestures.swift` | Settings › Voice › How the gestures work, with its moving pictures. |
 | `VoiceViews.swift` | The split bar's microphone, Settings › Voice with the audio health. |

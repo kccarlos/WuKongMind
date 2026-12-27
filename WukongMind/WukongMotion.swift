@@ -16,8 +16,8 @@ enum WukongState: String, CaseIterable, Sendable {
 
 /// Everything he could act out at one moment; `state` picks the one that matters most.
 struct WukongScene: Equatable, Sendable {
-    /// Always `.off` in the panel today: voice keeps its own row until the next step.
-    enum Voice: Sendable { case off, quiet, listening, hearingYou, speaking }
+    /// `quiet`: voice is on and he can't hear (muted, reconnecting).
+    enum Voice: Sendable { case off, quiet, listening, thinking, hearingYou, speaking }
     /// `paused`: a confirmation (delete, send to another site) is up. He does not act it out, he stands.
     enum Work: Sendable { case thinking, reading, acting, paused }
     /// `ended`: failed, stopped or out of steps.
@@ -39,6 +39,7 @@ struct WukongScene: Equatable, Sendable {
         case .paused: return .rest
         case nil: break
         }
+        if voice == .thinking { return .think }
         if voice == .listening { return .hear }
         if voice == .quiet { return .rest }
         switch ending {
@@ -178,6 +179,8 @@ struct WukongPlayer {
     private(set) var isLaunching = false
     /// Counted in moments of leaving since the loop began.
     private var leave: Int?
+    /// Something else needs his place: every one-shot on the way out plays faster.
+    private var isHurriedOut = false
 
     init(catalog: WukongCatalog) { self.catalog = catalog }
 
@@ -208,9 +211,10 @@ struct WukongPlayer {
         }
     }
 
-    mutating func ask(_ state: WukongState, at now: TimeInterval) {
+    mutating func ask(_ state: WukongState, inHurry: Bool = false, at now: TimeInterval) {
         want = state
-        if state.callsYou { hurry(at: now) }
+        isHurriedOut = state == .none && inHurry
+        if state.callsYou || isHurriedOut { hurry(at: now) }
     }
 
     /// Gone at once, with no way out drawn: another place shows him, or the keyboard is up.
@@ -303,7 +307,7 @@ struct WukongPlayer {
         if clip == .tumble { isLaunching = false }
         // One jump for one finished run; after it he stands.
         if clip == .cheer, want == .cheer { want = .rest }
-        if want.callsYou { hurry(at: start) }
+        if want.callsYou || isHurriedOut { hurry(at: start) }
     }
 
     /// With these limits every way to a wish that calls you takes under a second.
@@ -313,6 +317,7 @@ struct WukongPlayer {
         case .duck: speedUp(to: 0.2, at: now)
         case .tumble: speedUp(to: 0.4, at: now)
         case .hello where isLaunching: speedUp(to: 0.15, at: now)
+        case .join where isHurriedOut: speedUp(to: 0.15, at: now)
         default: break
         }
     }

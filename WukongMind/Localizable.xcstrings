@@ -6048,6 +6048,23 @@
       },
       "comment" : "Keep history option"
     },
+    "He stands on the address bar while you talk and shows what is happening. The words stay without him." : {
+      "comment" : "Settings › Voice: below the Show Wukong toggle",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "说话时他站在地址栏上，让你看到在做什么。关掉他，字还在。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "說話時他站在網址列上，讓你看到在做什麼。關掉他，字還在。"
+          }
+        }
+      }
+    },
     "History could not be read, so nothing was deleted." : {
       "localizations" : {
         "zh-Hans" : {
@@ -6592,6 +6609,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在捲動頁面"
+          }
+        }
+      }
+    },
+    "Show Wukong" : {
+      "comment" : "Settings › Voice toggle: the monkey on the address bar",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示悟空"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示悟空"
           }
         }
       }

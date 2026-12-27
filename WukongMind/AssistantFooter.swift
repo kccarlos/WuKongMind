@@ -112,7 +112,7 @@ struct AssistantFooter: View {
             )
             // His feet on the box's top edge; his head may stand out over the strip, which keeps its height.
             .overlay(alignment: .topLeading) {
-                WukongStand(session: session, gate: app.agentConfirmations, keyboardUp: isKeyboardVisible && draft.isFocused)
+                WukongStand(session: session, gate: app.agentConfirmations, mood: voice.mood, keyboardUp: isKeyboardVisible && draft.isFocused)
                     .offset(y: -WukongStage.smallHeight)
             }
 

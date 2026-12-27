@@ -32,6 +32,7 @@ extension VoiceBandState.Tint {
 struct VoiceBarLight: View {
     @ObservedObject var app: AppModel
     @ObservedObject var live: VoiceLiveState
+    let pulse: VoicePulse
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -45,6 +46,16 @@ struct VoiceBarLight: View {
             )
             .opacity(tint == nil ? 0 : 1)
             .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: tint)
+            .modifier(VoiceGlow(pulse: pulse))
+    }
+}
+
+/// Brighter and dimmer with the breath and the voices.
+private struct VoiceGlow: ViewModifier {
+    let pulse: VoicePulse
+
+    func body(content: Content) -> some View {
+        content.opacity(0.6 + 0.4 * pulse.look.brightness)
     }
 }
 
@@ -67,7 +78,7 @@ struct VoiceBandLayer: View {
     var body: some View {
         let state = app.voiceBandState(live.session)
         ZStack {
-            VoiceBand(state: state, isMuted: live.isMuted, startedAt: live.startedAt, hasRing: !isPill && !isSplit)
+            VoiceBand(state: state, isMuted: live.isMuted, startedAt: live.startedAt, hasRing: !isPill && !isSplit, pulse: voice.mood.pulse)
             if state.isOn {
                 if let slide = live.slide, slide.direction != nil {
                     VoiceSlideFace(slide: slide, isMuted: live.isMuted, isPill: isPill, isTop: isTop)
@@ -80,6 +91,11 @@ struct VoiceBandLayer: View {
             }
         }
         .allowsHitTesting(false)
+        .onChange(of: isWorking(state), initial: true) { _, works in voice.mood.agentWorks = works }
+    }
+
+    private func isWorking(_ state: VoiceBandState) -> Bool {
+        if case .working = state { true } else { false }
     }
 }
 
@@ -90,6 +106,7 @@ private struct VoiceBand: View {
     let startedAt: Date
     /// The ring's place is on screen: the band grows out of it. Elsewhere it fades in and out.
     let hasRing: Bool
+    let pulse: VoicePulse
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 0: the ring's circle. 1: around the bar.
@@ -151,8 +168,10 @@ private struct VoiceBand: View {
         return ZStack {
             VoiceBandLine(extent: extent, from: 0, part: 1)
                 .stroke(color.opacity(0.28), style: StrokeStyle(lineWidth: VoiceBandMotion.lineWidth))
-            VoiceBandLine(extent: extent, from: from, part: part)
-                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: part < 1 ? .round : .butt))
+            VoiceBandInk(
+                line: VoiceBandLine(extent: extent, from: from, part: part), color: color,
+                extraWidth: lineWidth - VoiceBandMotion.lineWidth, pulse: pulse
+            )
         }
     }
 
@@ -212,6 +231,23 @@ private struct VoiceBand: View {
         } completion: {
             if !state.isOn { isShown = false }
         }
+    }
+}
+
+/// The bright part of the line: its width follows the voices, its glow breathes.
+struct VoiceBandInk: View {
+    let line: VoiceBandLine
+    let color: Color
+    /// While it lights up.
+    var extraWidth: CGFloat
+    let pulse: VoicePulse
+
+    var body: some View {
+        let _ = PerfProbe.hit("VoiceBandInk.body")
+        let look = pulse.look
+        let cap: CGLineCap = line.part < 1 ? .round : .butt
+        line.stroke(color.opacity(0.4 * look.brightness), style: StrokeStyle(lineWidth: look.lineWidth + extraWidth + 6, lineCap: cap))
+        line.stroke(color.opacity(0.5 + 0.5 * look.brightness), style: StrokeStyle(lineWidth: look.lineWidth + extraWidth, lineCap: cap))
     }
 }
 
@@ -600,6 +636,7 @@ struct VoiceWords: View {
                 VoiceLineView(line: canType ? notice : notice.withoutAction, perform: perform)
             }
         }
+        .modifier(WukongsWords(app: app, voice: voice))
         .frame(maxWidth: .infinity)
         // The slide says what it does; nothing else speaks meanwhile.
         .opacity(live.slide?.direction == nil ? 1 : 0)
@@ -713,14 +750,15 @@ private struct VoiceEngineWords: View {
 private struct VoiceCaption: View {
     let text: String
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.isBesideWukong) private var isBesideWukong
 
     var body: some View {
         Text(verbatim: text)
             .font(.subheadline)
             .foregroundStyle(DCTheme.ink)
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(isBesideWukong ? .leading : .center)
             // The newest words stay in sight.
-            .lineLimit(verticalSizeClass == .compact ? 1 : 2)
+            .lineLimit(verticalSizeClass == .compact ? 1 : isBesideWukong ? 3 : 2)
             .truncationMode(.head)
             .accessibilityIdentifier("voiceTranscript")
             .modifier(VoiceWordsBacking())
@@ -873,6 +911,107 @@ struct AboveVoiceWords: ViewModifier {
     func body(content: Content) -> some View {
         content.offset(y: Self.offset(wordsTop: place.top, restingBottom: restingBottom))
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { restingBottom = $0 }
+    }
+}
+
+// MARK: - Wukong
+
+/// Wukong on the bar's upper edge, always at the same place across, so he only moves up and down with the bar.
+/// He takes no room: the bar doesn't know about him.
+struct WukongPerch: View {
+    @ObservedObject var app: AppModel
+    let voice: VoiceController
+    @ObservedObject var live: VoiceLiveState
+    /// The pill has no room for what a slide does, so that stands where he does.
+    var isPill = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.agentRingsCovered) private var covered
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// His feet, before the bar's middle (at its right in a right-to-left language): also the narrowest pill reaches
+    /// under them.
+    static let feetFromMiddle: CGFloat = 36
+    static let height: CGFloat = 50
+    static let landscapeHeight: CGFloat = 40
+    /// He stands this tall in a picture of height 1.
+    static let share: CGFloat = 47 / 66
+
+    var body: some View {
+        let mood = voice.mood
+        let agent = app.browserAgent
+        let isOn = app.settings.showsWukong && mood.voice != .off
+        let scene = isOn
+            ? WukongScene(session: agent, confirmations: agent.isRunning ? app.agentConfirmations.pending : [], voice: mood.voice)
+            : WukongScene()
+        let conditions = WukongStage.Conditions(
+            scene: scene, reduceMotion: reduceMotion || mood.isStill, covered: covered,
+            isAway: app.tabClosedToast != nil || app.isAIViewShown,
+            holdsStill: mood.holdsStill(scene)
+        )
+        let height = (verticalSizeClass == .compact ? Self.landscapeHeight : Self.height) / Self.share
+        WukongSpot(spot: .composer)
+            .environment(\.wukongStage, voice.wukong)
+            .frame(width: 72, height: height)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: conditions, initial: true) { voice.wukong.update(conditions) }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                voice.wukong.setInBackground(true)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                voice.wukong.setInBackground(false)
+            }
+            .opacity(isPill && live.slide?.direction != nil ? 0 : 1)
+            #if DEBUG
+            .overlay {
+                // UI tests read where he is.
+                if voice.wukong.isStanding, AssistantDebug.has("-dc-browse-debug") {
+                    Color.clear
+                        .accessibilityElement()
+                        .accessibilityLabel(Text(verbatim: "\(mood.voice)"))
+                        .accessibilityIdentifier("wukong")
+                }
+            }
+            #endif
+            .offset(x: -Self.feetFromMiddle, y: 1 - height)
+    }
+}
+
+private extension EnvironmentValues {
+    /// Half the width, so more lines.
+    @Entry var isBesideWukong = false
+}
+
+/// The words beside him while he stands there, in the middle without him.
+private struct WukongsWords: ViewModifier {
+    @ObservedObject var app: AppModel
+    let voice: VoiceController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// With the bar at the top the words stay at the bottom, and he with them.
+    private var standsHere: Bool {
+        !app.router.usesDrawer || app.settings.browserBarPosition.resolved(isSplit: false) == .top
+    }
+
+    func body(content: Content) -> some View {
+        let isStanding = voice.wukong.isStanding
+        let height = verticalSizeClass == .compact ? WukongPerch.landscapeHeight : WukongPerch.height
+        // Half the width is too little for the largest text: it goes over his head.
+        let isBeside = isStanding && !dynamicTypeSize.isAccessibilitySize
+        HStack(spacing: 0) {
+            if isBeside { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+            content
+                .environment(\.isBesideWukong, isBeside)
+                .frame(maxWidth: .infinity, alignment: isBeside ? .leading : .center)
+        }
+        .frame(minHeight: isBeside ? height : nil)
+        .padding(.bottom, isStanding && !isBeside ? height + DCTheme.spacingXS : 0)
+        .overlay(alignment: .bottom) {
+            if standsHere { WukongPerch(app: app, voice: voice, live: voice.live).frame(height: 0, alignment: .top) }
+        }
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: isStanding)
     }
 }
 

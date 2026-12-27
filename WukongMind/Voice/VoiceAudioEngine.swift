@@ -199,12 +199,12 @@ final class VoiceAudioEngine: ObservableObject, VoiceAudioIO {
         #if DEBUG
         debugBytesPlayed += pcm.count
         #endif
-        levels.setOutput(Float(PCMLevel.peak(of: samples)) / 32_768, at: Date.timeIntervalSinceReferenceDate)
         schedule(queue.push(samples, now: Self.now))
         updateSpeaking()
     }
 
     func flushPlayback() {
+        levels.clearOutput()
         if queue.flush() {
             player.stop()
             if isRunning, !interrupted { player.play() }
@@ -472,6 +472,7 @@ final class VoiceAudioEngine: ObservableObject, VoiceAudioIO {
 
     private func schedule(_ chunks: [PlaybackQueue.Chunk]) {
         guard !chunks.isEmpty else { return }
+        levels.addOutput(queue.loudness(of: chunks), at: Self.now)
         for chunk in chunks {
             guard let buffer = Self.buffer(chunk.samples, format: playbackFormat) else { continue }
             // No `at:`: each buffer starts where the last one ended.

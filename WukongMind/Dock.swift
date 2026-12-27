@@ -405,15 +405,28 @@ struct DockHintRow: View {
 final class VoiceLevels: @unchecked Sendable {
     private let lock = NSLock()
     private var inputLevel: Float = 0
-    private var outputLevel: Float = 0
-    private var outputAt: TimeInterval = 0
+    private var outputs: [Output] = []
+
+    /// One piece of the voice and when it is heard.
+    struct Output {
+        let start: TimeInterval
+        let end: TimeInterval
+        let level: Float
+    }
 
     func setInput(_ level: Float) {
         lock.lock(); inputLevel = level; lock.unlock()
     }
 
-    func setOutput(_ level: Float, at time: TimeInterval) {
-        lock.lock(); outputLevel = level; outputAt = time; lock.unlock()
+    /// The voice arrives about four times faster than it is heard, so each piece keeps its own time.
+    func addOutput(_ pieces: [Output], at now: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        outputs.removeAll { $0.end < now }
+        outputs += pieces
+    }
+
+    func clearOutput() {
+        lock.lock(); outputs = []; lock.unlock()
     }
 
     var input: Float {
@@ -421,9 +434,9 @@ final class VoiceLevels: @unchecked Sendable {
         return inputLevel
     }
 
-    /// The voice's level; zero once its audio has stopped arriving.
+    /// The voice's level as it is heard at `time`; zero when nothing plays.
     func output(at time: TimeInterval) -> Float {
         lock.lock(); defer { lock.unlock() }
-        return time - outputAt < 0.25 ? outputLevel : 0
+        return outputs.first { $0.start <= time && time < $0.end }?.level ?? 0
     }
 }

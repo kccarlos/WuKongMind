@@ -1051,11 +1051,18 @@ struct PhoneMorphingBar: View {
                         increasedContrast: increasedContrast
                     )
                 )
-                .overlay { VoiceBarLight(app: app, live: voice.live) }
+                .overlay { VoiceBarLight(app: app, live: voice.live, pulse: voice.mood.pulse) }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
         // Voice stands around the bar: an overlay gets the bar's size on every frame and gives none back.
+        .overlay(alignment: capsuleAlignment) {
+            if position == .bottom {
+                Color.clear
+                    .frame(width: barWidth, height: barHeight)
+                    .overlay(alignment: .top) { WukongPerch(app: app, voice: voice, live: voice.live, isPill: isCollapsedHalf) }
+            }
+        }
         .overlay(alignment: capsuleAlignment) {
             VoiceBandLayer(
                 app: app, voice: voice, live: voice.live,

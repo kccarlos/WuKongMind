@@ -311,6 +311,7 @@ private struct ContentWorkspaceStage: View {
         let isSplit = router.splitLayout ?? ContentView.usesSplitLayout(width: liveWidth)
         let barPosition = isSplit ? BrowserBarPosition.top : app.settings.browserBarPosition.resolved(isSplit: false)
         let activeBrowser = tabs.currentTab.browser
+        let notice = app.noticeToShow
 
         ZStack {
             WorkspaceView(
@@ -343,7 +344,7 @@ private struct ContentWorkspaceStage: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if !overviewShown, let toast = app.tabClosedToast {
+            if !overviewShown, let toast = notice {
                 let bottomOffset: CGFloat = if isSplit || barPosition == .top {
                     max(16, safeBottom)
                 } else {
@@ -359,7 +360,7 @@ private struct ContentWorkspaceStage: View {
                 .zIndex(3)
             }
         }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: app.tabClosedToast?.id)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: notice?.id)
         .background {
             TabKeyCommandResponder()
                 .frame(width: 0, height: 0)
