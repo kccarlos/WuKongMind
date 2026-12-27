@@ -1247,6 +1247,9 @@ final class VoiceToolTests: XCTestCase {
 
         // 3. Open forum topic still uses the thread pipeline (`topic_id`), and Home over it refuses cleanly.
         let topic = ForumTopic(siteURL: "https://forum.example", topicID: "42", url: URL(string: "https://forum.example/t/quiet-fan-curve/42")!, title: "Quiet Fan Curve")
+        // The context is set by hand, so the web view goes first: it is still on /digest, and its report of that page
+        // comes after `openPage` returns (the probe in `didFinish`), over whatever was set.
+        app.browser.unloadWebView()
         app.browser.setPageContext(PageContext(url: topic.url, site: .discourse, siteURL: "https://forum.example", forumName: "Example", topic: topic, state: .topic))
         let topicSum = await bridge.handle(.init(id: "s2", name: "summarize_topic", args: [:]), eyesFree: false)
         XCTAssertEqual(topicSum.response["status"], "done")
