@@ -80,6 +80,8 @@ for _ in 1 2; do
 done
 booted || { tail -5 "$OUT/sim.log"; fault "simulator does not stay booted"; }
 xcrun simctl ui "$UDID" content_size large || fault "cannot set the content size"
+# A simulator that has once seen a hardware keyboard keeps the software one below the screen.
+xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false || fault "cannot switch the software keyboard on"
 
 ONLY=()
 while IFS= read -r t || [ -n "$t" ]; do

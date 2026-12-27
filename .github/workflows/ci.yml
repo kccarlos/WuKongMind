@@ -190,7 +190,11 @@ jobs:
       - name: Boot simulator
         # A cold simulator made the UI runner fail to launch ("Lost pending
         # connection to the test runner before launch").
-        run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+        # The second line keeps the software keyboard on screen, also in a
+        # simulator that has once seen a hardware keyboard.
+        run: |
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false
       - name: Tests
         env:
           DESTINATION: ${{ steps.sim.outputs.destination }}
