@@ -178,6 +178,7 @@ final class AgentConfirmationGate {
 
     /// A send or a delete on the page. `facts` is what the app read there, never what the model says is there; `reread`
     /// reads them again, nil when they are gone. The person agreed to these facts only: the act must compare them once more.
+    /// Asked each time: nothing can be allowed for the whole task.
     func askToAct(tool: String, action: ConfirmationTicket.Action, facts: ConfirmationFacts, pageURL: String, reread: @escaping @MainActor () async -> ConfirmationFacts?) async throws -> AgentAnswer {
         let question = PageActionWords.question(action == .delete ? .delete : .send, facts.target)
         let id = UUID()
