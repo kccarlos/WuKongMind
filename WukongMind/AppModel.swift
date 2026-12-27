@@ -479,6 +479,7 @@ final class AppModel: ObservableObject {
     /// Observable browser agent session (`BrowserAgent.swift`) for the active tab.
     var browserAgent: BrowserAgentSession { tabs.currentTab.agentSession }
     var agentRunSignals = AgentRunSignals()
+    let pageHush = PageHush()
     /// Brings the card of a waiting request up over the page.
     private(set) lazy var approvalCards = ApprovalCardRise(
         raise: { [weak self] in self?.raiseApprovalCard() },
@@ -538,6 +539,7 @@ final class AppModel: ObservableObject {
         confirmations.onAnswer = { [weak sessionBox] tool, question, answer in
             sessionBox?.value?.recordConfirmation(tool: tool, question: question, answer: answer)
         }
+        confirmations.desk = ConfirmationDesk(gate: confirmations, house: makeConfirmationHouse(appBox), timing: confirmationTiming)
         confirmations.onVoid = { [weak appBox] in
             appBox?.value?.presentToast(TabClosedToastState(message: String(
                 localized: "The page changed. Nothing was sent.",
@@ -1592,7 +1594,7 @@ final class AppModel: ObservableObject {
         guard let closingIndex = tabs.index(of: id) else { return false }
         let closingTab = tabs.tabs[closingIndex]
         closingTab.agentSession.loadConversationIfNeeded()
-        let voidsSend = closingTab.confirmations.pending.contains { $0.sendsTo != nil }
+        let voidsSend = closingTab.confirmations.pending.contains { $0.isSend }
         if closingTab.agentSession.isRunning {
             closingTab.agentSession.stop()
         }
@@ -1903,6 +1905,7 @@ final class AppModel: ObservableObject {
         #if DEBUG
         seededPageContext = nil
         #endif
+        oldTab?.confirmations.desk?.tabHidden()
         oldTab?.browser.setEditingAddress(false)
         oldTab?.browser.setSystemKeyboardVisible(false)
         oldTab?.browser.setExternalKeyboardFrozen(false)
@@ -3337,6 +3340,7 @@ final class AppModel: ObservableObject {
         if phase != .active { drafts.save() }
         switch phase {
         case .active:
+            confirmationsReturned()
             refreshAppleIntelligenceStatus()
             voice.readRingFacts()
             drainSharedInbox()
@@ -3364,10 +3368,12 @@ final class AppModel: ObservableObject {
                 }
             }
         case .inactive:
+            confirmationsLeft()
             // Coalesced edits must not be lost if the app is closed next. Only scheduled: Control Center
             // and the app switcher must not wait for the disk.
             savePendingChanges()
         case .background:
+            confirmationsLeft()
             savePendingChanges()
             finishWritesInBackground()
             // Live voice holds the microphone and WebSocket open; end it when leaving the foreground.

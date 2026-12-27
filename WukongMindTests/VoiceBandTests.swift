@@ -81,6 +81,8 @@ final class VoiceBandTests: XCTestCase {
         XCTAssertEqual(state(.listening, .working, step: 3), .working(step: 3))
         XCTAssertEqual(state(.speaking, .working), .speaking)
         XCTAssertEqual(state(.speaking, .needsYou), .needsYou)
+        XCTAssertEqual(S.resolve(session: .listening, agent: .needsYou, step: 2, isHolding: true), .holding)
+        XCTAssertEqual(S.resolve(session: nil, agent: .needsYou, step: 2, isHolding: true), .off)
         XCTAssertEqual(state(.thinking), .thinking)
 
         let tints: [(S, S.Tint?)] = [

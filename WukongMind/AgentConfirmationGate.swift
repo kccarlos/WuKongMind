@@ -22,16 +22,25 @@ struct AgentConfirmation: Identifiable, Equatable, Sendable {
     var sendsTo: String? = nil
     /// The page's host, named on the cross-site card ("You are on ...").
     var pageHost: String? = nil
-    /// The page a cross-site send was asked on: another page there makes the request void.
+    /// The page a send or a delete was asked on: another page there makes the request void.
     var pageURL: String? = nil
     /// The cross-site card also offers "Allow for this task on <host>".
     var offersGrant = false
+    /// A send or a delete on the page itself, as the app read it there.
+    var act: Act?
     /// Set for an `ask_user_step`: the model's own instruction, cleaned. It is the card's heading and the tool row's second
     /// line, but never the audit line (that holds `question`, the kind heading).
     var label: String?
 
-    /// These two cards come up over the page by themselves (`ApprovalCardRise`); the ordinary one waits in the conversation.
-    var risesOverPage: Bool { kind != nil || sendsTo != nil }
+    /// These cards come up over the page by themselves (`ApprovalCardRise`); the ordinary one waits in the conversation.
+    var risesOverPage: Bool { kind != nil || isSend }
+    /// Something leaves the page or is deleted there: void with its page.
+    var isSend: Bool { sendsTo != nil || act != nil }
+
+    struct Act: Equatable, Sendable {
+        let action: ConfirmationTicket.Action
+        let facts: ConfirmationFacts
+    }
 }
 
 extension YourStepKind {
@@ -107,6 +116,12 @@ final class AgentConfirmationGate {
     /// A yes was tapped. Return true to answer later with `resolve` (a hold before sending); without this hook, or with
     /// false, the tap answers now. A no is never held.
     @ObservationIgnored var onConfirmTapped: ((UUID, AgentAnswer) -> Bool)?
+    /// Called when a request is over, however it ended.
+    @ObservationIgnored var onEnded: ((UUID) -> Void)?
+    /// Holds a yes to a send or a delete for five seconds, and hears a spoken one.
+    var desk: ConfirmationDesk?
+    /// Reads the facts of a send or a delete on the page again.
+    @ObservationIgnored private(set) var rereads: [UUID: @MainActor () async -> ConfirmationFacts?] = [:]
     /// How the guard waits; tests replace it.
     @ObservationIgnored var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// The request whose card takes taps now.
@@ -134,7 +149,7 @@ final class AgentConfirmationGate {
     /// The page went to `url`: a send asked on another page is void. A Your step stays, as doing it often moves the page.
     func pageChanged(to url: URL?) {
         let void = pending.filter { item in
-            guard item.sendsTo != nil, let asked = item.pageURL.flatMap(URL.init(string:)) else { return false }
+            guard item.isSend, let asked = item.pageURL.flatMap(URL.init(string:)) else { return false }
             guard let url else { return true }
             return !isSamePage(asked, url)
         }
@@ -161,10 +176,14 @@ final class AgentConfirmationGate {
         try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: question, detail: detail, pageHost: site, offersGrant: site != nil))
     }
 
-    /// A send or a delete on the page. The receiver (or the thing deleted) and the text are what the app read there, never
-    /// what the model says is there. Asked each time: nothing can be allowed for the whole task.
-    func askToSend(tool: String, sends: PageActionJudgement.Sends, target: String, text: String, host: String) async throws -> AgentAnswer {
-        try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: PageActionWords.question(sends, target), detail: text, pageHost: host))
+    /// A send or a delete on the page. `facts` is what the app read there, never what the model says is there; `reread`
+    /// reads them again, nil when they are gone. The person agreed to these facts only: the act must compare them once more.
+    func askToAct(tool: String, action: ConfirmationTicket.Action, facts: ConfirmationFacts, pageURL: String, reread: @escaping @MainActor () async -> ConfirmationFacts?) async throws -> AgentAnswer {
+        let question = PageActionWords.question(action == .delete ? .delete : .send, facts.target)
+        let id = UUID()
+        rereads[id] = reread
+        defer { rereads[id] = nil }
+        return try await enqueue(AgentConfirmation(id: id, tool: tool, question: question, detail: facts.text, pageHost: facts.site, pageURL: pageURL, act: .init(action: action, facts: facts)))
     }
 
     /// Hands a step to the person: waits for Continue and throws `CancellationError` when the run is stopped first.
@@ -212,6 +231,7 @@ final class AgentConfirmationGate {
               let index = pending.firstIndex(where: { $0.id == id })
         else { return }
         let item = pending.remove(at: index)
+        onEnded?(id)
         switch result {
         case .success(let answer):
             onAnswer?(item.tool, item.question, item.kind != nil ? "continued" : answer == .once ? "allowed" : answer == .task ? "allowed for this task" : "declined")
@@ -307,6 +327,8 @@ struct AgentRequestCard: View {
     var body: some View {
         if confirmation.kind != nil {
             AgentYourStepCard(confirmation: confirmation, gate: gate)
+        } else if confirmation.act != nil {
+            AgentActCard(confirmation: confirmation, gate: gate)
         } else if confirmation.sendsTo != nil {
             AgentCrossSiteCard(confirmation: confirmation, gate: gate)
         } else {

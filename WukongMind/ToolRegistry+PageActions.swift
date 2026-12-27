@@ -182,13 +182,16 @@ struct PageActionGate: Sendable {
             guard tool == "click" else {
                 return .done(ToolExecutionOutput(content: Self.pressSendMessage, summary: "Not typed", isError: true))
             }
-            guard let facts = reply.facts, case .found(let target) = facts.target, case .found(let words) = facts.text else {
+            guard let facts = reply.facts.flatMap(ConfirmationFacts.init), let ref = arguments["ref"]?.strictIntValue else {
                 // Nobody can agree to what the app can't show.
                 return try await handOver(tool, .handover, judgement)
             }
+            // Either way held for five seconds; on this site the page is read again there. The click below compares once more in its own turn.
             let answer = judgement.leaves
-                ? try await askCrossSite(tool, judgement, detail: [PageActionWords.question(sends, target), words], offersGrant: false)
-                : try await confirmations.askToSend(tool: tool, sends: sends, target: target, text: words, host: facts.host)
+                ? try await askCrossSite(tool, judgement, detail: [PageActionWords.question(sends, facts.target), facts.text], offersGrant: false)
+                : try await confirmations.askToAct(tool: tool, action: sends == .delete ? .delete : .send, facts: facts, pageURL: judgement.pageUrl) { [bridge] in
+                    (try? await bridge.sendFacts(ref: Int(ref))).flatMap(ConfirmationFacts.init)
+                }
             guard answer != .deny else { return .declined }
         } else {
             guard try await isAllowed(tool, judgement, text: text, run: run) else { return .declined }

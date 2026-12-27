@@ -90,7 +90,9 @@ extension AppModel: VoiceNavigator {
 
     /// The user edited the sentence just spoken (`AgentHandOff.correctSpoken`).
     func correctSpoken(_ id: UUID, to text: String) -> Bool {
-        agentHandOff.correctSpoken(id, to: text, in: browserAgent, live: voice.isActive ? voice.session : nil)
+        // The sentence may have been the yes itself: what is about to be sent waits for a new answer.
+        confirmationsInterrupted()
+        return agentHandOff.correctSpoken(id, to: text, in: browserAgent, live: voice.isActive ? voice.session : nil)
     }
 
     var handOffWaitingCard: HandOffWaitingCard? {

@@ -124,16 +124,19 @@ enum VoiceBandState: Equatable {
     /// The Agent is at step n (0: not at one yet).
     case working(step: Int)
     case needsYou
+    /// The person agreed to a send or a delete, and can still hold it back.
+    case holding
 
     enum Tint: Equatable { case gold, blue, red, grey }
 
-    static func resolve(session: VoiceSession.State?, agent: AgentRingState, step: Int) -> VoiceBandState {
+    static func resolve(session: VoiceSession.State?, agent: AgentRingState, step: Int, isHolding: Bool = false) -> VoiceBandState {
         guard let session, !session.isOver else { return .off }
         switch session {
         case .idle, .connecting: return .connecting
         case .reconnecting: return .reconnecting
         default: break
         }
+        if isHolding { return .holding }
         if agent == .needsYou { return .needsYou }
         if session == .speaking { return .speaking }
         if agent == .working { return .working(step: step) }
@@ -147,7 +150,7 @@ enum VoiceBandState: Equatable {
         switch self {
         case .off, .connecting, .reconnecting: nil
         case _ where muted: .grey
-        case .needsYou: .red
+        case .needsYou, .holding: .red
         case .working: .blue
         case .listening, .thinking, .speaking: .gold
         }
@@ -164,6 +167,8 @@ enum VoiceBandState: Equatable {
             return VoiceLine(text: String(localized: "Reconnecting…", comment: "Voice bar state"), symbol: slash)
         case .needsYou:
             return VoiceLine(text: String(localized: "Waiting for you", comment: "Agent status line while a step is handed to the person (Your step)"), symbol: slash, action: .openChat)
+        case .holding:
+            return VoiceLine(text: String(localized: "Slide left to hold back", comment: "Above the address bar during voice, in the five seconds before a send or a delete"), symbol: slash, action: .openChat)
         case .working(let step):
             return VoiceLine(
                 text: step > 0

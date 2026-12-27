@@ -483,6 +483,9 @@ enum YourStep {
         return split == text ? text : "\(text) \(split)"
     }
 
+    /// A name or an address with letters made to look like others: the ear can't tell them apart.
+    static func hasLookalikes(_ text: String) -> Bool { foldLookalikes(text) != text }
+
     /// Letters that look Latin, folded word by word, only in words with a Latin letter or only look-alikes.
     private static func foldLookalikes(_ text: String) -> String {
         var out = ""

@@ -874,6 +874,7 @@ private struct RootAlertModifier: ViewModifier {
 /// - `-dc-test-present <kind>`     after `-dc-test-present-after <s>` (default 6):
 ///                                 settings | cover | error | pending-drawer;
 ///                                 approval-cards: two requests at once;
+///                                 act-cards: a send on the page, then a delete;
 ///                                 drawer-on-voice: the drawer opens once voice runs
 ///                                 and result cards show
 /// - `-dc-drawer-drop-first`       the drawer's first presentation never reports
@@ -933,6 +934,13 @@ extension AppModel {
             while gate.pending.isEmpty { await Task.yield() }
             async let step: Void = gate.askToContinue(tool: "run_js", kind: .password)
             _ = try? await (send, step)
+        case "act-cards":
+            let page = browser.currentURL?.absoluteString ?? ""
+            let message = ConfirmationFacts(site: "forum.example.org", target: "Trip planning", text: "Trip budget: 1,200 EUR.\nWho books the train?")
+            for action in ConfirmationTicket.Action.allCases {
+                let answer = try? await agentConfirmations.askToAct(tool: "click", action: action, facts: message, pageURL: page, reread: { message })
+                if answer == .once { presentToast(TabClosedToastState(message: "Test: went ahead")) }
+            }
         case "pending-drawer":
             // A root sheet up while the drawer is wanted; the UI test closes
             // the sheet, the drawer comes back and an error shows over it.

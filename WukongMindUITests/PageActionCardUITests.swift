@@ -64,34 +64,38 @@ final class PageActionCardUITests: DCUITestCase {
         XCTAssertTrue(waitForGone(card, timeout: 10), "The answered card is still there.")
     }
 
-    /// The page's own site at the largest text size: the card waits in the conversation, its buttons under each other when they don't fit.
+    /// The page's own site at the largest text size: the card waits in the conversation, its buttons are whole, and a yes can be held back there too.
     func testASendAtTheLargestTextKeepsItsButtonsWhole() throws {
         let app = launch([
-            "-dc-open", page.baseURL + "/message/", "-dc-fixture-model", page.baseURL,
+            "-dc-open", page.baseURL + "/message/", "-dc-fixture-model", page.baseURL, "-dc-confirmation-hold", "30",
             "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue
         ])
         startRun(in: app)
         askNow.signal()
-        let card = any(app, "agentConfirmCard"), allow = app.buttons["agentConfirmAllow"], deny = app.buttons["agentConfirmDeny"]
-        XCTAssertTrue(waitOrDump(card, timeout: 30, in: app), "The card did not appear.")
-        XCTAssertEqual(any(app, "agentConfirmationQuestion").label, "Send to Ada?")
-        XCTAssertTrue(wait(timeout: 5) { deny.isEnabled }, "The buttons never take a tap.")
+        let heading = any(app, "agentActHeading"), yes = app.buttons["agentActYes"], no = app.buttons["agentActNo"], back = app.buttons["agentHoldBack"]
+        XCTAssertTrue(waitOrDump(heading, timeout: 30, in: app), "The card did not appear.")
+        XCTAssertEqual(heading.label, "Send to Ada?")
+        XCTAssertEqual(any(app, "agentActText").label, "See you at noon.\nBring the notes.")
+        XCTAssertTrue(wait(timeout: 5) { no.isEnabled }, "The buttons never take a tap.")
         // By its place: XCUITest finds no hit point for a card in the drawer's scroll view.
         let composer = app.textViews["agentPromptInput"]
-        for _ in 0..<8 where deny.frame.maxY > composer.frame.minY {
+        for _ in 0..<8 where no.frame.maxY > composer.frame.minY {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(
                 forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)), withVelocity: .slow, thenHoldForDuration: 0.1
             )
         }
-        XCTAssertLessThanOrEqual(deny.frame.maxY, composer.frame.minY, "Out of reach.")
+        XCTAssertLessThanOrEqual(no.frame.maxY, composer.frame.minY, "Out of reach.")
         captureIfRequested("send-largest-text")
-        // One line each, whether they fit beside each other (iPad) or not: a word broken in two makes one higher.
-        XCTAssertEqual(deny.frame.height, allow.frame.height, accuracy: 1, "\(allow.frame), \(deny.frame)")
-        XCTAssertFalse(deny.frame.intersects(allow.frame))
-        if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertGreaterThanOrEqual(deny.frame.minY, allow.frame.maxY) }
-        deny.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(waitForGone(card, timeout: 10), "The answered card is still there.")
+        // One line each: a word broken in two makes one higher.
+        XCTAssertEqual(no.frame.height, yes.frame.height, accuracy: 1, "\(yes.frame), \(no.frame)")
+        XCTAssertGreaterThanOrEqual(no.frame.minY, yes.frame.maxY)
+        yes.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 3), "Nothing can hold it back.")
+        XCTAssertTrue(wait(timeout: 2) { back.frame.maxY <= composer.frame.minY }, "Below the edge: \(back.frame)")
+        captureIfRequested("send-largest-text-held")
+        back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitForGone(heading, timeout: 10), "The answered card is still there.")
         XCTAssertTrue(any(app, "agentAssistantReply").waitForExistence(timeout: 30), "The run did not go on after the answer.")
-        XCTAssertTrue(app.webViews.staticTexts["Not sent yet"].exists, "Sent in spite of the no.")
+        XCTAssertTrue(app.webViews.staticTexts["Not sent yet"].exists, "Sent in spite of being held back.")
     }
 }
