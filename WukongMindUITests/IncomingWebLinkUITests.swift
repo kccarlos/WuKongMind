@@ -37,15 +37,15 @@ final class IncomingWebLinkUITests: DCUITestCase {
         agree.tap()
         app.buttons["termsContinue"].tap()
         let later = app.buttons["onboardingSkipStep"]
-        XCTAssertTrue(waitForHittable(later, timeout: 20), "The walkthrough did not appear.")
+        XCTAssertTrue(waitForHittable(later, timeout: 60), "The walkthrough did not appear.")
         later.tap()
         let open = app.buttons["onboardingOpen"]
         XCTAssertTrue(waitForHittable(open))
         // The page is already loaded under the walkthrough, so its text alone does not show what the last step opened.
-        XCTAssertTrue(wait(timeout: 10) { self.server.requestCount(forPath: "/plain") > 0 }, "The link did not load on arrival.")
+        XCTAssertTrue(wait(timeout: Self.webKitLimit) { self.server.requestCount(forPath: "/plain") > 0 }, "The link did not load on arrival.")
         let loads = server.requestCount(forPath: "/plain")
         open.tap()
-        XCTAssertTrue(wait(timeout: 10) { self.server.requestCount(forPath: "/plain") > loads }, "The last step did not open the link.")
+        XCTAssertTrue(wait(timeout: Self.webKitLimit) { self.server.requestCount(forPath: "/plain") > loads }, "The last step did not open the link.")
         assertPageShows(in: app)
         XCTAssertFalse(any(app, "onboarding").exists)
     }

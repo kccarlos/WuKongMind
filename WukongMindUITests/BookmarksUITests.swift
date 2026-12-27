@@ -55,6 +55,6 @@ final class BookmarksUITests: DCUITestCase {
         let before = server.requestCount(forPath: "/threads/101")
         older.tap()
         XCTAssertTrue(list.waitForNonExistence(timeout: 10), "Tapping a row closes the sheet.")
-        XCTAssertTrue(wait(timeout: 15) { server.requestCount(forPath: "/threads/101") > before }, "The tab did not load the bookmarked page.")
+        XCTAssertTrue(wait(timeout: Self.webKitLimit) { server.requestCount(forPath: "/threads/101") > before }, "The tab did not load the bookmarked page.")
     }
 }

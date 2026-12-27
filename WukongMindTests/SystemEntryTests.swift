@@ -163,7 +163,7 @@ final class SystemEntryTests: XCTestCase {
         // The forum's page "loads": no real navigation, only its page context.
         app.browser.stopLoading()
         deliverTopicPage(to: app)
-        let deadline = Date().addingTimeInterval(15)
+        let deadline = Date().addingTimeInterval(60)
         while client.recordedRequests.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
         let request = try XCTUnwrap(client.recordedRequests.first, "the question never reached the Agent")
         XCTAssertTrue(request.tools.map(\.name).contains("search_forum"), "the run has the forum's tools")

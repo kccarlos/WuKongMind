@@ -518,7 +518,7 @@ final class BrowserTabsTests: XCTestCase {
     }
 
     private func waitUntil(
-        timeout: TimeInterval = 15,
+        timeout: TimeInterval = 60, // WebKit on an overloaded CI runner
         description: @autoclosure () -> String = "condition",
         condition: () async throws -> Bool
     ) async throws {

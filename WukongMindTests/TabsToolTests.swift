@@ -636,7 +636,7 @@ final class TabsToolTests: XCTestCase {
     func testLateRouteMessageAfterUnloadKeepsTabUnloadedAndLazyReadLoadsPage() async throws {
         let tab1 = app.tabs.currentTab
         let bikesURL = server.url("/bikes")
-        _ = try await tab1.browser.agentLoad(bikesURL, wait: true, timeout: 10)
+        _ = try await tab1.browser.agentLoad(bikesURL, wait: true, timeout: 60)
         let unloadedWebView = try XCTUnwrap(tab1.browser.existingWebView)
 
         tab1.unloadWebView()
@@ -655,7 +655,7 @@ final class TabsToolTests: XCTestCase {
             bridge: tab1.browser.agentBridge,
             workspace: app.agentWorkspace,
             scriptStore: app.scriptStore,
-            tabs: TabsToolContext(tabs: app.tabs, sourceTabID: tab1.id, timeout: 10)
+            tabs: TabsToolContext(tabs: app.tabs, sourceTabID: tab1.id, timeout: 60)
         ))
         let read = try await registry.dispatch(
             toolName: "tabs",

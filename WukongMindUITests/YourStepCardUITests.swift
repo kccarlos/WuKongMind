@@ -44,6 +44,8 @@ final class YourStepCardUITests: DCUITestCase {
         let field = app.webViews.textFields["Card number"].firstMatch
         XCTAssertTrue(waitForHittable(field), "The card field is not usable above the drawer.")
         type(typedValue, into: field)
+        // The field's value follows the typing with a delay on a slow machine.
+        _ = wait(timeout: 30) { field.value as? String == typedValue }
         XCTAssertEqual(field.value as? String, typedValue)
 
         // The approved design: with the keyboard up the sheet is behind it, so the person dismisses the keyboard

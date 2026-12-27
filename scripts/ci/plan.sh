@@ -52,12 +52,12 @@ release=false
 # Shard ids are defined in scripts/ci/run-tests.sh. Timeouts: a normal run
 # takes under half of them (job times in docs/CI.md).
 if [[ "$tier" == pr ]]; then
-  matrix='{"include":[{"shard":"unit","name":"Unit tests","timeout":50}]}'
+  matrix='{"include":[{"shard":"unit","name":"Unit tests","timeout":70}]}'
 else
   matrix='{"include":[
-    {"shard":"unit","name":"Unit tests","timeout":50},
-    {"shard":"ui-1","name":"UI tests (1/2)","timeout":50},
-    {"shard":"ui-2","name":"UI tests (2/2)","timeout":50}]}'
+    {"shard":"unit","name":"Unit tests","timeout":70},
+    {"shard":"ui-1","name":"UI tests (1/2)","timeout":70},
+    {"shard":"ui-2","name":"UI tests (2/2)","timeout":70}]}'
 fi
 matrix="$(tr -d '\n' <<<"$matrix" | tr -s ' ')"
 

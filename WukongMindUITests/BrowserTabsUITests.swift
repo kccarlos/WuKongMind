@@ -54,7 +54,7 @@ final class BrowserTabsUITests: DCUITestCase {
         showButton.tap()
 
         let companionHeading = app.webViews.staticTexts["Companion Ferry Schedule"].firstMatch
-        XCTAssertTrue(waitOrDump(companionHeading, timeout: 15, in: app), "Show did not switch the front tab.")
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: Self.webKitLimit, in: app), "Show did not switch the front tab.")
         if usesDrawerLayout(app) {
             let state = drawerState(in: app)
             XCTAssertTrue(wait(timeout: 10) { state.label.contains("detent=medium") }, "Show did not lower the drawer: \(state.label)")
@@ -86,24 +86,24 @@ final class BrowserTabsUITests: DCUITestCase {
         )
 
         let guideHeading = app.webViews.staticTexts["Harbor Ferry Field Guide"].firstMatch
-        XCTAssertTrue(waitOrDump(guideHeading, timeout: 15, in: app), "Initial guide page did not load.")
+        XCTAssertTrue(waitOrDump(guideHeading, timeout: Self.webKitLimit, in: app), "Initial guide page did not load.")
         // A window.open without a user gesture stays blocked.
         XCTAssertFalse(app.webViews.staticTexts["Auto Blocked Window"].exists, "Non-gesture window.open should be blocked.")
 
         let blankLink = app.webViews.links["Open Companion Schedule in New Tab"].firstMatch
-        XCTAssertTrue(waitForHittable(blankLink, timeout: 10))
+        XCTAssertTrue(waitForHittable(blankLink, timeout: 20), "The new-tab link cannot be tapped.")
         blankLink.tap()
         let companionHeading = app.webViews.staticTexts["Companion Ferry Schedule"].firstMatch
-        XCTAssertTrue(waitOrDump(companionHeading, timeout: 15, in: app))
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: Self.webKitLimit, in: app), "The link opened no new tab.")
 
         let popupButton = app.webViews
             .descendants(matching: .any)
             .matching(label(contains: "Open Tariff Reference Window"))
             .firstMatch
-        XCTAssertTrue(waitOrDump(popupButton, timeout: 10, in: app))
+        XCTAssertTrue(waitOrDump(popupButton, timeout: 20, in: app), "The page has no popup button.")
         popupButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let popupHeading = app.webViews.staticTexts["Summer Tariff Reference"].firstMatch
-        XCTAssertTrue(waitOrDump(popupHeading, timeout: 15, in: app))
+        XCTAssertTrue(waitOrDump(popupHeading, timeout: Self.webKitLimit, in: app), "The tapped window.open opened no tab.")
 
         if !usesDrawerLayout(app) {
             XCTAssertTrue(any(app, "aiPanel").exists, "iPad split layout should show Agent panel on a web page.")
@@ -112,39 +112,39 @@ final class BrowserTabsUITests: DCUITestCase {
         // Open the tab overview from the bar's Tabs button.
         tapTabsButton(in: app)
         let overview = any(app, "tabOverview")
-        XCTAssertTrue(waitOrDump(overview, timeout: 10, in: app), "Tab overview did not open.")
+        XCTAssertTrue(waitOrDump(overview, timeout: 20, in: app), "Tab overview did not open.")
 
         if !usesDrawerLayout(app) {
             XCTAssertFalse(any(app, "aiPanel").exists, "iPad Agent panel must hide while the tab overview shows.")
         }
 
         let countLabel = any(app, "tabOverviewCount")
-        XCTAssertTrue(waitOrDump(countLabel, timeout: 5, in: app))
-        XCTAssertEqual(countLabel.label, "3 tabs")
+        XCTAssertTrue(waitOrDump(countLabel, timeout: 20, in: app), "The overview has no tab count.")
+        XCTAssertTrue(wait(timeout: 20) { countLabel.label == "3 tabs" }, "Got \(countLabel.label)")
 
         // One tap on a non-current card (t2) from a fresh overview shows that tab and leaves the overview.
         any(app, "tabOverviewCard-t2").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(waitForGone(overview, timeout: 5), "One tap on a card must leave the overview.")
-        XCTAssertTrue(waitOrDump(companionHeading, timeout: 10, in: app))
+        XCTAssertTrue(waitForGone(overview, timeout: 20), "One tap on a card must leave the overview.")
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: Self.webKitLimit, in: app), "The chosen card's page does not show.")
         tapTabsButton(in: app)
-        XCTAssertTrue(waitOrDump(overview, timeout: 10, in: app), "Tab overview did not reopen.")
+        XCTAssertTrue(waitOrDump(overview, timeout: 20, in: app), "Tab overview did not reopen.")
 
         // Tap `+` (New tab): opens Tab 4 on Home and closes the overview.
         let newTabButton = app.buttons["tabOverviewNewTab"].firstMatch
-        XCTAssertTrue(waitOrDump(newTabButton, timeout: 5, in: app))
+        XCTAssertTrue(waitOrDump(newTabButton, timeout: 20, in: app), "The overview has no New tab button.")
         newTabButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(waitForGone(overview, timeout: 5), "Opening a new tab should zoom into Home.")
+        XCTAssertTrue(waitForGone(overview, timeout: 20), "Opening a new tab should zoom into Home.")
 
         // Reopen the overview: 4 tabs are open (Guide, Companion, Tariff, Home).
         tapTabsButton(in: app)
-        XCTAssertTrue(waitOrDump(overview, timeout: 10, in: app))
-        XCTAssertTrue(wait(timeout: 5) { countLabel.label == "4 tabs" }, "Got \(countLabel.label)")
+        XCTAssertTrue(waitOrDump(overview, timeout: 20, in: app), "Tab overview did not open over Home.")
+        XCTAssertTrue(wait(timeout: 20) { countLabel.label == "4 tabs" }, "Got \(countLabel.label)")
 
         let card1 = any(app, "tabOverviewCard-t1")
         let card2 = any(app, "tabOverviewCard-t2")
         let card3 = any(app, "tabOverviewCard-t3")
         let card4 = any(app, "tabOverviewCard-t4")
-        XCTAssertTrue(card1.exists && card2.exists && card3.exists && card4.exists)
+        XCTAssertTrue(wait(timeout: 20) { card1.exists && card2.exists && card3.exists && card4.exists }, "Not all four cards show.")
         XCTAssertTrue(card1.label.contains("Harbor Ferry Field Guide"), "Got \(card1.label)")
         XCTAssertTrue(card4.label.contains("Home") && card4.label.contains("current tab"), "Got \(card4.label)")
 
@@ -164,50 +164,52 @@ final class BrowserTabsUITests: DCUITestCase {
         // Long-press and drag card1 onto card2 to reorder (`t2` moves before `t1`).
         let startDrag = card1.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let endDrag = card2.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
-        startDrag.press(forDuration: 0.85, thenDragTo: endDrag)
+        // The card must lift before the finger moves, and the other card must see the finger before it lets go.
+        startDrag.press(forDuration: 1.5, thenDragTo: endDrag, withVelocity: .slow, thenHoldForDuration: 1)
         XCTAssertTrue(
-            wait(timeout: 5) { card2.frame.minX < card1.frame.minX },
+            wait(timeout: 20) { card2.frame.minX < card1.frame.minX },
             "Long-press drag should reorder card2 before card1 (card1=\(card1.frame), card2=\(card2.frame))."
         )
 
         // Close card3 via the top-trailing × button.
         tapCardClose(on: card3)
-        XCTAssertTrue(waitForGone(card3, timeout: 5), "Closing card3 with × button should remove it.")
-        XCTAssertTrue(wait(timeout: 5) { countLabel.label == "3 tabs" })
-        XCTAssertTrue(any(app, "tabClosedToast").waitForExistence(timeout: 5))
+        // First, because it goes after 5 s.
+        XCTAssertTrue(any(app, "tabClosedToast").waitForExistence(timeout: 20), "No toast after closing a tab.")
+        XCTAssertTrue(waitForGone(card3, timeout: 20), "Closing card3 with × button should remove it.")
+        XCTAssertTrue(wait(timeout: 20) { countLabel.label == "3 tabs" }, "Got \(countLabel.label)")
 
         // Recently Closed: the row brings card3 back.
         let recentlyClosed = app.buttons["tabOverviewRecentlyClosed"].firstMatch
-        XCTAssertTrue(waitOrDump(recentlyClosed, timeout: 5, in: app), "No Recently Closed button after a close.")
+        XCTAssertTrue(waitOrDump(recentlyClosed, timeout: 20, in: app), "No Recently Closed button after a close.")
         recentlyClosed.tap()
         let row = any(app, "recentlyClosedRow-t3")
-        XCTAssertTrue(waitOrDump(row, timeout: 5, in: app))
+        XCTAssertTrue(waitOrDump(row, timeout: 20, in: app), "Recently Closed does not list the tab.")
         row.tap()
-        XCTAssertTrue(wait(timeout: 5) { card3.exists && countLabel.label == "4 tabs" }, "The row did not reopen the tab.")
+        XCTAssertTrue(wait(timeout: 20) { card3.exists && countLabel.label == "4 tabs" }, "The row did not reopen the tab.")
         tapCardClose(on: card3)
-        XCTAssertTrue(waitForGone(card3, timeout: 5))
+        XCTAssertTrue(waitForGone(card3, timeout: 20), "The reopened tab did not close.")
 
         // Close card4 (Home) by swiping sideways.
         card4.swipeLeft()
-        XCTAssertTrue(waitForGone(card4, timeout: 5), "Swiping card4 sideways should close it.")
-        XCTAssertTrue(wait(timeout: 5) { countLabel.label == "2 tabs" })
+        XCTAssertTrue(waitForGone(card4, timeout: 20), "Swiping card4 sideways should close it.")
+        XCTAssertTrue(wait(timeout: 20) { countLabel.label == "2 tabs" }, "Got \(countLabel.label)")
 
         // Tap card2 (Companion Ferry Schedule) to zoom into it; on iPad the Agent panel returns.
         card2.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(waitForGone(overview, timeout: 5))
-        XCTAssertTrue(waitOrDump(companionHeading, timeout: 10, in: app))
+        XCTAssertTrue(waitForGone(overview, timeout: 20), "A tap on card2 must leave the overview.")
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: Self.webKitLimit, in: app), "The chosen card's page does not show.")
         if !usesDrawerLayout(app) {
-            XCTAssertTrue(waitOrDump(any(app, "aiPanel"), timeout: 5, in: app), "iPad Agent panel must return on the chosen tab.")
+            XCTAssertTrue(waitOrDump(any(app, "aiPanel"), timeout: 20, in: app), "iPad Agent panel must return on the chosen tab.")
         }
 
         // Long-press on the bar's Tabs button: the menu lists the open tabs and switches.
         let tabsButton = app.buttons["browserTabsButton"].firstMatch
-        XCTAssertTrue(waitOrDump(tabsButton, timeout: 10, in: app))
+        XCTAssertTrue(waitOrDump(tabsButton, timeout: 20, in: app), "The bar has no Tabs button.")
         tabsButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.0)
         let guideMenuAction = app.buttons.matching(label(contains: "Harbor Ferry Field Guide")).firstMatch
-        XCTAssertTrue(waitOrDump(guideMenuAction, timeout: 5, in: app), "The long-press menu lists no open tab.")
+        XCTAssertTrue(waitOrDump(guideMenuAction, timeout: 20, in: app), "The long-press menu lists no open tab.")
         guideMenuAction.tap()
-        XCTAssertTrue(waitOrDump(guideHeading, timeout: 10, in: app), "Choosing a tab from the menu must switch to it.")
+        XCTAssertTrue(waitOrDump(guideHeading, timeout: 20, in: app), "Choosing a tab from the menu must switch to it.")
     }
 
 }

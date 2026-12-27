@@ -22,7 +22,7 @@ final class DownloadsUITests: DCUITestCase {
         let server = FixtureWordPressServer()
         try server.start()
         defer { server.stop() }
-        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-reset-downloads", "-dc-open", server.baseURL + "/zoom"])
+        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-reset-downloads", "-ui-test-no-fraud-check", "-dc-open", server.baseURL + "/zoom"])
 
         let link = app.webViews.firstMatch.links["textDownload"]
         XCTAssertTrue(link.waitForExistence(timeout: 30), "The fixture page has no textDownload link.")
@@ -33,7 +33,7 @@ final class DownloadsUITests: DCUITestCase {
         XCTAssertTrue(waitForGone(app.buttons["downloadsDone"], timeout: 10))
         link.tap()
         let toast = app.buttons.matching(identifier: "tabClosedUndoButton").matching(NSPredicate(format: "label BEGINSWITH 'Open'")).firstMatch
-        XCTAssertTrue(toast.waitForExistence(timeout: 20), "No finished toast.")
+        XCTAssertTrue(toast.waitForExistence(timeout: Self.webKitLimit), "No finished toast.")
 
         openDownloads(app)
         let row = report(app)

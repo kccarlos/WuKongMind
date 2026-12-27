@@ -12,6 +12,10 @@ class DCUITestCase: XCTestCase {
     static let forumLatest = "https://meta.discourse.org/latest"
     static let forumHost = "meta.discourse.org"
 
+    /// For what WebKit has to finish first: a page after a launch, a download, the find bar. On the overloaded CI image
+    /// (docs/CI.md) those took 15 to 21 s. A wait ends as soon as its condition holds, so a long limit costs nothing.
+    static let webKitLimit: TimeInterval = 60
+
     /// UI tests launch with animations off (faster, steadier). A suite that
     /// tests an animation overrides this.
     var disablesAnimations: Bool { true }
@@ -111,7 +115,7 @@ class DCUITestCase: XCTestCase {
     func focus(_ field: XCUIElement) {
         let focused = NSPredicate(format: "hasKeyboardFocus == 1")
         field.tap()
-        if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 5) != .completed {
+        if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 30) != .completed {
             XCTFail("The field \(field.identifier.isEmpty ? field.debugDescription : field.identifier) (frame \(field.frame)) never got keyboard focus after a tap at its centre.")
         }
     }

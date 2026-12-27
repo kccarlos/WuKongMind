@@ -928,20 +928,29 @@ final class VoiceToolTests: XCTestCase {
         /// The move returns after at most 200 ms of settling; on a slow runner the
         /// scroll lands later, so wait on the position instead of reading it once.
         func settledY(_ matches: (Double) -> Bool) async throws -> Double {
-            let deadline = Date().addingTimeInterval(10)
+            let deadline = Date().addingTimeInterval(30)
             var y = try await scrollY()
-            while !matches(y), Date() < deadline {
+            while Date() < deadline {
+                if matches(y) {
+                    // A frame made before the scroll can still take it back: count the position only once it is drawn.
+                    try await drawn()
+                    y = try await scrollY()
+                    if matches(y) { break }
+                }
                 try await Task.sleep(nanoseconds: 100_000_000)
                 y = try await scrollY()
             }
             return y
         }
+        /// Returns when WebKit has put the page's present state on screen.
+        func drawn() async throws { _ = try await app.browser.webView.takeSnapshot(configuration: nil) }
         // The page is loaded before its first frame is on screen, and that frame would take a scroll made now back to 0.
         let painted = Date().addingTimeInterval(20)
         while app.browser.webView.scrollView.contentSize.height < 2_000, Date() < painted {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertGreaterThan(app.browser.webView.scrollView.contentSize.height, 2_000, "The page is not laid out on screen.")
+        try await drawn()
         func move(_ action: String) async -> VoiceToolOutcome { await bridge.handle(.init(id: action, name: "browse_move", args: ["action": .string(action)]), eyesFree: false) }
 
         let initialY = try await scrollY()

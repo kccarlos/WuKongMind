@@ -125,14 +125,20 @@ the cause from the uploaded `.xcresult`, fix it, and add the case to
 that never launched ("Lost pending connection"), when no test has run.
 
 **A job that hits its time limit.** The "Tests that ran" step lists what ended and
-the last test that started; the raw log is in the `TestResults-…` artifact.
+the last test that started, and "Last steps of the tests that did not pass" shows
+where each one stopped; the raw log is in the `TestResults-…` artifact.
 First compare "Image" version in the "Set up job" step. On `xcode-27-arm64`
 `20261216.0451.1` a booted simulator keeps the runner overloaded
 ([runner-images #15553](https://github.com/actions/runner-images/issues/15553)):
 "UI tests (1/2)" ran into its 50 minutes on 2026-12-25, while the same commit
 passed the same tests on a Grok cloud Mac in 12. That is a machine fault, not a
 test result: run the shard with `scripts/check-ios-cloud.sh` instead, and do
-not raise the limit.
+not raise the limit. A new simulator starts over 200 system processes there, and
+the load average stays above 400 for minutes, then falls by itself (about 100
+some 13 minutes after the boot, run 52097126669). So each test job waits after the
+boot until the load average is below 40, 18 minutes at most
+(`scripts/ci/wait-until-calm.sh`); the 70-minute limit is the former 50 plus
+that wait. On a calm image the step passes at once.
 
 **Project drift.** The generator creates random object UUIDs each run, so a
 plain `git diff` would always report changes. The check compares the object
@@ -331,6 +337,10 @@ elsewhere without editing YAML:
 gh variable set CI_MACOS_RUNNER -R kccarlos/WuKongMind --body macos-26
 gh variable set CI_XCODE_APP    -R kccarlos/WuKongMind --body /Applications/Xcode_26.6.app
 ```
+
+On 2026-12-26 that fallback no longer compiled the app (run 51991390410): the
+code uses FoundationModels types that Xcode 26.6 does not have, such as
+`PrivateCloudComputeLanguageModel`. Use another image with Xcode 27 instead.
 
 If the configured Xcode is missing, `select-xcode.sh` falls back to the image
 default with a warning.

@@ -108,7 +108,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
 
         let app = launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic"])
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
 
         let title = app.buttons["browserTitle"]
         let pill = app.buttons["browserChromeStrip"]
@@ -213,7 +213,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
         try skipUnlessPhone("The iPhone bar; the split bar is covered by the panel's tests.")
         let app = launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic", "-dc-voice-fake"])
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
         let title = app.buttons["browserTitle"], pill = app.buttons["browserChromeStrip"], ring = app.buttons["aiButton"]
         let atTop: (BarDebugSnapshot) -> Bool = { $0.maxOffsetY > 1500 && $0.isAtRest && $0.progress <= 0.001 }
         let collapsed: (BarDebugSnapshot) -> Bool = { $0.isAtRest && $0.progress >= 0.999 && $0.insetBottom == 0 }
@@ -305,7 +305,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
 
         let app = launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic"])
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
         XCTAssertNotNil(waitForDebug(in: app, timeout: 15) { $0.maxOffsetY > 1500 && $0.isAtRest && $0.insetBottom == 86 })
 
         // 1. Focus top page form field while expanded (`p = 0`): keyboard height must NOT leak into `insetBottom` (stays 86).
@@ -384,7 +384,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
     /// The crawl fixture's page `number` is on screen.
     private func isShown(_ number: Int, in app: XCUIApplication) -> Bool {
         app.webViews.firstMatch.staticTexts.matching(label(contains: "CRAWL-MARKER-0\(number)")).firstMatch
-            .waitForExistence(timeout: 15)
+            .waitForExistence(timeout: Self.webKitLimit)
     }
 
     /// Opens the crawl fixture and taps "Next page" until page `last` shows.
@@ -509,12 +509,12 @@ final class BrowserBarMorphUITests: DCUITestCase {
         let addressField = app.textFields["addressField"]
         XCTAssertTrue(addressField.waitForExistence(timeout: 5))
         addressField.typeText(server.thread101URL + "\n")
-        XCTAssertTrue(webView.staticTexts["Load #1"].waitForExistence(timeout: 15), "Initial thread load did not show Load #1.")
+        XCTAssertTrue(webView.staticTexts["Load #1"].waitForExistence(timeout: Self.webKitLimit), "Initial thread load did not show Load #1.")
         let countBefore = server.requestCount(forPath: "/threads/101")
 
         XCTAssertTrue(waitForBarItem(reload, timeout: 5))
         tapBarItem(reload)
-        XCTAssertTrue(webView.staticTexts["Load #2"].waitForExistence(timeout: 15), "Tapping Reload inside the address field did not reload.")
+        XCTAssertTrue(webView.staticTexts["Load #2"].waitForExistence(timeout: Self.webKitLimit), "Tapping Reload inside the address field did not reload.")
         XCTAssertGreaterThanOrEqual(server.requestCount(forPath: "/threads/101"), countBefore + 1)
     }
 
@@ -551,7 +551,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
             orientation: .landscapeLeft
         )
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
 
         let window = app.windows.firstMatch
         let panel = any(app, "aiPanel")

@@ -442,6 +442,8 @@ final class CloudSyncTests: CloudSyncTestCase {
             let first = try makeDevice(AppSnapshot(sessions: summaries, agentRuns: runs))
             let second = try makeDevice()
             await sync(first, second, first)
+            // A late index diff of the app that goes away still lists the oldest as live and would delete its archive file.
+            for device in [first, second] { await device.app.flushHistoryIndex() }
             // One summary and one answer more on each device: both archive the oldest of each.
             let evicted = try [first, second].map { device -> Device in
                 device.app.flushPendingSaves()

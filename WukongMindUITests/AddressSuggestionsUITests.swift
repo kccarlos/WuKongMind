@@ -84,7 +84,7 @@ final class AddressSuggestionsUITests: DCUITestCase {
         field.typeText("summarize this topic\n")
 
         let consentPage = any(app, "aiConsentPage")
-        XCTAssertTrue(waitOrDump(consentPage, timeout: 10, in: app), "AI consent page must show first when consent is undecided")
+        XCTAssertTrue(waitOrDump(consentPage, timeout: Self.webKitLimit, in: app), "AI consent page must show first when consent is undecided")
         capture("address-ask-agent-consent")
 
         app.buttons["aiConsentAllow"].tap()

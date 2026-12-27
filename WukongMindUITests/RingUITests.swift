@@ -42,7 +42,7 @@ final class RingUITests: DCUITestCase {
         web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
             .press(forDuration: 0.06, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)), withVelocity: .default, thenHoldForDuration: 0.35)
         let pill = app.buttons["browserChromeStrip"]
-        XCTAssertTrue(pill.waitForExistence(timeout: 5))
+        XCTAssertTrue(pill.waitForExistence(timeout: 5), "Scrolling did not leave the pill.")
         pull(pill, by: 60)
         XCTAssertTrue(end.waitForExistence(timeout: 5), "Pulling the pill did not open the chat over voice.")
     }
@@ -52,8 +52,10 @@ final class RingUITests: DCUITestCase {
         let app = launch(page + ["-dc-voice-fake"])
         let ring = app.buttons["aiButton"], band = any(app, "voiceBand")
         XCTAssertTrue(waitForBarItem(ring, timeout: 15))
+        // Before voice starts, which ends by itself: a page still loading does not scroll, and the bar stays whole.
+        XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: Self.webKitLimit), "The page did not load.")
         tapBarItem(ring)
-        XCTAssertTrue(band.waitForExistence(timeout: 10))
+        XCTAssertTrue(band.waitForExistence(timeout: 10), "A tap did not start voice.")
         return (app, band, app.buttons["drawerVoiceEnd"])
     }
 

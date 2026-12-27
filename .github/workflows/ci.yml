@@ -195,6 +195,8 @@ jobs:
         run: |
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false
+      - name: Wait for the simulator's first-boot work
+        run: scripts/ci/wait-until-calm.sh
       - name: Tests
         env:
           DESTINATION: ${{ steps.sim.outputs.destination }}
@@ -207,6 +209,9 @@ jobs:
         # The beautifier hides why xcodebuild exited early; show the raw end.
         if: failure()
         run: tail -n 60 tests.log || true
+      - name: Last steps of the tests that did not pass
+        if: failure() || cancelled()
+        run: scripts/ci/failed-test-steps.sh tests.log
       - name: Test start-up timeline
         # Where the minutes before the first test went. On a fresh simulator
         # WebKit's first launch takes 1-2 min ("GPU process took 95 seconds").

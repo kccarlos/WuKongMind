@@ -67,13 +67,13 @@ final class HomeBookmarksUITests: DCUITestCase {
         XCTAssertTrue(newTab.waitForExistence(timeout: 5))
         let fourthBefore = server.requestCount(forPath: "/threads/102")
         newTab.tap()
-        XCTAssertTrue(wait(timeout: 15) { server.requestCount(forPath: "/threads/102") > fourthBefore },
+        XCTAssertTrue(wait(timeout: Self.webKitLimit) { server.requestCount(forPath: "/threads/102") > fourthBefore },
                       "The new tab did not load the page.")
 
         openForumsHomeFromSwitcher(in: app)
         XCTAssertTrue(reveal(first, in: app))
         let before = server.requestCount(forPath: "/threads/101")
         first.tap()
-        XCTAssertTrue(wait(timeout: 15) { server.requestCount(forPath: "/threads/101") > before }, "The tap did not load the page.")
+        XCTAssertTrue(wait(timeout: Self.webKitLimit) { server.requestCount(forPath: "/threads/101") > before }, "The tap did not load the page.")
     }
 }

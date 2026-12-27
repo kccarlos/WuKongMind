@@ -402,18 +402,16 @@ extension AppModel {
                 if let customOpenURL {
                     tab1.browser.ignoresNavigationFailures = true
                     tab1.browser.load(customOpenURL)
-                } else {
-                    tab1.browser.loadSamplePage(Self.browserAgentFixtureHTML, at: Self.browserAgentFixtureURL)
                 }
                 tab1.agentSession.configureDebugModelClient(BrowserAgentDemoClient(mode: .running))
                 tab1.agentSession.send("Summarize this page")
                 for index in 2...3 {
                     if let bgTab = tabs.openTab(inFront: false) {
+                        // No page otherwise: these runs never end and need none, and four pages loading at once
+                        // stopped the app for minutes on CI.
                         if let customOpenURL {
                             bgTab.browser.ignoresNavigationFailures = true
                             bgTab.browser.load(customOpenURL)
-                        } else {
-                            bgTab.browser.loadSamplePage(Self.browserAgentFixtureHTML, at: Self.browserAgentFixtureURL)
                         }
                         bgTab.agentSession.configureDebugModelClient(BrowserAgentDemoClient(mode: .running))
                         bgTab.agentSession.send("Inspect tab \(index)")
