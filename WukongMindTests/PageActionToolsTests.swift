@@ -346,6 +346,42 @@ final class PageActionToolsTests: XCTestCase {
         XCTAssertTrue(elsewhere.isError)
     }
 
+    /// With "Allow for this task" given for the site, Enter still never sends, and asks where only the page knows what it does.
+    func testAllowForThisTaskCoversNoEnterThatMaySend() async throws {
+        for row in try PageActionCases.load().judges where row.act == "type" && row.submit == true && row.step == nil && !row.leaves {
+            let rig = try await makeRig("<button id=\"t\">Show more</button>", url: row.url)
+            _ = try await perform(rig, "click", answer: .task)
+            try await rig.page.load(row.html + Self.witness, url: row.url)
+            let task = try await call(rig, "type", "id=\"t\"", ["text": .string("Ada"), "submit": .bool(true)])
+            if row.sends == nil, row.grantSite.isEmpty {
+                let card = try await nextCard(rig, row.name)
+                XCTAssertFalse(card.offersGrant, row.name)
+                XCTAssertEqual(card.detail, "Ada", row.name)
+                rig.gate.resolve(card.id, answer: .deny)
+            }
+            let result = try await task.value
+            let events = try await seen(rig)
+            if row.sends != nil { XCTAssertEqual(result.output, PageActionGate.pressSendMessage, row.name) }
+            if row.sends != nil || row.grantSite.isEmpty {
+                XCTAssertEqual(events, [], "\(row.name): nothing may reach the page")
+            } else {
+                XCTAssertTrue(events.contains("keydown"), "\(row.name): the grant covers it: \(result.output)")
+            }
+            rig.page.close()
+        }
+    }
+
+    /// Many a chat shows its send button only once something is typed.
+    func testASendButtonThatAppearsWithTheTextStopsEnter() async throws {
+        let rig = try await makeRig("""
+        <main><div><input id="t" type="search" aria-label="Search" oninput="if (!this.nextSibling) this.after(Object.assign(document.createElement('button'), { textContent: 'Send' }))"></div></main>
+        """)
+        let result = try await perform(rig, "type", "id=\"t\"", ["text": .string("Hello"), "submit": .bool(true)])
+        XCTAssertTrue(result.output.contains("Enter may now send it"), result.output)
+        let events = try await seen(rig)
+        XCTAssertFalse(events.contains("keydown"), "\(events)")
+    }
+
     func testWithAskingOffOnlyOrdinaryActsOnThePagesSiteRunUnasked() async throws {
         let rig = try await makeRig("""
         <button id="t">Show more</button><button id="p">Pay now</button>

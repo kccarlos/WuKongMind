@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AppReply, run } from '../../src/content/ios-page-actions';
 import { describeClickTarget, describeTypeTarget, readPage, resetPageBridgeState } from '../../src/content/page-bridge-core';
 import { type SendFacts, sendFactsOf } from '../../src/content/send-facts';
-import { classifyToolAction } from '../../src/shared/tools/action-class';
+import { classifyToolAction, grantSiteOfCall } from '../../src/shared/tools/action-class';
 import { getBuiltInToolDefinition } from '../../src/shared/tools/tool-definitions';
 
 const table = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../docs/wukongmind/page-action-cases.json'), 'utf8')) as {
@@ -89,6 +89,9 @@ describe('page action cases', () => {
         act === 'click' ? describeClickTarget(target()) : describeTypeTarget(target(), act === 'select_option' || submit === true);
       const known = classifyToolAction(act, { submit }, { pageUrl: url, target: described });
       expect(known).toBe(step ? 'yourStep' : 'write');
+      if (!leaves && !readBeyondPage) {
+        expect(grantSiteOfCall(act, { submit }, [url], { pageUrl: url, target: described }, false)).toBe(grantSite);
+      }
     });
 
     it.each(table.facts.filter(row => !row.browserOnly))('facts: $name', ({ html, target: who, text }) => {

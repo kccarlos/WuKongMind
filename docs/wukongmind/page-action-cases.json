@@ -678,7 +678,7 @@
       "act": "type",
       "url": "https://shop.fixture.local/page",
       "leaves": false,
-      "grantSite": "fixture.local",
+      "grantSite": "",
       "sends": "send",
       "submit": true
     },
@@ -688,7 +688,7 @@
       "act": "type",
       "url": "https://shop.fixture.local/page",
       "leaves": false,
-      "grantSite": "fixture.local",
+      "grantSite": "",
       "sends": "send",
       "submit": true
     },
@@ -698,13 +698,205 @@
       "act": "type",
       "url": "https://shop.fixture.local/page",
       "leaves": false,
-      "grantSite": "fixture.local",
+      "grantSite": "",
       "sends": "send",
       "submit": true
     },
     {
       "name": "Enter in a search area",
       "html": "<form role=\"search\"><textarea id=\"t\" aria-label=\"Search\"></textarea><button>Go</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "submit": true
+    },
+    {
+      "name": "Enter in a one-line message outside a form",
+      "html": "<input id=\"t\" aria-label=\"Message Ada\">",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a one-line message known by its placeholder",
+      "html": "<div><input id=\"t\" placeholder=\"Add a comment…\"></div>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a one-line message known by its name",
+      "html": "<div><input id=\"t\" name=\"chatInput\"></div>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a one-line message in Chinese",
+      "html": "<div><input id=\"t\" placeholder=\"发消息\"></div>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter beside a send button outside a form",
+      "html": "<main><div><div><input id=\"t\" aria-label=\"Say something\"></div><span role=\"button\" tabindex=\"0\" aria-label=\"Send\">➤</span></div></main>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter beside a send button that is hidden until something is typed",
+      "html": "<main><div><input id=\"t\" aria-label=\"Say something\"><button hidden>Send</button></div></main>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a form whose send button is no submit button",
+      "html": "<form><input id=\"t\" aria-label=\"Say something\"><button type=\"button\">Send</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a field that calls itself a search beside a send button",
+      "html": "<main><div><input id=\"t\" type=\"search\" name=\"q\" aria-label=\"Search\"><button>Send</button></div></main>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a message that also calls itself a search",
+      "html": "<div><input id=\"t\" type=\"search\" name=\"search\" aria-label=\"Message Ada\"></div>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a message with suggestions",
+      "html": "<div><input id=\"t\" role=\"combobox\" aria-label=\"Reply to Ada\"></div>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in an editor of one line",
+      "html": "<div><div id=\"t\" contenteditable=\"true\" aria-label=\"Say something\"></div></div>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in an editor with the role of a text box",
+      "html": "<div><div id=\"t\" role=\"textbox\" contenteditable=\"plaintext-only\" aria-label=\"Say something\"></div></div>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a field the page says nothing about",
+      "html": "<div><input id=\"t\" aria-label=\"Say something\"></div>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "submit": true
+    },
+    {
+      "name": "Enter in a field with the role of a text box",
+      "html": "<div><input id=\"t\" role=\"textbox\" aria-label=\"Nickname\"></div>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "submit": true
+    },
+    {
+      "name": "Enter in a form without a button",
+      "html": "<form><input id=\"t\" aria-label=\"Say something\"></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "submit": true
+    },
+    {
+      "name": "Enter in a form whose button has no words",
+      "html": "<form><input id=\"t\" aria-label=\"Say something\"><button>➤</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "",
+      "submit": true
+    },
+    {
+      "name": "Enter in a form whose button says what it does",
+      "html": "<form><input id=\"t\" aria-label=\"Nickname\"><button>Save</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "submit": true
+    },
+    {
+      "name": "Enter in a post code",
+      "html": "<form><input id=\"t\" aria-label=\"Post code\"><button>Check</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "submit": true
+    },
+    {
+      "name": "Enter in a search box outside a form",
+      "html": "<main><div><input id=\"t\" type=\"search\" aria-label=\"Search\"><button>Go</button></div><article><p>Hello</p><button>Reply</button></article></main>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "submit": true
+    },
+    {
+      "name": "Enter in a search through messages",
+      "html": "<div><input id=\"t\" aria-label=\"Search messages\"></div>",
       "act": "type",
       "url": "https://shop.fixture.local/page",
       "leaves": false,

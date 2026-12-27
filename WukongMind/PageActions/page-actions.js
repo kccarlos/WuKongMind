@@ -461,6 +461,11 @@
 	var urlPath = (url) => /^[a-z][\w+.-]*:\/\//i.test(url) && URL.canParse(url) ? new URL(url).pathname : url.split(/[?#]/)[0] ?? "";
 	/** Put ahead of type's target when the page bridge judges the field, or with submit a field of its form, private. */
 	var PRIVATE_FIELD_MARK = "[private field]";
+	/** In a target: Enter there sends a message, or does what only the page's own code knows (enterActOf). Never granted. */
+	var ENTER_MARKS = {
+		send: "[enter sends]",
+		asks: "[enter unknown]"
+	};
 	/**
 	* Identifiers split into words: `_` and `-` as spaces, camelCase and acronym boundaries spaced (`authorize_recurring_charge`,
 	* `confirmPurchase`, `i-agree`), since `_` is a word character and `\bauthorize\b` misses it otherwise. With keepUrls,
@@ -923,11 +928,13 @@
 	* element leads to and every site named in the query or fragment of its URL or element URLs (an open redirect) share
 	* it. '' when the call cannot be granted: no site or two sites; a call that leaves the page (`leavesPageSite`) while its
 	* only visible site is the page's own, since it then goes somewhere unseen (a path or bare-host redirect); script saves
-	* (they outlive the run); run_js that may send off the page; and every call once the task has read another site or tab
+	* (they outlive the run); run_js that may send off the page; an Enter that sends, or whose effect only the page knows
+	* (ENTER_MARKS); and every call once the task has read another site or tab
 	* (what was read there could leave with it, so each such call asks).
 	*/
 	function grantSiteOfCall(toolName, args, targets, context, leavesPageSite) {
 		if (context.readBeyondPage || toolName.startsWith("script_") || toolName === "run_js" && runJsMaySendOffPage(args)) return "";
+		if (Object.values(ENTER_MARKS).some((mark) => context.target?.includes(mark))) return "";
 		const sites = new Set(grantUrlsOfCall(args, targets, context).map((url) => url === "*" ? "" : siteRuleKey(url)));
 		const [site = ""] = sites;
 		if (sites.size !== 1 || isSharedSuffix(site)) return "";
@@ -1601,6 +1608,214 @@
 	new RegExp(String.raw`((?:^|[/\s"'(<[{,;:=])(?:[a-z][a-z0-9+.-]*:|:)\/\/)(?!${WHOLE_REDACTION_MARKER}@)([^/\s?#]+)@`, "gi");
 	var BEARER_TOKEN_CHAR = String.raw`(?:%(?!20|09|0[aAdD])[0-9A-Fa-f]{2}|[A-Za-z0-9._~+/=-])`;
 	new RegExp(String.raw`\b(Bearer(?:\s|\+|%(?:25)*20|%(?:25)*09|%(?:25)*2b)+)${skipRedactedValue(BEARER_TOKEN_CHAR, "", String.raw`(?:${WHOLE_REDACTION_MARKER}|%5BREDACTED(?:_API_KEY|_COOKIE)?%5D)`)}(?:(?:${WHOLE_REDACTION_MARKER})+${BEARER_TOKEN_CHAR}+|${BEARER_TOKEN_CHAR}{6,})`, "gi");
+	// src/content/send-facts.ts
+	var DELETE = /\b(delete|remove|trash|discard|erase|unsend)\b|删除|刪除|移除|撤回/i;
+	var SEND = /\b(send|post|reply|publish|comment|tweet)\b|发送|發送|傳送|送出|发布|發布|發佈|发表|發表|回复|回覆|留言/i;
+	var MESSAGE_BOX = /\b(messages?|msg|repl(?:y|ies)|comments?|chat|dm|tweet|send|publish|post(?!\s*(?:code|al|box|office)))\b|消息|訊息|讯息|私信|私訊|聊天|回复|回覆|留言|评论|評論|发送|發送|傳送|送出|发信|發信|发表|發表|发布|發布|發佈/i;
+	var HOLDS_BACK = /\b(cancel|close|keep|back|preview|draft)\b|取消|关闭|關閉|返回|保留|预览|預覽|草稿/i;
+	var SEARCH = /\bsearch\b|搜索|搜寻|搜尋|查找/i;
+	var DIALOG = "dialog, [role=dialog], [role=alertdialog]";
+	var ITEM = "li, tr, article, [role=listitem], [role=row], [role=article], [role=option], [role=treeitem]";
+	var HEADING = "h1, h2, h3, h4, h5, h6, [role=heading]";
+	var RECIPIENT = /^(to|cc|bcc|recipients?|receivers?|send to|收件人|收件者|抄送|密送|副本|密件副本|发送给|傳送給)\b[\s:：*]*$|^(收件人|收件者|抄送|密送|副本|密件副本|发送给|傳送給)[\s:：*]*$/i;
+	var RECIPIENT_NAME = /^(to|cc|bcc|recipients?|receivers?)$/i;
+	var ADDRESSED = /^(?:(?:send (?:a )?(?:direct )?message to|message|dm|write to|reply(?:ing)? to|send to|email)\s+|(?:回复|回覆|发消息给|傳訊息給|發訊息給|发送给|傳送給)\s*[:：]?\s*)(.+?)[.…\s]*$/i;
+	var NOBODY = /^(this|the|that|these|a|an|your|my|us|all|post|topic|thread|comment|discussion|conversation|message|text|here|此|该|該|这|這|本|主题|主題|帖子|贴子|文章|评论|評論|留言)(?![\p{L}\p{N}])|^(此|该|該|这|這|本|主题|主題|帖子|评论|評論)/iu;
+	var clean = (text) => collapseSpaces(text ?? "");
+	var shownText = (el) => clean(extractVisibleText(el, el.ownerDocument.defaultView));
+	function closest(el, selector) {
+		for (let node = el; node; node = composedParent(node)) if (node.nodeType === 1 && node.matches(selector)) return node;
+		return null;
+	}
+	function* elementsIn(scope) {
+		for (const child of [...scope.shadowRoot?.children ?? [], ...scope.children]) {
+			yield child;
+			if (!isEditableHost(child)) yield* elementsIn(child);
+		}
+	}
+	var isComposer = (el) => isTextField(el) || isEditableHost(el);
+	function controlLabels(el) {
+		const root = el.getRootNode();
+		const ids = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
+		return [
+			...Array.from(el.labels ?? [], (label) => label.textContent),
+			...ids.map((id) => root.getElementById?.(id)?.textContent),
+			el.getAttribute("aria-label"),
+			el.getAttribute("placeholder"),
+			el.getAttribute("data-placeholder"),
+			el.getAttribute("title")
+		].map(clean).filter(Boolean);
+	}
+	var isRecipient = (el) => isComposer(el) && (controlLabels(el).some((label) => RECIPIENT.test(label)) || RECIPIENT_NAME.test(el.getAttribute("name") ?? ""));
+	function recipientsOf(field, scope, fields) {
+		let row = field;
+		const linked = field.getRootNode() === scope.getRootNode() && !scope.contains(field);
+		for (let up = linked ? null : composedParent(row); up && up !== scope && up.nodeType === 1; up = composedParent(up)) {
+			if (fields.some((other) => other !== field && up.contains(other))) break;
+			row = up;
+		}
+		const typed = isTextField(field) ? field.value : "";
+		const around = row === field && isTextField(field) ? "" : shownText(row);
+		const caption = controlLabels(field).find((label) => around.toLowerCase().startsWith(label.toLowerCase())) ?? "";
+		return clean(`${around.slice(caption.length).replace(/^[\s:：*]+/, "")} ${typed}`);
+	}
+	function wordsOf(el) {
+		if (isTextField(el)) return el.value;
+		if (isEditableHost(el)) return el.innerText ?? el.textContent ?? "";
+		const named = (value) => [controlLabels(el)[0], value].filter(Boolean).join(": ");
+		if (el.tagName === "SELECT") return Array.from(el.selectedOptions, (option) => clean(option.textContent)).filter(Boolean).map(named).join("\n");
+		if (el.tagName !== "INPUT") return "";
+		const input = el;
+		if (input.type === "file") return Array.from(input.files ?? [], (file) => file.name).join("\n");
+		return /^(checkbox|radio)$/.test(input.type) && input.checked ? controlLabels(el)[0] ?? input.value : "";
+	}
+	function addressee(text) {
+		const name = clean(ADDRESSED.exec(text)?.[1]);
+		return name && !NOBODY.test(name) ? name : void 0;
+	}
+	function fieldsOf(scope) {
+		const win = scope.ownerDocument.defaultView;
+		const linked = scope.tagName === "FORM" ? formControls(scope).filter((field) => !scope.contains(field)) : [];
+		const shown = [...elementsIn(scope), ...linked].filter((node) => !hasHiddenAncestorOrSelf(node, win));
+		const fields = shown.filter((node) => /^(INPUT|SELECT|TEXTAREA)$/.test(node.tagName) || isEditableHost(node));
+		const recipients = fields.filter(isRecipient);
+		const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot;
+		return {
+			shown,
+			fields,
+			recipients,
+			others: fields.filter((field) => !recipients.includes(field)),
+			unread: shown.some((node) => /^(IFRAME|FRAME|OBJECT|EMBED)$/.test(node.tagName) || !node.shadowRoot && findRoot?.(node))
+		};
+	}
+	function sendFacts(el, scope) {
+		if (!scope) return {
+			target: null,
+			text: null
+		};
+		const { fields, recipients, others, unread } = fieldsOf(scope);
+		const text = others.map(wordsOf).filter((words) => words.trim()).join("\n");
+		const named = recipients.map((field) => recipientsOf(field, scope, fields)).filter(Boolean).join(", ");
+		const heading = scope.querySelector(HEADING);
+		const addressed = new Set([
+			...controlLabels(el),
+			shownText(el),
+			...others.filter(isComposer).flatMap(controlLabels),
+			heading ? shownText(heading) : ""
+		].map(addressee).filter((name) => name !== void 0));
+		return {
+			target: named || (recipients.length === 0 && addressed.size === 1 ? [...addressed][0] ?? "" : "") || null,
+			text: unread || fields.some(isSensitiveField) || !text ? null : text
+		};
+	}
+	function deleteFacts(scope) {
+		if (!scope) return {
+			target: null,
+			text: null
+		};
+		const heading = scope.querySelector(HEADING) ?? scope.querySelector("a[href], strong, b, th");
+		const name = (heading ? shownText(heading) : "") || clean(scope.getAttribute("aria-label"));
+		return {
+			target: (DELETE.test(name) ? /[“"「『](.+)[”"」』]/.exec(name)?.[1] : void 0) || name || null,
+			text: shownText(scope) || null
+		};
+	}
+	function sendScope(el) {
+		const around = closest(el, `form, ${DIALOG}`);
+		const { form } = el;
+		if (form && (!around || around.tagName === "FORM")) return form;
+		if (around) return around;
+		const doc = el.ownerDocument;
+		for (let up = composedParent(el); up && up !== doc.body && up !== doc.documentElement; up = composedParent(up)) if (up.nodeType === 1 && [...elementsIn(up)].some((node) => isComposer(node) && wordsOf(node).trim())) return up;
+		return null;
+	}
+	var wordsOn = (el) => [
+		shownText(el),
+		...controlLabels(el),
+		fieldText(el),
+		el.value ?? ""
+	].join(" ");
+	function deletes(el) {
+		const words = wordsOn(el);
+		if (DELETE.test(words)) return true;
+		const heading = closest(el, DIALOG)?.querySelector(HEADING);
+		return heading ? DELETE.test(shownText(heading)) && !HOLDS_BACK.test(words) : false;
+	}
+	var isSearchBox = (field) => closest(field, "[role=search], [role=searchbox], [type=search], [enterkeyhint=search], [name=q]") !== null || controlLabels(field).some((label) => SEARCH.test(label));
+	var isSearch = (field) => isSearchBox(field) || closest(field, "[role=combobox]") !== null;
+	var isLongField = (el) => el.tagName === "TEXTAREA" || isEditableHost(el);
+	var BUTTON = "button, [role=button], input[type=submit], input[type=image], input[type=button]";
+	var buttonsIn = (box) => [...elementsIn(box)].filter((node) => node.matches(BUTTON));
+	var isSubmit = (el) => /^(submit|image)$/.test(el.type);
+	var captionOf = (el) => clean([
+		el.textContent,
+		...controlLabels(el),
+		el.value ?? ""
+	].join(" "));
+	var isSendButton = (button) => {
+		const words = `${captionOf(button)} ${wordsOn(button)}`;
+		return SEND.test(words) && !SEARCH.test(captionOf(button)) && (isSubmit(button) || !HOLDS_BACK.test(words));
+	};
+	var isMessageBox = (field) => [
+		...controlLabels(field),
+		field.getAttribute("name") ?? "",
+		field.id
+	].map((name) => name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ")).some((name) => MESSAGE_BOX.test(name) && !SEARCH.test(name));
+	function hasSendButton(field, form, search) {
+		if (form && !search) return [...formControls(form).filter((node) => node.matches(BUTTON)), ...buttonsIn(form)].some(isSendButton);
+		const { body } = field.ownerDocument;
+		let levels = search ? 3 : 6;
+		for (let up = composedParent(field); up && levels > 0; up = composedParent(up)) {
+			if (up.nodeType !== 1) continue;
+			const box = up;
+			const own = [...elementsIn(box)].every((node) => node === field || !isComposer(node));
+			if (box !== field.parentElement && (box === body || box.tagName === "HTML" || !own)) return false;
+			const buttons = buttonsIn(box);
+			if (buttons.some(isSendButton)) return true;
+			if (search && buttons.length > 0 || box.matches(`form, article, section, main, aside, header, nav, footer, ${DIALOG}`)) return false;
+			levels -= 1;
+		}
+		return false;
+	}
+	/**
+	* What Enter in a text field may do. 'send': it is a message box, or a send button belongs to it. 'asks': the page's own
+	* code decides, with no form and no button's words to say what; no "Allow for this task" covers that. Undefined: a
+	* search, or a form whose button says what it does.
+	*/
+	function enterActOf(el) {
+		const field = isTextField(el) ? el : closest(el, "[contenteditable]:not([contenteditable=false]), [role=textbox], [role=searchbox]") ?? (el.isContentEditable ? el : null);
+		if (!field) return void 0;
+		const form = field.form ?? closest(field, "form");
+		const search = isSearchBox(field);
+		if (isMessageBox(field) || hasSendButton(field, form, search)) return "send";
+		if (search) return void 0;
+		if (field.tagName !== "INPUT") return "send";
+		return form && formControls(form).some((node) => node.matches(BUTTON) && isSubmit(node) && /\p{L}/u.test(captionOf(node))) ? void 0 : "asks";
+	}
+	/** Whether pressing `el`, or Enter in it, would send what was written or delete something: the app then asks each time. */
+	function sendActOf(el, enter = false) {
+		if (enter) return enterActOf(el) === "send" ? "send" : void 0;
+		const link = closest(el, "a[href]");
+		const opens = link !== null && /^https?:/.test(link.href) && !link.getAttribute("href")?.startsWith("#");
+		if (deletes(el) && !(opens && /^trash$/i.test(shownText(el)))) return "delete";
+		const words = wordsOn(el);
+		const scope = opens || HOLDS_BACK.test(words) ? null : sendScope(el);
+		if (!scope) return void 0;
+		const { others, unread } = fieldsOf(scope);
+		const written = others.filter((field) => isComposer(field) && !isSearch(field) && wordsOf(field).trim());
+		const files = others.some((field) => field.type === "file" && wordsOf(field));
+		if (SEND.test(words)) return written.length > 0 || files || unread ? "send" : void 0;
+		return el.form && isSubmit(el) && written.some(isLongField) ? "send" : void 0;
+	}
+	/** Reads the facts for the button `el`. Changes nothing on the page. */
+	function sendFactsOf(el) {
+		const { host } = el.ownerDocument.location;
+		return {
+			host,
+			...deletes(el) ? deleteFacts(closest(el, DIALOG) ?? closest(el, ITEM)) : sendFacts(el, sendScope(el))
+		};
+	}
+	var sameFacts = (a, b) => a.host === b.host && a.target === b.target && a.text === b.text;
 	var PageBridgeError = class extends Error {
 		code;
 		constructor(code, message, options) {
@@ -3016,11 +3231,14 @@
 		const others = [...new Set(scope)].filter((c) => c !== el && c !== submitter && c.matches(SUBMIT_SCOPE_CONTROLS) && !c.matches("input[type=hidden]"));
 		const judged = [el, ...submitter ? [submitter] : []].map(describeClickTarget);
 		const farText = far.map(describeScopeControl).filter(isStrongPayOrConsentText);
+		const enter = enterActOf(el);
+		const mark = enter ? [ENTER_MARKS[enter]] : [];
 		const text = [
 			...judged,
 			form?.getAttribute("action") ?? "",
 			...others.map(describeScopeControl),
-			...farText
+			...farText,
+			...mark
 		].join(" ");
 		if (text.length > CLICK_TEXT_LIMIT) throw new PageBridgeError("NOT_TARGET", "Key press not sent: the form is too long to check (over 64 KB). Nothing was pressed.");
 		return text;
@@ -3190,6 +3408,7 @@
 			if (isSensitiveField(node) || looksLikeSecretValue(text, fieldText(node))) throw new PageBridgeError("SENSITIVE_FIELD", "This is a password, code, card or other private field or value: the user fills it in. Nothing was typed.");
 			guard?.(node);
 		});
+		const enterBefore = enterActOf(el);
 		const field = isTextField(el) ? el : null;
 		const current = () => field ? field.value : el.textContent ?? "";
 		const room = field && field.maxLength >= 0 ? Math.max(0, field.maxLength - (request.clear ? 0 : current().length)) : text.length;
@@ -3219,6 +3438,7 @@
 		}
 		let submitted = false;
 		let notSubmitted;
+		const enterNow = enterActOf(el);
 		const target = request.submit === true ? describeKeyTarget(el, true) : "";
 		const form = request.submit === true ? `${privateMark(el, true)}${fieldText(el)} ${target.slice(describeClickTarget(el).length)}` : "";
 		if (request.submit === true && cursorStops() !== stopsBefore) notSubmitted = "the user stopped the agent.";
@@ -3227,6 +3447,7 @@
 			pageUrl: watch.href(),
 			target: form
 		})) notSubmitted = "the field or its form now asks for a password, a payment, consent or other private data; the user submits it.";
+		else if (request.submit === true && enterNow && enterNow !== enterBefore && enterBefore !== "send") notSubmitted = "the page changed as the text went in, and Enter may now send it; read the page again and click its button.";
 		else if (request.submit === true) try {
 			({submitted, notSubmitted} = await pressKey({
 				ref: request.ref,
@@ -3544,168 +3765,6 @@
 		view.addEventListener("pagehide", remove);
 		removeTargetOutline = remove;
 	}
-	// src/content/send-facts.ts
-	var DELETE = /\b(delete|remove|trash|discard|erase|unsend)\b|删除|刪除|移除|撤回/i;
-	var SEND = /\b(send|post|reply|publish|comment|tweet)\b|发送|發送|傳送|送出|发布|發布|發佈|发表|發表|回复|回覆|留言/i;
-	var HOLDS_BACK = /\b(cancel|close|keep|back|preview|draft)\b|取消|关闭|關閉|返回|保留|预览|預覽|草稿/i;
-	var SEARCH = /\bsearch\b|搜索|搜寻|搜尋|查找/i;
-	var DIALOG = "dialog, [role=dialog], [role=alertdialog]";
-	var ITEM = "li, tr, article, [role=listitem], [role=row], [role=article], [role=option], [role=treeitem]";
-	var HEADING = "h1, h2, h3, h4, h5, h6, [role=heading]";
-	var RECIPIENT = /^(to|cc|bcc|recipients?|receivers?|send to|收件人|收件者|抄送|密送|副本|密件副本|发送给|傳送給)\b[\s:：*]*$|^(收件人|收件者|抄送|密送|副本|密件副本|发送给|傳送給)[\s:：*]*$/i;
-	var RECIPIENT_NAME = /^(to|cc|bcc|recipients?|receivers?)$/i;
-	var ADDRESSED = /^(?:(?:send (?:a )?(?:direct )?message to|message|dm|write to|reply(?:ing)? to|send to|email)\s+|(?:回复|回覆|发消息给|傳訊息給|發訊息給|发送给|傳送給)\s*[:：]?\s*)(.+?)[.…\s]*$/i;
-	var NOBODY = /^(this|the|that|these|a|an|your|my|us|all|post|topic|thread|comment|discussion|conversation|message|text|here|此|该|該|这|這|本|主题|主題|帖子|贴子|文章|评论|評論|留言)(?![\p{L}\p{N}])|^(此|该|該|这|這|本|主题|主題|帖子|评论|評論)/iu;
-	var clean = (text) => collapseSpaces(text ?? "");
-	var shownText = (el) => clean(extractVisibleText(el, el.ownerDocument.defaultView));
-	function closest(el, selector) {
-		for (let node = el; node; node = composedParent(node)) if (node.nodeType === 1 && node.matches(selector)) return node;
-		return null;
-	}
-	function* elementsIn(scope) {
-		for (const child of [...scope.shadowRoot?.children ?? [], ...scope.children]) {
-			yield child;
-			if (!isEditableHost(child)) yield* elementsIn(child);
-		}
-	}
-	var isComposer = (el) => isTextField(el) || isEditableHost(el);
-	function controlLabels(el) {
-		const root = el.getRootNode();
-		const ids = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
-		return [
-			...Array.from(el.labels ?? [], (label) => label.textContent),
-			...ids.map((id) => root.getElementById?.(id)?.textContent),
-			el.getAttribute("aria-label"),
-			el.getAttribute("placeholder"),
-			el.getAttribute("data-placeholder"),
-			el.getAttribute("title")
-		].map(clean).filter(Boolean);
-	}
-	var isRecipient = (el) => isComposer(el) && (controlLabels(el).some((label) => RECIPIENT.test(label)) || RECIPIENT_NAME.test(el.getAttribute("name") ?? ""));
-	function recipientsOf(field, scope, fields) {
-		let row = field;
-		const linked = field.getRootNode() === scope.getRootNode() && !scope.contains(field);
-		for (let up = linked ? null : composedParent(row); up && up !== scope && up.nodeType === 1; up = composedParent(up)) {
-			if (fields.some((other) => other !== field && up.contains(other))) break;
-			row = up;
-		}
-		const typed = isTextField(field) ? field.value : "";
-		const around = row === field && isTextField(field) ? "" : shownText(row);
-		const caption = controlLabels(field).find((label) => around.toLowerCase().startsWith(label.toLowerCase())) ?? "";
-		return clean(`${around.slice(caption.length).replace(/^[\s:：*]+/, "")} ${typed}`);
-	}
-	function wordsOf(el) {
-		if (isTextField(el)) return el.value;
-		if (isEditableHost(el)) return el.innerText ?? el.textContent ?? "";
-		const named = (value) => [controlLabels(el)[0], value].filter(Boolean).join(": ");
-		if (el.tagName === "SELECT") return Array.from(el.selectedOptions, (option) => clean(option.textContent)).filter(Boolean).map(named).join("\n");
-		if (el.tagName !== "INPUT") return "";
-		const input = el;
-		if (input.type === "file") return Array.from(input.files ?? [], (file) => file.name).join("\n");
-		return /^(checkbox|radio)$/.test(input.type) && input.checked ? controlLabels(el)[0] ?? input.value : "";
-	}
-	function addressee(text) {
-		const name = clean(ADDRESSED.exec(text)?.[1]);
-		return name && !NOBODY.test(name) ? name : void 0;
-	}
-	function fieldsOf(scope) {
-		const win = scope.ownerDocument.defaultView;
-		const linked = scope.tagName === "FORM" ? formControls(scope).filter((field) => !scope.contains(field)) : [];
-		const shown = [...elementsIn(scope), ...linked].filter((node) => !hasHiddenAncestorOrSelf(node, win));
-		const fields = shown.filter((node) => /^(INPUT|SELECT|TEXTAREA)$/.test(node.tagName) || isEditableHost(node));
-		const recipients = fields.filter(isRecipient);
-		const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot;
-		return {
-			shown,
-			fields,
-			recipients,
-			others: fields.filter((field) => !recipients.includes(field)),
-			unread: shown.some((node) => /^(IFRAME|FRAME|OBJECT|EMBED)$/.test(node.tagName) || !node.shadowRoot && findRoot?.(node))
-		};
-	}
-	function sendFacts(el, scope) {
-		if (!scope) return {
-			target: null,
-			text: null
-		};
-		const { fields, recipients, others, unread } = fieldsOf(scope);
-		const text = others.map(wordsOf).filter((words) => words.trim()).join("\n");
-		const named = recipients.map((field) => recipientsOf(field, scope, fields)).filter(Boolean).join(", ");
-		const heading = scope.querySelector(HEADING);
-		const addressed = new Set([
-			...controlLabels(el),
-			shownText(el),
-			...others.filter(isComposer).flatMap(controlLabels),
-			heading ? shownText(heading) : ""
-		].map(addressee).filter((name) => name !== void 0));
-		return {
-			target: named || (recipients.length === 0 && addressed.size === 1 ? [...addressed][0] ?? "" : "") || null,
-			text: unread || fields.some(isSensitiveField) || !text ? null : text
-		};
-	}
-	function deleteFacts(scope) {
-		if (!scope) return {
-			target: null,
-			text: null
-		};
-		const heading = scope.querySelector(HEADING) ?? scope.querySelector("a[href], strong, b, th");
-		const name = (heading ? shownText(heading) : "") || clean(scope.getAttribute("aria-label"));
-		return {
-			target: (DELETE.test(name) ? /[“"「『](.+)[”"」』]/.exec(name)?.[1] : void 0) || name || null,
-			text: shownText(scope) || null
-		};
-	}
-	function sendScope(el) {
-		const around = closest(el, `form, ${DIALOG}`);
-		const { form } = el;
-		if (form && (!around || around.tagName === "FORM")) return form;
-		if (around) return around;
-		const doc = el.ownerDocument;
-		for (let up = composedParent(el); up && up !== doc.body && up !== doc.documentElement; up = composedParent(up)) if (up.nodeType === 1 && [...elementsIn(up)].some((node) => isComposer(node) && wordsOf(node).trim())) return up;
-		return null;
-	}
-	var wordsOn = (el) => [
-		shownText(el),
-		...controlLabels(el),
-		fieldText(el),
-		el.value ?? ""
-	].join(" ");
-	function deletes(el) {
-		const words = wordsOn(el);
-		if (DELETE.test(words)) return true;
-		const heading = closest(el, DIALOG)?.querySelector(HEADING);
-		return heading ? DELETE.test(shownText(heading)) && !HOLDS_BACK.test(words) : false;
-	}
-	var isSearch = (field) => closest(field, "[role=search], [role=searchbox], [role=combobox], [type=search], [enterkeyhint=search], [name=q]") !== null || controlLabels(field).some((label) => SEARCH.test(label));
-	var isLongField = (el) => el.tagName === "TEXTAREA" || isEditableHost(el);
-	/** Whether pressing `el`, or Enter in it, would send what was written or delete something: the app then asks each time. */
-	function sendActOf(el, enter = false) {
-		if (enter) {
-			if (isSearch(el)) return void 0;
-			const buttons = formControls(el.form).filter((node) => /^(BUTTON|INPUT)$/.test(node.tagName) && node !== el);
-			return isLongField(el) || buttons.some((button) => /^(submit|image)$/.test(button.type) && SEND.test(wordsOn(button))) ? "send" : void 0;
-		}
-		const link = closest(el, "a[href]");
-		const opens = link !== null && /^https?:/.test(link.href) && !link.getAttribute("href")?.startsWith("#");
-		if (deletes(el) && !(opens && /^trash$/i.test(shownText(el)))) return "delete";
-		const words = wordsOn(el);
-		const scope = opens || HOLDS_BACK.test(words) ? null : sendScope(el);
-		if (!scope) return void 0;
-		const { others, unread } = fieldsOf(scope);
-		const written = others.filter((field) => isComposer(field) && !isSearch(field) && wordsOf(field).trim());
-		const files = others.some((field) => field.type === "file" && wordsOf(field));
-		if (SEND.test(words)) return written.length > 0 || files || unread ? "send" : void 0;
-		return el.form && /^(submit|image)$/.test(el.type) && written.some(isLongField) ? "send" : void 0;
-	}
-	/** Reads the facts for the button `el`. Changes nothing on the page. */
-	function sendFactsOf(el) {
-		const { host } = el.ownerDocument.location;
-		return {
-			host,
-			...deletes(el) ? deleteFacts(closest(el, DIALOG) ?? closest(el, ITEM)) : sendFacts(el, sendScope(el))
-		};
-	}
-	var sameFacts = (a, b) => a.host === b.host && a.target === b.target && a.text === b.text;
 	// src/content/ios-page-actions.ts
 	var APP_PRIVATE_WORDS = /\b((api|private|secret|access) ?key|passphrase|recovery ?code)\d*\b|(?<!page ?)(tokens?|secrets?|otp|cvv|cvc|ssn)\d*\b/;
 	var elementOf = ({ ref, scope }) => resolveRef(ref, String(scope ?? ""), document);

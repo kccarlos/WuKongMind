@@ -86,6 +86,9 @@ const urlPath = (url: string): string =>
 /** Put ahead of type's target when the page bridge judges the field, or with submit a field of its form, private. */
 export const PRIVATE_FIELD_MARK = '[private field]';
 
+/** In a target: Enter there sends a message, or does what only the page's own code knows (enterActOf). Never granted. */
+export const ENTER_MARKS = { send: '[enter sends]', asks: '[enter unknown]' } as const;
+
 /**
  * Identifiers split into words: `_` and `-` as spaces, camelCase and acronym boundaries spaced (`authorize_recurring_charge`,
  * `confirmPurchase`, `i-agree`), since `_` is a word character and `\bauthorize\b` misses it otherwise. With keepUrls,
@@ -870,7 +873,8 @@ export function taskGrantKeyKind(toolName: string): TaskGrantKind {
  * element leads to and every site named in the query or fragment of its URL or element URLs (an open redirect) share
  * it. '' when the call cannot be granted: no site or two sites; a call that leaves the page (`leavesPageSite`) while its
  * only visible site is the page's own, since it then goes somewhere unseen (a path or bare-host redirect); script saves
- * (they outlive the run); run_js that may send off the page; and every call once the task has read another site or tab
+ * (they outlive the run); run_js that may send off the page; an Enter that sends, or whose effect only the page knows
+ * (ENTER_MARKS); and every call once the task has read another site or tab
  * (what was read there could leave with it, so each such call asks).
  */
 export function grantSiteOfCall(
@@ -881,6 +885,9 @@ export function grantSiteOfCall(
   leavesPageSite: boolean
 ): string {
   if (context.readBeyondPage || toolName.startsWith('script_') || (toolName === 'run_js' && runJsMaySendOffPage(args))) {
+    return '';
+  }
+  if (Object.values(ENTER_MARKS).some(mark => context.target?.includes(mark))) {
     return '';
   }
   const sites = new Set(grantUrlsOfCall(args, targets, context).map(url => (url === EVERY_SITE ? '' : siteRuleKey(url))));

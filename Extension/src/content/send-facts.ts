@@ -27,6 +27,9 @@ export interface SendFacts {
 const DELETE = /\b(delete|remove|trash|discard|erase|unsend)\b|删除|刪除|移除|撤回/i;
 // The words on a button that sends what was written, in the languages the app speaks.
 const SEND = /\b(send|post|reply|publish|comment|tweet)\b|发送|發送|傳送|送出|发布|發布|發佈|发表|發表|回复|回覆|留言/i;
+// The same words on a field, and what a message box is called: "Message Ada", "Add a comment".
+const MESSAGE_BOX =
+  /\b(messages?|msg|repl(?:y|ies)|comments?|chat|dm|tweet|send|publish|post(?!\s*(?:code|al|box|office)))\b|消息|訊息|讯息|私信|私訊|聊天|回复|回覆|留言|评论|評論|发送|發送|傳送|送出|发信|發信|发表|發表|发布|發布|發佈/i;
 const HOLDS_BACK = /\b(cancel|close|keep|back|preview|draft)\b|取消|关闭|關閉|返回|保留|预览|預覽|草稿/i;
 const SEARCH = /\bsearch\b|搜索|搜寻|搜尋|查找/i;
 const DIALOG = 'dialog, [role=dialog], [role=alertdialog]';
@@ -202,22 +205,73 @@ function deletes(el: Element): boolean {
   return heading ? DELETE.test(shownText(heading)) && !HOLDS_BACK.test(words) : false;
 }
 
-const isSearch = (field: Element): boolean =>
-  closest(field, '[role=search], [role=searchbox], [role=combobox], [type=search], [enterkeyhint=search], [name=q]') !== null
+const isSearchBox = (field: Element): boolean =>
+  closest(field, '[role=search], [role=searchbox], [type=search], [enterkeyhint=search], [name=q]') !== null
   || controlLabels(field).some(label => SEARCH.test(label));
+const isSearch = (field: Element): boolean => isSearchBox(field) || closest(field, '[role=combobox]') !== null;
 
 const isLongField = (el: Element): boolean => el.tagName === 'TEXTAREA' || isEditableHost(el);
 
+const BUTTON = 'button, [role=button], input[type=submit], input[type=image], input[type=button]';
+const buttonsIn = (box: Element): Element[] => [...elementsIn(box)].filter(node => node.matches(BUTTON));
+const isSubmit = (el: Element): boolean => /^(submit|image)$/.test((el as HTMLButtonElement).type);
+const captionOf = (el: Element): string => clean([el.textContent, ...controlLabels(el), (el as HTMLInputElement).value ?? ''].join(' '));
+
+// Hidden ones count: many a chat shows its send button only once something is typed.
+const isSendButton = (button: Element): boolean => {
+  const words = `${captionOf(button)} ${wordsOn(button)}`;
+  return SEND.test(words) && !SEARCH.test(captionOf(button)) && (isSubmit(button) || !HOLDS_BACK.test(words));
+};
+
+// "Message Ada" by any of its names. "Search messages" is a search; a message box with a second name "search" is not.
+const isMessageBox = (field: Element): boolean =>
+  [...controlLabels(field), field.getAttribute('name') ?? '', field.id]
+    .map(name => name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' '))
+    .some(name => MESSAGE_BOX.test(name) && !SEARCH.test(name));
+
+// Whether a send button belongs to the field: one of its form's, else one in the boxes around it. A search box looks
+// only at the nearest buttons: a page of posts has a "Reply" everywhere.
+function hasSendButton(field: Element, form: HTMLFormElement | null, search: boolean): boolean {
+  if (form && !search) return [...formControls(form).filter(node => node.matches(BUTTON)), ...buttonsIn(form)].some(isSendButton);
+  const { body } = field.ownerDocument;
+  let levels = search ? 3 : 6;
+  for (let up = composedParent(field); up && levels > 0; up = composedParent(up)) {
+    if (up.nodeType !== 1) continue;
+    const box = up as Element;
+    const own = [...elementsIn(box)].every(node => node === field || !isComposer(node));
+    if (box !== field.parentElement && (box === body || box.tagName === 'HTML' || !own)) return false;
+    const buttons = buttonsIn(box);
+    if (buttons.some(isSendButton)) return true;
+    if ((search && buttons.length > 0) || box.matches(`form, article, section, main, aside, header, nav, footer, ${DIALOG}`)) return false;
+    levels -= 1;
+  }
+  return false;
+}
+
+/**
+ * What Enter in a text field may do. 'send': it is a message box, or a send button belongs to it. 'asks': the page's own
+ * code decides, with no form and no button's words to say what; no "Allow for this task" covers that. Undefined: a
+ * search, or a form whose button says what it does.
+ */
+export function enterActOf(el: Element): 'send' | 'asks' | undefined {
+  // The Agent may point at a paragraph inside an editor.
+  const field = isTextField(el)
+    ? el
+    : (closest(el, '[contenteditable]:not([contenteditable=false]), [role=textbox], [role=searchbox]')
+      ?? ((el as HTMLElement).isContentEditable ? el : null));
+  if (!field) return undefined;
+  const form = ((field as HTMLInputElement).form ?? closest(field, 'form')) as HTMLFormElement | null;
+  const search = isSearchBox(field);
+  if (isMessageBox(field) || hasSendButton(field, form, search)) return 'send';
+  if (search) return undefined;
+  if (field.tagName !== 'INPUT') return 'send';
+  const says = form && formControls(form).some(node => node.matches(BUTTON) && isSubmit(node) && /\p{L}/u.test(captionOf(node)));
+  return says ? undefined : 'asks';
+}
+
 /** Whether pressing `el`, or Enter in it, would send what was written or delete something: the app then asks each time. */
 export function sendActOf(el: Element, enter = false): 'send' | 'delete' | undefined {
-  if (enter) {
-    if (isSearch(el)) return undefined;
-    const buttons = formControls((el as HTMLInputElement).form).filter(node => /^(BUTTON|INPUT)$/.test(node.tagName) && node !== el);
-    return isLongField(el)
-      || buttons.some(button => /^(submit|image)$/.test((button as HTMLButtonElement).type) && SEND.test(wordsOn(button)))
-      ? 'send'
-      : undefined;
-  }
+  if (enter) return enterActOf(el) === 'send' ? 'send' : undefined;
   const link = closest(el, 'a[href]') as HTMLAnchorElement | null;
   const opens = link !== null && /^https?:/.test(link.href) && !link.getAttribute('href')?.startsWith('#');
   // A folder named "Trash" is a place to go to.
@@ -229,7 +283,7 @@ export function sendActOf(el: Element, enter = false): 'send' | 'delete' | undef
   const written = others.filter(field => isComposer(field) && !isSearch(field) && wordsOf(field).trim());
   const files = others.some(field => (field as HTMLInputElement).type === 'file' && wordsOf(field));
   if (SEND.test(words)) return written.length > 0 || files || unread ? 'send' : undefined;
-  const submits = (el as HTMLButtonElement).form && /^(submit|image)$/.test((el as HTMLButtonElement).type);
+  const submits = (el as HTMLButtonElement).form && isSubmit(el);
   return submits && written.some(isLongField) ? 'send' : undefined;
 }
 

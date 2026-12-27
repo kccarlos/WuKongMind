@@ -2,6 +2,7 @@
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
 import {
+  ENTER_MARKS,
   isCheckoutCommitText,
   isSensitiveFieldText,
   isStrongPayOrConsentText,
@@ -55,6 +56,7 @@ import {
   stopAgentCursor
 } from './agent-cursor';
 import { clearNetworkLogViaBridge, queryNetworkLogFromBridge, queryPageErrorCountFromBridge } from './network-hook-core';
+import { enterActOf } from './send-facts';
 
 export const DEFAULT_STRUCTURE_MAX_CHARS = 12_000;
 export const DEFAULT_TEXT_MAX_CHARS = 20_000;
@@ -2624,7 +2626,9 @@ export function describeKeyTarget(el: Element, submit: boolean): string {
   );
   const judged = [el, ...(submitter ? [submitter] : [])].map(describeClickTarget);
   const farText = far.map(describeScopeControl).filter(isStrongPayOrConsentText);
-  const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl), ...farText].join(' ');
+  const enter = enterActOf(el);
+  const mark = enter ? [ENTER_MARKS[enter]] : [];
+  const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl), ...farText, ...mark].join(' ');
   if (text.length > CLICK_TEXT_LIMIT) {
     throw new PageBridgeError('NOT_TARGET', 'Key press not sent: the form is too long to check (over 64 KB). Nothing was pressed.');
   }
@@ -2819,6 +2823,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document, gu
     }
     guard?.(node);
   });
+  const enterBefore = enterActOf(el);
   const field = isTextField(el) ? el : null;
   const current = (): string => (field ? field.value : (el.textContent ?? ''));
   // A person cannot type past maxLength but the value setter can, so the text is cut there (never inside a surrogate
@@ -2871,6 +2876,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document, gu
   // page's current URL and without the field's own value or text: its labels and attributes, the form and the submitter.
   let submitted = false;
   let notSubmitted: string | undefined;
+  const enterNow = enterActOf(el);
   const target = request.submit === true ? describeKeyTarget(el, true) : '';
   const form = request.submit === true ? `${privateMark(el, true)}${fieldText(el)} ${target.slice(describeClickTarget(el).length)}` : '';
   if (request.submit === true && cursorStops() !== stopsBefore) {
@@ -2879,6 +2885,9 @@ export async function typeRef(request: TypeRequest, doc: Document = document, gu
     notSubmitted = 'the text was cut at maxLength, so the field does not hold what was asked.';
   } else if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: watch.href(), target: form })) {
     notSubmitted = 'the field or its form now asks for a password, a payment, consent or other private data; the user submits it.';
+  } else if (request.submit === true && enterNow && enterNow !== enterBefore && enterBefore !== 'send') {
+    // Many a chat shows its send button only now. What was judged before the text went in did not know that.
+    notSubmitted = 'the page changed as the text went in, and Enter may now send it; read the page again and click its button.';
   } else if (request.submit === true) {
     try {
       ({ submitted, notSubmitted } = await pressKey({ ref: request.ref, scope: request.scope, target, key: 'Enter' }, doc));
