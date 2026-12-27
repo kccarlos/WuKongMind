@@ -125,7 +125,7 @@ final class BrowserTabsUITests: DCUITestCase {
         // One tap on a non-current card (t2) from a fresh overview shows that tab and leaves the overview.
         any(app, "tabOverviewCard-t2").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(waitForGone(overview, timeout: 20), "One tap on a card must leave the overview.")
-        XCTAssertTrue(waitOrDump(companionHeading, timeout: 20, in: app), "The chosen card's page does not show.")
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: Self.webKitLimit, in: app), "The chosen card's page does not show.")
         tapTabsButton(in: app)
         XCTAssertTrue(waitOrDump(overview, timeout: 20, in: app), "Tab overview did not reopen.")
 
@@ -197,7 +197,7 @@ final class BrowserTabsUITests: DCUITestCase {
         // Tap card2 (Companion Ferry Schedule) to zoom into it; on iPad the Agent panel returns.
         card2.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(waitForGone(overview, timeout: 20), "A tap on card2 must leave the overview.")
-        XCTAssertTrue(waitOrDump(companionHeading, timeout: 20, in: app), "The chosen card's page does not show.")
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: Self.webKitLimit, in: app), "The chosen card's page does not show.")
         if !usesDrawerLayout(app) {
             XCTAssertTrue(waitOrDump(any(app, "aiPanel"), timeout: 20, in: app), "iPad Agent panel must return on the chosen tab.")
         }
