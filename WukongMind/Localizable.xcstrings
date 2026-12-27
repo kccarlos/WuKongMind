@@ -2652,6 +2652,23 @@
         }
       }
     },
+    "Agent called %@" : {
+      "comment" : "VoiceOver, developer mode: a tool call of the Agent in the background; the placeholder is the tool's code name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台调用了 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "後台呼叫了 %@"
+          }
+        }
+      }
+    },
     "All Bookmarks" : {
       "comment" : "Home Bookmarks: the link to the whole list",
       "localizations" : {
@@ -5075,6 +5092,23 @@
         }
       }
     },
+    "Briefing from the Agent" : {
+      "comment" : "Voice model log: kind of entry, sent to the model",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台的汇报"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "後台的回報"
+          }
+        }
+      }
+    },
     "Broken" : {
       "comment" : "Learning log event\nSite inspector: a learned reader that failed",
       "localizations" : {
@@ -5573,6 +5607,23 @@
         }
       }
     },
+    "Connected: a new conversation" : {
+      "comment" : "Voice model log: kind of entry",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已连接：新的对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已連線：新的對話"
+          }
+        }
+      }
+    },
     "Continued" : {
       "comment" : "Agent turn note under a turn that hit the step limit and was continued",
       "localizations" : {
@@ -5602,6 +5653,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cookie 和網站資料"
+          }
+        }
+      }
+    },
+    "Copy %@" : {
+      "comment" : "Voice model log: copies one entry; the placeholder is what kind of entry it is",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷貝「%@」"
+          }
+        }
+      }
+    },
+    "Copy all" : {
+      "comment" : "Voice model log: copies the whole log as text",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部复制"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部拷貝"
           }
         }
       }
@@ -6354,6 +6439,74 @@
       },
       "comment" : "Keep history option"
     },
+    "Heard from you" : {
+      "comment" : "Voice model log: kind of entry, the transcript of the user's speech",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听到你说"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聽到你說"
+          }
+        }
+      }
+    },
+    "Held back" : {
+      "comment" : "Developer mode: the app did not run this tool call of the voice model",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拦下"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已攔下"
+          }
+        }
+      }
+    },
+    "Held back by the app: it was asking the user to confirm something." : {
+      "comment" : "Developer mode: why a tool call of the voice model was not run",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 拦下了它：当时正在请你确认一件事。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 攔下了它：當時正在請你確認一件事。"
+          }
+        }
+      }
+    },
+    "Held back by the app: the user had not said anything yet." : {
+      "comment" : "Developer mode: why a tool call of the voice model was not run",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 拦下了它：你还没有说过话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 攔下了它：你還沒有說過話。"
+          }
+        }
+      }
+    },
     "Held back. Nothing was done." : {
       "comment" : "Toast after the user held back a send or a delete in the last seconds",
       "localizations" : {
@@ -6483,6 +6636,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此操作無法復原。"
+          }
+        }
+      }
+    },
+    "It went out before developer mode was switched on." : {
+      "comment" : "Voice model log: why the set-up is not there",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它在开发者模式打开之前就发出去了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它在開發者模式開啟之前就傳出去了。"
           }
         }
       }
@@ -6653,6 +6823,23 @@
         }
       }
     },
+    "Log" : {
+      "comment" : "Voice model log: section with everything sent and received",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記錄"
+          }
+        }
+      }
+    },
     "Making PDF…" : {
       "comment" : "Pill over the page while a PDF is being made; also read aloud by VoiceOver",
       "localizations" : {
@@ -6717,6 +6904,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聽錯了，改"
+          }
+        }
+      }
+    },
+    "No result" : {
+      "comment" : "Developer mode: a tool call of the voice model whose result never went back",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有结果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有結果"
+          }
+        }
+      }
+    },
+    "No result sent yet" : {
+      "comment" : "Developer mode: a tool call of the voice model",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有发回结果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有傳回結果"
+          }
+        }
+      }
+    },
+    "No result was sent: the connection had closed." : {
+      "comment" : "Developer mode: a tool call of the voice model",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有发回结果：连接已经断开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有傳回結果：連線已經中斷。"
+          }
+        }
+      }
+    },
+    "No result was sent: the model took the call back." : {
+      "comment" : "Developer mode: a tool call of the voice model",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有发回结果：模型撤回了这次调用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有傳回結果：模型撤回了這次呼叫。"
+          }
+        }
+      }
+    },
+    "Note from the app" : {
+      "comment" : "Voice model log: kind of entry, sent to the model",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 的提示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 的提示"
+          }
+        }
+      }
+    },
+    "Note: the page" : {
+      "comment" : "Voice model log: kind of entry, sent silently to the model",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示：当前网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示：目前網頁"
+          }
+        }
+      }
+    },
+    "Note: the post in front of you" : {
+      "comment" : "Voice model log: kind of entry, sent silently to the model",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示：你正在看的帖子"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示：你正在看的貼文"
+          }
+        }
+      }
+    },
+    "Note: your typed chat" : {
+      "comment" : "Voice model log: kind of entry, sent silently to the model",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示：你打字的聊天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示：你打字的聊天"
           }
         }
       }
@@ -6905,6 +7228,23 @@
         }
       }
     },
+    "Reminder from the app" : {
+      "comment" : "Voice model log: kind of entry, sent when the model forgot to say something",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 的提醒"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 的提醒"
+          }
+        }
+      }
+    },
     "Request Desktop Site" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7039,6 +7379,40 @@
         }
       }
     },
+    "Result sent to the model at %@" : {
+      "comment" : "Developer mode: when the result of a tool call went back to the voice model; the placeholder is a time",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结果于 %@ 发给模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果於 %@ 傳給模型"
+          }
+        }
+      }
+    },
+    "Resumed: the model still knows the conversation" : {
+      "comment" : "Voice model log: kind of entry, after a reconnect",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已接上：模型还记得之前的对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已接上：模型還記得之前的對話"
+          }
+        }
+      }
+    },
     "Retried" : {
       "comment" : "Agent turn note under a failed turn the person has tried again",
       "localizations" : {
@@ -7052,6 +7426,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已重試"
+          }
+        }
+      }
+    },
+    "Running" : {
+      "comment" : "Developer mode: a tool call of the voice model that is under way",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行中"
           }
         }
       }
@@ -7153,6 +7544,302 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "五秒後傳送"
+          }
+        }
+      }
+    },
+    "Set-up" : {
+      "comment" : "Voice model log: section with the instructions and tools the model was given",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "初始设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "初始設定"
+          }
+        }
+      }
+    },
+    "Show raw requests, tokens per step, what the voice model does, and task export" : {
+      "comment" : "Settings › Agent subtitle for Developer mode",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示原始请求、每步词元数、语音模型做了什么，以及任务导出"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示原始請求、每步詞元數、語音模型做了什麼，以及任務匯出"
+          }
+        }
+      }
+    },
+    "Show the Agent’s run" : {
+      "comment" : "Developer mode: button in an opened hand-off of the voice model; scrolls to the run it started",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看后台的这次运行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看後台的這次執行"
+          }
+        }
+      }
+    },
+    "Started afresh: the model knows only what comes after this" : {
+      "comment" : "Voice model log: kind of entry, after a reconnect",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新开始：模型只知道这之后的内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新開始：模型只知道這之後的內容"
+          }
+        }
+      }
+    },
+    "The model said" : {
+      "comment" : "Voice model log: kind of entry, the transcript of the model's speech",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型说"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型說"
+          }
+        }
+      }
+    },
+    "The oldest entries made room for newer ones (%lld)." : {
+      "comment" : "Voice model log: the log is limited; the placeholder is how many entries are gone",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最早的记录已经让位给新的（%lld 条）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最早的記錄已經讓位給新的（%lld 則）。"
+          }
+        }
+      }
+    },
+    "This is no longer kept." : {
+      "comment" : "Voice model log: the conversation was dropped, or developer mode was switched off",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这段记录已经不在了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這段記錄已經不在了。"
+          }
+        }
+      }
+    },
+    "This is what was sent and received. Google shortens long conversations itself (from %@ tokens on), so the model may no longer remember all of it." : {
+      "comment" : "Voice model log: above the entries; the placeholder is a number",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里是实际发出和收到的内容。对话太长时 Google 会自己缩短（从 %@ 个词元起），所以模型不一定还全都记得。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡是實際傳出和收到的內容。對話太長時 Google 會自己縮短（從 %@ 個詞元起），所以模型不一定還全都記得。"
+          }
+        }
+      }
+    },
+    "Tool call" : {
+      "comment" : "Voice model log: kind of entry",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具调用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具呼叫"
+          }
+        }
+      }
+    },
+    "Tool result" : {
+      "comment" : "Voice model log: kind of entry",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具结果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具結果"
+          }
+        }
+      }
+    },
+    "Tools (%lld)" : {
+      "comment" : "Voice model log: part of the set-up; the placeholder is how many there are",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具（%lld）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具（%lld）"
+          }
+        }
+      }
+    },
+    "Vocabulary" : {
+      "comment" : "Voice model log: part of the set-up, words that help the transcription",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "词汇表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "詞彙表"
+          }
+        }
+      }
+    },
+    "Voice model" : {
+      "comment" : "Developer mode: title of the sheet with everything the voice model was sent and answered; short, buttons on both sides",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語音模型"
+          }
+        }
+      }
+    },
+    "Voice model called %@" : {
+      "comment" : "VoiceOver, developer mode: a tool call of the voice model; the placeholder is the tool's code name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音模型调用了 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語音模型呼叫了 %@"
+          }
+        }
+      }
+    },
+    "What the voice model knows" : {
+      "comment" : "Developer mode: row in the chat that opens everything the voice model was sent and answered",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音模型知道什么"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語音模型知道什麼"
+          }
+        }
+      }
+    },
+    "You typed" : {
+      "comment" : "Voice model log: kind of entry",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你输入的"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你輸入的"
+          }
+        }
+      }
+    },
+    "developerRow.agent" : {
+      "comment" : "Developer mode: mark on a row of the Agent, which works in the background, beside rows marked Voice",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "後台"
           }
         }
       }
@@ -21764,23 +22451,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示原文"
-          }
-        }
-      }
-    },
-    "Show raw requests, tokens per step and task export" : {
-      "comment" : "Settings › Agent subtitle for Developer mode",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示原始请求、每步词元数和任务导出"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示原始請求、每步詞元數和任務匯出"
           }
         }
       }

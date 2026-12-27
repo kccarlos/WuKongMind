@@ -147,6 +147,8 @@ final class AppModel: ObservableObject {
     let summaryCardChoices = SummaryCardChoices()
     /// Save as PDF from the page menu: the work, its pill and its share sheet.
     let pdfExport = PagePDFExport()
+    /// Developer mode: what the voice model was sent and answered. In memory only.
+    let voiceLog = VoiceDeveloperLog()
     /// Edits apply at once: work that has not started yet uses them, work
     /// already running keeps the values it started with (`RunSettings`). Every
     /// change is persisted, coalesced (see `saveSettings()`).
@@ -3638,6 +3640,7 @@ final class AppModel: ObservableObject {
         }
         if let role = needsProviderSetup, isProviderReady(for: role) { needsProviderSetup = nil }
         contentBlockingSettingsDidChange(from: old)
+        voiceLog.isRecording = settings.agentDeveloperMode
         let currentLinkSettings = linkSettings
         for tab in tabs.tabs {
             tab.browser.linkSettings = currentLinkSettings

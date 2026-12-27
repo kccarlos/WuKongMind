@@ -72,6 +72,8 @@ final class AnswerExtents {
 extension EnvironmentValues {
     @Entry var answerExtents: AnswerExtents?
     @Entry var cardArrivals: CardArrivals?
+    /// Scrolls the conversation to a run.
+    @Entry var showAgentRun: (@MainActor (UUID) -> Void)?
 }
 
 extension View {
@@ -166,7 +168,7 @@ enum DCToolLabel {
 /// One step as a single line: a 28 pt disc (check, turning gold ring or cinnabar triangle),
 /// a plain label, an optional summary; tap expands `detail`.
 struct DCToolRow<Detail: View>: View {
-    enum State { case running, done, warning, error }
+    typealias State = DCToolRowState
 
     let label: String
     var codeName: String?
@@ -183,6 +185,8 @@ struct DCToolRow<Detail: View>: View {
     var actionIdentifier: String = "agentToolAction"
     var onAction: (() -> Void)? = nil
     var rowIdentifier = "agentToolRow"
+    /// Developer mode: whose row it is.
+    var owner: DevRowOwner?
     @ViewBuilder var detail: () -> Detail
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -205,38 +209,51 @@ struct DCToolRow<Detail: View>: View {
                 detail().padding(.leading, 38).padding(.bottom, 8)
             }
         }
+        .devRowGround(owner)
     }
 
     private var mainButton: some View {
         Button { onToggle?() } label: {
-            HStack(spacing: 10) {
-                disc
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: codeName ?? label)
-                        .font(codeName == nil
-                            ? .subheadline.weight(.semibold)
-                            : .subheadline.weight(.semibold).monospaced())
-                        .foregroundStyle(state == .running ? DCTheme.goldInk : DCTheme.ink)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    if !summary.isEmpty {
-                        Text(verbatim: summary)
-                            .font(.caption)
-                            .foregroundStyle(state == .error ? DCTheme.danger : (state == .warning ? DCTheme.warning : DCTheme.inkMuted))
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                            .multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 4) {
+                // Beside the disc and the time it would push the row off the screen.
+                if let owner, dynamicTypeSize.isAccessibilitySize { DevOwnerTag(owner: owner) }
+                HStack(spacing: 10) {
+                    disc
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let owner, !dynamicTypeSize.isAccessibilitySize {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 6) {
+                                    DevOwnerTag(owner: owner)
+                                    title
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    DevOwnerTag(owner: owner)
+                                    title
+                                }
+                            }
+                        } else {
+                            title
+                        }
+                        if !summary.isEmpty {
+                            Text(verbatim: summary)
+                                .font(.caption)
+                                .foregroundStyle(state == .error ? DCTheme.danger : (state == .warning ? DCTheme.warning : DCTheme.inkMuted))
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                                .multilineTextAlignment(.leading)
+                        }
                     }
-                }
-                Spacer(minLength: 4)
-                if let duration {
-                    Text(verbatim: duration)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(DCTheme.inkMuted)
-                }
-                if onToggle != nil, onAction == nil || isExpanded {
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(DCTheme.inkFaint)
-                        .accessibilityHidden(true)
+                    Spacer(minLength: 4)
+                    if let duration {
+                        Text(verbatim: duration)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(DCTheme.inkMuted)
+                    }
+                    if onToggle != nil, onAction == nil || isExpanded {
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(DCTheme.inkFaint)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
             .padding(.vertical, 6)
@@ -246,8 +263,23 @@ struct DCToolRow<Detail: View>: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(onToggle != nil ? .isButton : [])
-        .accessibilityLabel(Text(verbatim: [label, codeName, summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: spokenParts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
         .accessibilityIdentifier(rowIdentifier)
+    }
+
+    private var title: some View {
+        Text(verbatim: codeName ?? label)
+            .font(codeName == nil
+                ? .subheadline.weight(.semibold)
+                : .subheadline.weight(.semibold).monospaced())
+            .foregroundStyle(state == .running ? DCTheme.goldInk : DCTheme.ink)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+    }
+
+    private var spokenParts: [String?] {
+        guard let owner else { return [label, codeName, summary] }
+        guard let codeName else { return [owner.name, label, summary] }
+        return [owner.called(codeName), label == codeName ? nil : label, summary]
     }
 
     @ViewBuilder
@@ -296,16 +328,26 @@ struct DCToolRow<Detail: View>: View {
 }
 
 extension DCToolRow where Detail == EmptyView {
-    init(label: String, codeName: String? = nil, duration: String? = nil, summary: String = "", state: State, rowIdentifier: String = "agentToolRow") {
-        self.init(label: label, codeName: codeName, duration: duration, summary: summary, state: state, rowIdentifier: rowIdentifier, detail: { EmptyView() })
+    init(
+        label: String, codeName: String? = nil, duration: String? = nil, summary: String = "", state: State,
+        rowIdentifier: String = "agentToolRow", owner: DevRowOwner? = nil
+    ) {
+        self.init(
+            label: label, codeName: codeName, duration: duration, summary: summary, state: state, rowIdentifier: rowIdentifier, owner: owner,
+            detail: { EmptyView() }
+        )
     }
 }
+
+enum DCToolRowState { case running, done, warning, error }
 
 /// The folded run: "Steps N" with a chevron; `content` shows when expanded.
 struct DCStepsFold<Content: View>: View {
     let count: Int
     let errorCount: Int
     let isExpanded: Bool
+    /// Developer mode: whose steps they are.
+    var owner: DevRowOwner?
     let onToggle: () -> Void
     @ViewBuilder var content: () -> Content
 
@@ -313,6 +355,7 @@ struct DCStepsFold<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onToggle) {
                 HStack(spacing: 8) {
+                    if let owner { DevOwnerTag(owner: owner) }
                     Text("Steps \(count)", comment: "Folded Agent steps header showing the number of tool calls")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(DCTheme.ink)

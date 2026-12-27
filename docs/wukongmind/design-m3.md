@@ -277,7 +277,7 @@ Task export needs more than the audit log has: every model request and response,
 **The one switch** is `settings.agentDeveloperMode`, in Settings › Agent › Developer. It defaults to off, and while it is off no developer entry shows (roadmap §8).
 - `AppSettings` also has an older `developerMode` (`Models.swift:165`). It feeds `AgentStatusLine` today and is set by DEBUG launch arguments (`AppModel+Browse.swift:316`).
 - Task 7 folds it into `agentDeveloperMode`: the launch arguments set the new flag, and the old key is decoded once and then dropped.
-- The switch loses its "M3" seal, and its subtitle becomes "Show raw requests, tokens per step and task export".
+- The switch loses its "M3" seal, and its subtitle becomes "Show raw requests, tokens per step, what the voice model does, and task export".
 
 **What it shows**
 

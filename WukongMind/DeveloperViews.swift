@@ -87,8 +87,12 @@ struct DevDetailsButton: View {
             DCHaptics.tap()
             open = true
         } label: {
-            Text("Details", comment: "Developer mode: opens the final reply's model step")
-                .font(.caption.weight(.semibold))
+            HStack(spacing: 6) {
+                DevOwnerTag(owner: .agent)
+                Text("Details", comment: "Developer mode: opens the final reply's model step")
+                    .font(.caption.weight(.semibold))
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(DCTheme.inkMuted)

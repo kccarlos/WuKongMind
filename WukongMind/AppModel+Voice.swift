@@ -330,6 +330,10 @@ extension AppModel: VoiceNavigator {
                 clock: clock,
                 usage: usageStore
             )
+            voiceLog.isRecording = settings.agentDeveloperMode
+            voiceLog.secrets = { [weak self] in self?.browserAgentRuntimeConfig.redactedSecrets ?? [] }
+            voiceLog.chat = { [weak self] in self?.tabs.currentTab.conversationID }
+            session.developerLog = voiceLog
             session.tools.registryBuilder = { [weak self] browse in
                 self?.voiceToolRegistry(browse: browse) ?? ToolRegistry(tools: ToolRegistry.browseTools(browse: browse))
             }

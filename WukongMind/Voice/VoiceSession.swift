@@ -207,6 +207,8 @@ final class VoiceSession: ObservableObject {
     var chatRecord: (() -> String?)?
     /// The chat this conversation is about and what is saved in History now, for a session that goes on with it.
     var chatScope: (() -> VoiceChatScope)?
+    /// Developer mode: told of every message as it goes out and comes in. It only listens.
+    var developerLog: VoiceDeveloperLog?
 
     let configuration: Configuration
     var timing = Timing()
@@ -378,6 +380,7 @@ final class VoiceSession: ObservableObject {
             state = .ended(.dailyLimit)
             return
         }
+        developerLog?.begin()
         state = .connecting
         lastActivityAt = clock.now
         if runsLoop {
@@ -448,6 +451,7 @@ final class VoiceSession: ObservableObject {
         connectionSerial += 1
         transport?.close()
         transport = nil
+        developerLog?.connectionClosed()
         tools.stop()
         audio.flushPlayback()
         audio.stop()
@@ -504,6 +508,7 @@ final class VoiceSession: ObservableObject {
         transport = nil
         setupDone = false
         pendingResponses = []
+        developerLog?.connectionClosed()
         pendingReconnect = nil
         resetTurn()
         state = .listening
@@ -640,6 +645,7 @@ final class VoiceSession: ObservableObject {
         }
         // Calls of the old connection can't be answered on the new one.
         pendingResponses = []
+        developerLog?.connectionClosed()
         resetTurn()
         while !state.isOver {
             reconnectFailures += 1
@@ -693,6 +699,7 @@ final class VoiceSession: ObservableObject {
         guard let message = GeminiLive.decode(data), !state.isOver else { return }
         let now = clock.now
         lastServerMessageAt = now
+        developerLog?.received(message)
         if message.setupComplete { setupCompleted() }
         if let update = message.resumption { resumptionUpdated(handle: update.handle, resumable: update.resumable) }
         if let goAway = message.goAway { goAwayReceived(timeLeft: goAway) }
@@ -859,6 +866,8 @@ final class VoiceSession: ObservableObject {
         // The person's words are an answer to the app now, not a request to the model. Stopping stays possible.
         let mayRun = !isConfirming || call.name == VoiceTool.end.rawValue
             || (call.name == VoiceTool.handOffToAgent.rawValue && call.args["action"] == "cancel")
+        // After `turnCallAt`: its row in the chat stands under the words that announced it and above the run it starts.
+        developerLog?.called(call, heldBack: !mayRun ? .confirming : isUnasked ? .unasked : nil)
         Task { @MainActor [weak self] in
             guard let self else { return }
             var outcome = Self.confirmingOutcome
@@ -878,6 +887,7 @@ final class VoiceSession: ObservableObject {
     )
 
     private func toolFinished(_ call: GeminiLive.FunctionCall, outcome: VoiceToolOutcome, calledAt: Date) {
+        developerLog?.finished(call, outcome: outcome)
         #if DEBUG
         debugToolEvents.append(DebugToolEvent(
             name: call.name,
@@ -1440,6 +1450,7 @@ final class VoiceSession: ObservableObject {
         default: break
         }
         #endif
+        developerLog?.sent(message)
         transport.send(text)
     }
 }

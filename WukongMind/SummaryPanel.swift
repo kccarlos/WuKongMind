@@ -1359,12 +1359,13 @@ private struct TranscriptSectionObserver: View {
         let hasSetup = s.pageState != .loading && (requestedProviderSetup ? s.hasRequestedSetup : s.hasDefaultSetup)
         let hasLeading = hasSetup || presentation.hasTopContent
         let cardRowID = presentation.card.rowID
+        let voiceRowCount = s.runsContext.developerMode ? app.voiceLog.rows(in: app.tabs.currentTab.conversationID).count : 0
         let model = PerfProbe.time("AssistantPanel.buildThread") {
             var runsContext = s.runsContext
             runsContext.cardRowID = cardRowID
             return ChatThread.Model(
                 topicKey: s.topicKey, hasSummaryOnSession: s.hasSummaryOnSession, hasLeadingContent: hasLeading,
-                hasConversation: hasConv, runsContext: runsContext,
+                hasConversation: hasConv || voiceRowCount > 0, voiceRowCount: voiceRowCount, runsContext: runsContext,
                 cardRowID: cardRowID,
                 showsCitationTip: showsCitationTip, requestedProviderSetup: requestedProviderSetup,
                 expandedToolRowIDs: expandedToolRowIDs
@@ -1974,6 +1975,8 @@ struct DrawerSummary: View, Equatable {
 private struct ChatThread: View, Equatable {
     struct Model: Equatable {
         let topicKey: String; let hasSummaryOnSession: Bool; let hasLeadingContent: Bool; let hasConversation: Bool
+        /// Developer mode's rows of the voice model.
+        let voiceRowCount: Int
         let runsContext: AgentRunsContext
         let cardRowID: UUID?; let showsCitationTip: Bool
         let requestedProviderSetup: Bool; let expandedToolRowIDs: Set<UUID>
@@ -2087,6 +2090,7 @@ private struct ChatThread: View, Equatable {
                 .background {
                     TranscriptSessionEvents(
                         session: session,
+                        voiceRowCount: model.voiceRowCount,
                         follow: follow,
                         expandedToolRowIDs: $expandedToolRowIDs,
                         onEvent: { apply($0, proxy: proxy) }
@@ -2115,6 +2119,7 @@ private struct ChatThread: View, Equatable {
                 .onDisappear {
                     apply(.disappeared, proxy: proxy)
                 }
+                .environment(\.showAgentRun, { apply(.showRun($0), proxy: proxy) })
                 if !atBottom, hasConversationEntries {
                     Button {
                         apply(.jumpTapped, proxy: proxy)
@@ -3052,6 +3057,7 @@ private struct TranscriptSessionEvents: View {
         let state: BrowserAgentRunState
     }
     let session: BrowserAgentSession
+    let voiceRowCount: Int
     let follow: TranscriptFollowPlumbing
     @Binding var expandedToolRowIDs: Set<UUID>
     let onEvent: (TranscriptFollow.Event) -> Void
@@ -3062,12 +3068,13 @@ private struct TranscriptSessionEvents: View {
         let voiceCount = session.messages.contains(where: \.role.isVoice)
             ? session.messages.reduce(0) { $0 + ($1.role.isVoice ? 1 : 0) }
             : 0
+        let voiceRows = voiceCount + voiceRowCount
         let step = StepStamp(toolCalls: runs.last?.toolCalls.count ?? 0, state: session.runState)
         Color.clear.frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
             .onChange(of: runsCount) { oldCount, newCount in
                 if newCount > oldCount { onEvent(.runAdded) }
             }
-            .onChange(of: voiceCount) { oldCount, newCount in
+            .onChange(of: voiceRows) { oldCount, newCount in
                 if newCount > oldCount { onEvent(.voiceTurnAdded) }
             }
             .onChange(of: step) { oldStep, newStep in
