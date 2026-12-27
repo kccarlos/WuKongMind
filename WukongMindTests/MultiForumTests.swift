@@ -1,3 +1,4 @@
+import WebKit
 import XCTest
 @testable import WukongMind
 
@@ -451,17 +452,59 @@ final class MultiForumTests: XCTestCase {
     /// for the load to finish first.
     @MainActor
     func testWaitUntilSettledWaitsForANavigationInFlightAndGivesUpAtTheTimeout() async {
-        let browser = ForumBrowserModel()
+        let held = HeldImage()
+        let configuration = WKWebViewConfiguration()
+        configuration.setURLSchemeHandler(held, forURLScheme: "held")
+        let browser = ForumBrowserModel(popupConfiguration: configuration)
         await browser.waitUntilSettled()
         XCTAssertFalse(browser.webView.isLoading, "Nothing in flight: returns at once.")
 
-        browser.webView.loadHTMLString("<html><body>a</body></html>", baseURL: URL(string: "https://example.com/")!)
+        // The load stays in flight until the test answers the page's image.
+        browser.webView.loadHTMLString("<html><body><img src=\"held://image\"></body></html>", baseURL: nil)
+        for await _ in held.asked { break }
         XCTAssertTrue(browser.webView.isLoading)
         await browser.waitUntilSettled(timeout: .zero)
         XCTAssertTrue(browser.webView.isLoading, "The timeout, not the load, ended the wait.")
 
-        await browser.waitUntilSettled()
-        XCTAssertFalse(browser.webView.isLoading, "Returns once the navigation finished.")
+        var waiter: Task<Bool, Never>?
+        await withCheckedContinuation { isWaiting in
+            waiter = Task { @MainActor in
+                // Resumes the test only when this task gives up the main actor: inside the wait, or past it.
+                isWaiting.resume()
+                // A day stands for no limit: only the end of the load ends this wait.
+                await browser.waitUntilSettled(timeout: .seconds(86_400))
+                return browser.webView.isLoading
+            }
+        }
+        held.answer()
+        let returnedEarly = await waiter?.value
+        XCTAssertEqual(returnedEarly, false, "Returns once the navigation finished, not before.")
+    }
+
+    /// Serves `held:` URLs, each request only when the test calls `answer()`.
+    private final class HeldImage: NSObject, WKURLSchemeHandler {
+        let asked: AsyncStream<Void>
+        private let ask: AsyncStream<Void>.Continuation
+        private var request: WKURLSchemeTask?
+
+        override init() {
+            (asked, ask) = AsyncStream<Void>.makeStream()
+            super.init()
+        }
+
+        func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+            request = urlSchemeTask
+            ask.yield()
+        }
+
+        func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) { request = nil }
+
+        func answer() {
+            guard let request, let url = request.request.url else { return XCTFail("No request to answer") }
+            self.request = nil
+            request.didReceive(URLResponse(url: url, mimeType: "image/png", expectedContentLength: 0, textEncodingName: nil))
+            request.didFinish()
+        }
     }
 
     func testUnreadableSnapshotIsKeptBeforeStartingEmpty() throws {

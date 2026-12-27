@@ -104,91 +104,106 @@ final class TranslationTests: XCTestCase {
         XCTAssertEqual(TranslationText.assemble(segments, translations: [:]), markdown, "untranslated pieces come back as they were")
     }
 
+    /// The answer for a text the button no longer shows arrives last, after the one for the new text:
+    /// it must neither show the button for the new text nor take it away.
     @MainActor
-    func testTranslateButtonCancelledDetachedTaskDoesNotWriteStaleOffersState() throws {
-        final class TextSwitcher: ObservableObject {
+    func testTranslateButtonCancelledDetachedTaskDoesNotWriteStaleOffersState() async throws {
+        final class Shown: ObservableObject {
             @Published var text: String
             init(_ text: String) { self.text = text }
         }
         struct Host: View {
-            @ObservedObject var app: AppModel
-            @ObservedObject var switcher: TextSwitcher
+            let app: AppModel
+            @ObservedObject var shown: Shown
+            let detections: HeldDetections
             var body: some View {
-                TranslateButton(app: app, title: "Title", text: switcher.text, compact: false)
+                TranslateButton(app: app, title: "Title", text: shown.text, detectsOffer: { text, _ in await detections.detect(text) })
                     .fixedSize()
             }
         }
 
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
         let store = PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
         let app = AppModel(store: store)
-        var settings = app.settings
-        settings.readingLanguage = "en"
-        app.settings = settings
+        app.settings.readingLanguage = "en"
 
-        let spanish = String(repeating: "Esta es una discusión muy detallada en español sobre las respuestas del foro y los resultados obtenidos por varios lectores. ", count: 25)
-        XCTAssertTrue(ReadingLanguage.offersTranslation(of: spanish, into: "en", isAvailable: true))
-        let nonTranslatable = "12345"
-        XCTAssertFalse(ReadingLanguage.offersTranslation(of: nonTranslatable, into: "en", isAvailable: true))
-
-        let switcher = TextSwitcher(spanish)
+        let spanish = "Esta es una discusión muy detallada en español sobre las respuestas del foro."
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let size = CGSize(width: 240, height: 80)
-        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(origin: .zero, size: size))
-        window.frame = CGRect(origin: .zero, size: size)
-        let host = UIHostingController(rootView: Host(app: app, switcher: switcher))
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        host.view.frame = window.bounds
-        window.layoutIfNeeded()
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-            try? FileManager.default.removeItem(at: directory)
-        }
 
-        let deadline1 = Date().addingTimeInterval(10.0)
-        while host.sizeThatFits(in: size).width <= 30, Date() < deadline1 {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
-        }
-        XCTAssertGreaterThan(host.sizeThatFits(in: size).width, 30, "Precondition: Spanish text shows Translate button")
-
-        switcher.text = nonTranslatable
-        let deadline2 = Date().addingTimeInterval(10.0)
-        while host.sizeThatFits(in: size).width >= 5, Date() < deadline2 {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
-        }
-        XCTAssertLessThan(host.sizeThatFits(in: size).width, 5, "Precondition: '12345' hides Translate button")
-
-        // Switch rapidly from long Spanish text (slow NLLanguageRecognizer pass) to
-        // non-translatable or short English text: cancelled work must never overwrite `offers`.
-        for iteration in 1...30 {
-            let spanishSample = spanish + " \(iteration)"
-            switcher.text = spanishSample
-            RunLoop.current.run(until: Date().addingTimeInterval(0.0002))
-            switcher.text = iteration <= 15
-                ? "\(nonTranslatable)-\(iteration)"
-                : "This summary is already in English \(iteration)."
-
-            var sentinelDone = false
-            Task.detached(priority: .utility) {
-                _ = ReadingLanguage.offersTranslation(of: spanishSample, into: "en")
-                await MainActor.run { sentinelDone = true }
+        // Digits need no detection; English is detected and gets no button; other Spanish text gets one.
+        // A new view for each row: SwiftUI can drop a second `.task(id:)` change within one frame.
+        for (next, offers) in [("12345", false), (english, false), (spanish + " Gracias.", true)] {
+            let shown = Shown(spanish)
+            let detections = HeldDetections()
+            let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(origin: .zero, size: size))
+            window.frame = CGRect(origin: .zero, size: size)
+            let host = UIHostingController(rootView: Host(app: app, shown: shown, detections: detections))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
             }
-            let settleDeadline = Date().addingTimeInterval(10.0)
-            while (!sentinelDone || host.sizeThatFits(in: size).width >= 30), Date() < settleDeadline {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.005))
-                window.layoutIfNeeded()
+            /// Measures after the run loop has laid out and committed every change made before the call.
+            @MainActor func isButtonShown() async -> Bool {
+                host.view.setNeedsLayout()
+                await withCheckedContinuation { committed in
+                    // Runs last before the run loop sleeps, so after Core Animation's commit.
+                    let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max) { _, _ in
+                        committed.resume()
+                    }
+                    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+                }
+                return host.sizeThatFits(in: size).width > 30
             }
-            XCTAssertTrue(sentinelDone, "Detached language detection sentinel timed out on iteration \(iteration)")
-            RunLoop.current.run(until: Date().addingTimeInterval(0.005))
-            window.layoutIfNeeded()
-            let measured = host.sizeThatFits(in: size)
-            XCTAssertLessThan(
-                measured.width,
-                30,
-                "Cancelled TranslateButton task overwrote offers=true onto iteration \(iteration) (width=\(measured.width))"
-            )
+
+            await detections.started(spanish)
+            shown.text = next
+            let detected = await TranslateButton.detectOffer(of: next, into: "en")
+            XCTAssertEqual(detected, offers, next)
+            if next != "12345" {
+                await detections.started(next)
+                await detections.answer(next, detected)
+            }
+            let before = await isButtonShown()
+            XCTAssertEqual(before, offers, "Precondition: the button for \(next)")
+
+            await detections.answer(spanish, true)
+            let after = await isButtonShown()
+            XCTAssertEqual(after, offers, "The cancelled detection changed the button for \(next)")
+        }
+    }
+
+    /// Holds every detection the Translate button starts until the test answers it.
+    @MainActor
+    private final class HeldDetections {
+        private var held: [String: CheckedContinuation<Bool, Never>] = [:]
+        private var onStart: [String: CheckedContinuation<Void, Never>] = [:]
+        private var onAnswered: [String: CheckedContinuation<Void, Never>] = [:]
+
+        func detect(_ text: String) async -> Bool {
+            let answer = await withCheckedContinuation { continuation in
+                held[text] = continuation
+                onStart.removeValue(forKey: text)?.resume()
+            }
+            // The button uses the answer in this same main-actor turn, so the test goes on after that.
+            onAnswered.removeValue(forKey: text)?.resume()
+            return answer
+        }
+
+        func started(_ text: String) async {
+            guard held[text] == nil else { return }
+            await withCheckedContinuation { onStart[text] = $0 }
+        }
+
+        /// Returns after the button has dealt with the answer.
+        func answer(_ text: String, _ offers: Bool) async {
+            await withCheckedContinuation {
+                onAnswered[text] = $0
+                held.removeValue(forKey: text)?.resume(returning: offers)
+            }
         }
     }
 }
