@@ -683,16 +683,10 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             Self.disableWebKitScreenTimeForTesting(in: configuration)
         }
-<<<<<<< HEAD
-        if AssistantDebug.has("-ui-test-no-fraud-check") {
-            configuration.preferences.isFraudulentWebsiteWarningEnabled = false
-            diagDL("fraud check off")
-=======
         // UI tests on a local page: WebKit holds a download until its fraud check of the page answers, and on a
         // simulator that has just booted under load that answer may never come (docs/wukongmind/flaky-tests.md).
         if AssistantDebug.has("-ui-test-no-fraud-check") {
             configuration.preferences.isFraudulentWebsiteWarningEnabled = false
->>>>>>> fix/ui-tests-on-a-slow-runner
         }
         #endif
         configuration.userContentController.addUserScript(
@@ -1743,7 +1737,6 @@ extension ForumBrowserModel: WKNavigationDelegate {
             mainDocumentStatus = (navigationResponse.response as? HTTPURLResponse)?.statusCode
         }
         let response = navigationResponse.response
-        diagDL("response \(response.url?.path ?? "-") \(response.mimeType ?? "-") main \(navigationResponse.isForMainFrame) can \(navigationResponse.canShowMIMEType)")
         switch DownloadPolicy.response(
             canShowMIMEType: navigationResponse.canShowMIMEType,
             contentDisposition: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition"),
@@ -1757,7 +1750,6 @@ extension ForumBrowserModel: WKNavigationDelegate {
             let claimed = claimAgentDownload(
                 fileName: response.suggestedFilename ?? "a file", url: response.url?.absoluteString ?? ""
             )
-            diagDL("decision claimed \(claimed) header \((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? "-")")
             decisionHandler(claimed ? .download : .cancel)
         }
     }
@@ -1803,7 +1795,6 @@ extension ForumBrowserModel: WKNavigationDelegate {
             httpMethod: navigationAction.request.httpMethod,
             pageHost: webView.url?.host
         )
-        diagDL("action \(url.absoluteString) type \(navigationAction.navigationType.rawValue) main \(navigation.targetIsMainFrame) -> \(LinkPolicy.decide(navigation, settings: linkSettings))")
         switch LinkPolicy.decide(navigation, settings: linkSettings) {
         case .allow:
             // The rule lists for the new main page (an allowed site or a

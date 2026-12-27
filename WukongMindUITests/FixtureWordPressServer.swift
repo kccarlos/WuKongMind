@@ -98,7 +98,6 @@ final class FixtureWordPressServer: @unchecked Sendable {
             if let data { buffer.append(data) }
             if let request = Self.parse(buffer) {
                 self.lock.withLock { self.log.append(request) }
-                print("DIAGSRV \(request.method) \(request.path)")
                 let requestBody = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any]
                 if request.path == "/api/chat", requestBody?["tools"] == nil, let streamed = self.streamedSummary {
                     self.stream(streamed.chunks, every: streamed.interval, over: connection)

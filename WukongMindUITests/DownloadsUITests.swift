@@ -22,11 +22,7 @@ final class DownloadsUITests: DCUITestCase {
         let server = FixtureWordPressServer()
         try server.start()
         defer { server.stop() }
-<<<<<<< HEAD
-        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-reset-downloads", "-dc-open", server.baseURL + "/zoom"] + (ProcessInfo.processInfo.environment["NO_FRAUD"] == "1" ? ["-ui-test-no-fraud-check"] : []))
-=======
         let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-reset-downloads", "-ui-test-no-fraud-check", "-dc-open", server.baseURL + "/zoom"])
->>>>>>> fix/ui-tests-on-a-slow-runner
 
         let link = app.webViews.firstMatch.links["textDownload"]
         XCTAssertTrue(link.waitForExistence(timeout: 30), "The fixture page has no textDownload link.")
@@ -37,11 +33,6 @@ final class DownloadsUITests: DCUITestCase {
         XCTAssertTrue(waitForGone(app.buttons["downloadsDone"], timeout: 10))
         link.tap()
         let toast = app.buttons.matching(identifier: "tabClosedUndoButton").matching(NSPredicate(format: "label BEGINSWITH 'Open'")).firstMatch
-        if !toast.waitForExistence(timeout: 30) {
-            print("DIAGTREE " + app.debugDescription.replacingOccurrences(of: "\n", with: "\nDIAGTREE "))
-            print("DIAGTAP again, link hittable \(link.isHittable) frame \(link.frame)")
-            link.tap()
-        }
         XCTAssertTrue(toast.waitForExistence(timeout: Self.webKitLimit), "No finished toast.")
 
         openDownloads(app)
