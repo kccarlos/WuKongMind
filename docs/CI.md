@@ -132,7 +132,12 @@ First compare "Image" version in the "Set up job" step. On `xcode-27-arm64`
 "UI tests (1/2)" ran into its 50 minutes on 2026-12-25, while the same commit
 passed the same tests on a Grok cloud Mac in 12. That is a machine fault, not a
 test result: run the shard with `scripts/check-ios-cloud.sh` instead, and do
-not raise the limit.
+not raise the limit. A new simulator starts over 200 system processes there, and
+the load average stays above 400 for minutes, then falls by itself (about 100
+some 13 minutes after the boot, run 52097126669). So each test job waits after the
+boot until the load average is below 40, 18 minutes at most
+(`scripts/ci/wait-until-calm.sh`); the 70-minute limit is the former 50 plus
+that wait. On a calm image the step passes at once.
 
 **Project drift.** The generator creates random object UUIDs each run, so a
 plain `git diff` would always report changes. The check compares the object
