@@ -41,19 +41,6 @@ final class RotationUITests: RotationTestCase {
         compare(sidePill, settled(fresh), "The pill in landscape")
     }
 
-    /// A finger holds the bar half shrunk while the device turns.
-    func testTurningWhileTheBarIsHalfShrunk() throws {
-        for (start, end) in [(UIDeviceOrientation.portrait, UIDeviceOrientation.landscapeLeft), (.landscapeLeft, .portrait)] {
-            let name = "half-to-\(end.isLandscape ? "landscape" : "portrait")"
-            let app = launchLong(start)
-            let height = app.webViews.firstMatch.frame.height
-            turn(to: end) { drag(app, from: 0.6, to: 0.6 - 42 / height, hold: 5) }
-            let seen = settled(app) { $0.isLandscape == end.isLandscape && $0.debugValue("atRest") == 1 }
-            checkBar(seen, seen.count("browserChromeStrip") == 1 ? .pill : .full, name)
-            app.terminate()
-        }
-    }
-
     // MARK: What is open over the page
 
     func testHomeOverAPageTurns() throws {

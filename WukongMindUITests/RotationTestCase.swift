@@ -89,13 +89,6 @@ class RotationTestCase: DCUITestCase {
         return settled(app) { $0.isLandscape == orientation.isLandscape }
     }
 
-    /// Turns the device while `gesture` still has its finger down (the timer fires inside XCTest's own wait).
-    func turn(to orientation: UIDeviceOrientation, during gesture: () -> Void) {
-        let timer = Timer(timeInterval: 2, repeats: false) { _ in XCUIDevice.shared.orientation = orientation }
-        RunLoop.main.add(timer, forMode: .common)
-        gesture()
-    }
-
     /// The page's own scroll place, 0 at its top.
     func checkPlace(_ seen: Look, _ offset: Double, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(seen.debugValue("offsetY") ?? -1, offset, accuracy: 1, "\(name): the page moved.", file: file, line: line)
@@ -187,11 +180,11 @@ class RotationTestCase: DCUITestCase {
         return app
     }
 
-    func drag(_ app: XCUIApplication, from: CGFloat, to: CGFloat, hold: TimeInterval = 0.35) {
+    func drag(_ app: XCUIApplication, from: CGFloat, to: CGFloat) {
         let page = app.webViews.firstMatch
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from)).press(
             forDuration: 0.06, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)),
-            withVelocity: .default, thenHoldForDuration: hold
+            withVelocity: .default, thenHoldForDuration: 0.35
         )
     }
 

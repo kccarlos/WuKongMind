@@ -551,6 +551,64 @@ final class BrowserBarMorphTests: XCTestCase {
         }
     }
 
+    /// The screen turns while a finger holds the bar half shrunk: the bar stays under the finger, and rests after it.
+    func testTurningWhileAFingerHoldsTheBarHalfShrunk() async {
+        typealias Screen = (name: String, size: CGSize, isSplit: Bool, safeAreaBottom: CGFloat, isLandscape: Bool)
+        let phone: Screen = ("iPhone portrait", CGSize(width: 402, height: 874), false, 34, false)
+        let phoneSide: Screen = ("iPhone landscape", CGSize(width: 874, height: 402), false, 21, true)
+        let pad: Screen = ("iPad portrait", CGSize(width: 834, height: 1210), false, 20, false)
+        let padSide: Screen = ("iPad split", CGSize(width: 710, height: 834), true, 20, true)
+        for (start, end) in [(phone, phoneSide), (phoneSide, phone), (pad, padSide), (padSide, pad)] {
+            for (travel, rest) in [(CGFloat(16), CGFloat(0)), (40, 1)] {
+                let name = "\(start.name) to \(end.name), \(travel) pt"
+                let coordinator = BrowserBarScrollCoordinator()
+                let scrollView = MockTrackingScrollView(frame: CGRect(origin: .zero, size: start.size))
+                scrollView.contentSize = CGSize(width: start.size.width, height: 4000)
+                coordinator.attach(to: scrollView)
+                func show(_ screen: Screen) {
+                    scrollView.frame.size = screen.size
+                    scrollView.contentSize.width = screen.size.width
+                    coordinator.updateLayoutConfiguration(
+                        managesInsets: true,
+                        isSplit: screen.isSplit,
+                        position: screen.isSplit ? .top : .bottom,
+                        safeAreaBottom: screen.safeAreaBottom,
+                        isLandscape: screen.isLandscape,
+                        isLockedExpanded: false,
+                        reduceMotion: false
+                    )
+                }
+                show(start)
+                scrollView.contentOffset.y = 500
+
+                scrollView.mockIsTracking = true
+                coordinator.scrollViewWillBeginDragging(scrollView)
+                scrollView.contentOffset.y = 500 + travel
+                let held = coordinator.state.progress
+                XCTAssertEqual(held, travel / 64, accuracy: 0.001, "\(name): not half shrunk before the turn.")
+
+                show(end)
+                XCTAssertEqual(coordinator.state.progress, held, accuracy: 0.001, "\(name): the turn moved the bar.")
+                XCTAssertEqual(scrollView.contentOffset.y, 500 + travel, "\(name): the turn moved the page.")
+                scrollView.contentOffset.y += 4
+                XCTAssertEqual(coordinator.state.progress, held + 4.0 / 64, accuracy: 0.001, "\(name): the bar left the finger.")
+
+                var target = scrollView.contentOffset
+                coordinator.scrollViewWillEndDragging(scrollView, withVelocity: .zero, targetContentOffset: &target)
+                scrollView.mockIsTracking = false
+                coordinator.scrollViewDidEndDragging(scrollView, willDecelerate: false)
+                let deadline = Date().addingTimeInterval(5)
+                while !coordinator.state.isAtRest, Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
+                XCTAssertTrue(coordinator.state.isAtRest, "\(name): the bar stays half shrunk.")
+                XCTAssertEqual(coordinator.state.progress, rest, "\(name): the bar's rest.")
+                XCTAssertEqual(scrollView.contentOffset.y, 504 + travel, "\(name): the page's place.")
+                XCTAssertEqual(scrollView.contentInset.top, end.isSplit ? 58 : 0, "\(name): the page's top inset.")
+                let expanded = BrowserBarMorphMetrics.expandedWebViewBottomInset(safeAreaBottom: end.safeAreaBottom, isLandscape: end.isLandscape)
+                XCTAssertEqual(scrollView.contentInset.bottom, end.isSplit || rest == 1 ? 0 : expanded, "\(name): the page's bottom inset.")
+            }
+        }
+    }
+
     func testSplitLayoutWithoutInsetManagementStillUpdatesIsChromeMinimized() {
         let coordinator = BrowserBarScrollCoordinator()
         let scrollView = MockTrackingScrollView(frame: CGRect(x: 0, y: 0, width: 1180, height: 760))
