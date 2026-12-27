@@ -56,9 +56,16 @@ final class VoiceController: ObservableObject {
     private var engine: VoiceAudioIO?
     private var stateSubscription: AnyCancellable?
     private var muteSubscription: AnyCancellable?
+    private var screenSubscription: AnyCancellable?
     private var lastStartedAt: ContinuousClock.Instant?
-    /// Left by a session that closed for quiet: the next tap resumes it.
-    private var resumption: VoiceSession.Resumption?
+    /// Left by a session that closed for quiet: the next tap goes on with it.
+    @Published private(set) var rest: VoiceRest?
+    private var restTimer: Task<Void, Never>?
+    /// The line about the rest stands above the bar only for a moment; the ring and the microphone go on with it after.
+    @Published private(set) var showsRestLine = false
+    private var restLineTimer: Task<Void, Never>?
+    private let screen: VoiceScreenAwake
+    private let clock: VoiceClock
 
     /// How long a reason stays above the bar (tests shorten it).
     var noticeStay: Duration = .seconds(VoiceBandMotion.noticeStay)
@@ -85,8 +92,19 @@ final class VoiceController: ObservableObject {
         secondsToday = seconds
     }
 
-    init(app: AppModel) {
+    init(app: AppModel, screen: VoiceScreenAwake? = nil, clock: VoiceClock? = nil) {
         self.app = app
+        self.screen = screen ?? VoiceScreenAwake()
+        #if DEBUG
+        let stepped = clock == nil && VoiceDebug.stepsClock ? SteppedVoiceClock() : nil
+        self.clock = clock ?? stepped ?? SystemVoiceClock()
+        stepped?.isReady = { [weak self] in
+            guard let session = self?.session, !session.state.isOver else { return true }
+            return session.debugTurnCount > 0 && session.isQuiet
+        }
+        #else
+        self.clock = clock ?? SystemVoiceClock()
+        #endif
         dayChange = NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.readRingFacts() }
@@ -99,10 +117,14 @@ final class VoiceController: ObservableObject {
 
     var isActive: Bool { session.map { !$0.state.isOver } ?? false }
 
+    /// A quiet conversation waits; the next tap on the ring or the microphone goes on with it.
+    var isResting: Bool { !isActive && startFailure == nil && rest != nil }
+
     /// The line that says why voice didn't start, or that the minutes are used up. An end the person asked for, or
-    /// a quiet one, says nothing: the band goes back into the ring.
+    /// a quiet one, says nothing: the band goes back into the ring. A resting conversation has its own line, for a moment.
     var notice: VoiceLine? {
         guard !isActive, let message = inactiveBarMessage else { return nil }
+        if isResting { return showsRestLine ? rest?.line : nil }
         if case .ended(let reason)? = session?.state, startFailure == nil {
             guard reason == .sessionLimit || reason == .dailyLimit else { return nil }
         }
@@ -148,6 +170,7 @@ final class VoiceController: ObservableObject {
     /// Status line while a failed start or ended session stays up (`!isActive`).
     var inactiveBarMessage: String? {
         if let failure = startFailure { return failure.message }
+        if let rest { return rest.line.text }
         guard let session, session.state.isOver else { return nil }
         return VoiceStateText.text(session)
     }
@@ -194,18 +217,21 @@ final class VoiceController: ObservableObject {
             consentProvider = provider
             return
         }
+        guard restAllowsStart() else { return }
         // Tapping the microphone is asking for voice.
         if !app.settings.voiceEnabled { app.settings.voiceEnabled = true }
+        // What was deleted while it rested is not brought back: then a new conversation starts.
+        let previous = rest.flatMap { app.canGoOn(with: $0.resumption, at: clock.now) ? $0.resumption : nil }
         let audio = makeAudio()
         let result: Result<VoiceSession, VoiceSession.Failure>
         #if DEBUG
         if VoiceDebug.isFake || useScriptedSession {
-            result = app.makeVoiceSession(audio: audio, transport: scriptedTransport)
+            result = app.makeVoiceSession(audio: audio, clock: clock, transport: scriptedTransport, goingOnWith: previous)
         } else {
-            result = app.makeVoiceSession(audio: audio)
+            result = app.makeVoiceSession(audio: audio, clock: clock, goingOnWith: previous)
         }
         #else
-        result = app.makeVoiceSession(audio: audio)
+        result = app.makeVoiceSession(audio: audio, clock: clock, goingOnWith: previous)
         #endif
         switch result {
         case .failure(let failure):
@@ -223,9 +249,11 @@ final class VoiceController: ObservableObject {
                 if state.isOver { self?.sessionEnded() }
             }
             mood.follow(session, levels: audioEngine?.levels)
+            screenSubscription = session.$state.combineLatest(session.$isParked).sink { [screen] state, isParked in
+                screen.follow(state, isParked: isParked)
+            }
             audioEngine?.onStopped = { [weak session] _ in session?.audioFailed() }
-            let previous = resumption
-            resumption = nil
+            endRest()
             // Two voices at once can't be followed.
             app.podcast.player.pause()
             Task { await session.start(resuming: previous) }
@@ -334,7 +362,7 @@ final class VoiceController: ObservableObject {
         // status row) look again.
         objectWillChange.send()
         readRingFacts()
-        resumption = session?.resumption
+        if let session, let resumption = session.resumption { startRest(VoiceRest(resumption, usedToday: session.todaySeconds)) }
         app?.voiceSessionEnded()
         live.slide = nil
         clearWhenRead()
@@ -349,10 +377,55 @@ final class VoiceController: ObservableObject {
             // The session publishes its state before it holds it.
             await Task.yield()
             guard let self, !Task.isCancelled else { return }
-            if self.notice != nil { try? await Task.sleep(for: self.noticeStay) }
+            if self.notice != nil, self.rest == nil { try? await Task.sleep(for: self.noticeStay) }
             guard !Task.isCancelled, self.app?.isAIViewShown != true else { return }
             self.dismiss()
         }
+    }
+
+    // MARK: Rest
+
+    /// A tap while resting: true to start, false when the question came up instead.
+    private func restAllowsStart() -> Bool {
+        guard let app, var rest, !rest.isOver(at: clock.now) else { return true }
+        let hadQuestion = rest.question != nil
+        let goesOn = rest.tap(at: clock.now, dailyLimit: VoiceSettings.limit(app.settings.voice.dailyLimitMinutes))
+        self.rest = rest
+        if !goesOn, !hadQuestion { showRestLine() }
+        return goesOn
+    }
+
+    private func startRest(_ rest: VoiceRest) {
+        self.rest = rest
+        showRestLine()
+        // The band says it to the eye.
+        UIAccessibility.post(notification: .announcement, argument: rest.line.text)
+        restTimer = Task { [weak self, clock] in
+            try? await clock.sleep(for: VoiceSession.Resumption.window)
+            guard !Task.isCancelled else { return }
+            self?.endRest()
+        }
+    }
+
+    /// An unanswered question goes with its line: the next tap asks again.
+    private func showRestLine() {
+        restLineTimer?.cancel()
+        showsRestLine = true
+        restLineTimer = Task { [weak self, clock] in
+            try? await clock.sleep(for: VoiceBandMotion.restLineStay)
+            guard !Task.isCancelled else { return }
+            self?.showsRestLine = false
+            self?.rest?.dropQuestion()
+        }
+    }
+
+    /// Forgets the resting conversation: the next tap starts a new one.
+    func endRest() {
+        restLineTimer?.cancel()
+        showsRestLine = false
+        restTimer?.cancel()
+        restTimer = nil
+        rest = nil
     }
 
     private func finished() {

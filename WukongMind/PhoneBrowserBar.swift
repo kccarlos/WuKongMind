@@ -1971,6 +1971,7 @@ struct PhoneAIButton: View {
             case .blocked(.dailyLimit): parts.append(String(localized: "Today’s minutes are used up", comment: "Accessibility value of the gold ring: the daily voice limit is reached"))
             case .talk, .chat: break
             }
+            if voice.isResting { parts.append(VoiceRest.accessibilityValue) }
         }
         if let stateWord = state.accessibilityValue {
             parts.append(stateWord)

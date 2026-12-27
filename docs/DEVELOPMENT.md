@@ -579,6 +579,7 @@ runs are labeled as Apple Intelligence runs and it is the selected provider.
 | `-dc-show-switcher` | Opens the forum switcher. |
 | `-dc-voice-fake` | Voice without a key, microphone or network: a scripted Gemini Live session (`Voice/VoiceDebug.swift`) and silent audio. |
 | `-dc-voice-mic-denied` | With `-dc-voice-fake`: the microphone is refused, so the gold ring is struck out. |
+| `-dc-voice-clock` | With `-dc-voice-fake`: voice's clock stands still until the UI test moves it on (`moveVoiceClock()`); the first step is the quiet that lets voice rest. Without it the fake session never goes quiet. |
 | `-dc-ring-tip` | Shows the gold ring's one-time tip again. Other `-dc-` launches never show it. |
 | `-dc-no-wukong` | With `-dc-bar-morph-fixture`: Settings > Voice > Show Wukong is off. |
 | `-dc-add-forum` | Opens the Add forum sheet. |

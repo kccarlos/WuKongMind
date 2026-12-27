@@ -263,13 +263,15 @@ extension AppModel: VoiceNavigator {
     /// starts it (on the user's tap) and keeps it.
     func makeVoiceSession(
         audio: VoiceAudioIO,
-        transport: @escaping LiveTransportFactory = { WebSocketLiveTransport() }
+        clock: VoiceClock = SystemVoiceClock(),
+        transport: @escaping LiveTransportFactory = { WebSocketLiveTransport() },
+        goingOnWith previous: VoiceSession.Resumption? = nil
     ) -> Result<VoiceSession, VoiceSession.Failure> {
         voiceConfiguration().map { configuration in
             var configuration = configuration
             #if DEBUG
-            // A UI test on a slow machine takes longer than the quiet that ends voice; VoiceSessionTests has that end.
-            if VoiceDebug.isFake { configuration.settings.idleTimeout = .infinity }
+            // A UI test on a slow machine takes longer than the quiet that ends voice; the test about it moves the clock.
+            if VoiceDebug.isFake { configuration.settings.idleTimeout = VoiceDebug.stepsClock ? VoiceSettings.defaultIdleTimeout : .infinity }
             let usageStore: VoiceUsageStore? = suppressesPersistence ? nil : VoiceUsageStore()
             #else
             let usageStore: VoiceUsageStore? = VoiceUsageStore()
@@ -279,6 +281,7 @@ extension AppModel: VoiceNavigator {
                 transport: transport,
                 audio: audio,
                 navigator: self,
+                clock: clock,
                 usage: usageStore
             )
             session.tools.registryBuilder = { [weak self] browse in
@@ -288,7 +291,7 @@ extension AppModel: VoiceNavigator {
                 guard let self else { throw AssistantError.aiConsentRequired(provider) }
                 try await self.authorizeSending(to: provider, baseURL: baseURL, mayAsk: true)
             }
-            attachChat(to: session)
+            attachChat(to: session, goingOnWith: previous?.chat)
             // Voice turns join the one conversation (design-one-loop.md "Voice").
             session.onTranscript = { [weak self] role, text, date in self?.browserAgent.appendVoiceTurn(role, text: text, at: date) }
             let subscription = pageChanges.sink { [weak session] page in session?.pageChanged(page) }

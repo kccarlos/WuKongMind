@@ -121,7 +121,8 @@ extension AppModel {
         let agent = agentRingState(isAvailable: isDrawerAvailable)
         return BottomLayer.resolve(
             drawerOpen: isAIViewShown,
-            voiceShowing: voice.showsLine,
+            // A resting conversation can wait, an answer goes first; the ring goes on with it all the same.
+            voiceShowing: voice.showsLine && (!voice.isResting || readyAnswer == nil),
             needsYou: agent == .needsYou,
             answerReady: agent == .done || (activeResearch == nil && readyAnswer != nil),
             ringTip: router.ringTipPending && isDrawerAvailable && ringFace == .talk,

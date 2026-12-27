@@ -28,7 +28,7 @@ struct VoiceBarButton: View {
         }
         .buttonStyle(DCIconButtonStyle())
         .accessibilityLabel(voice.isActive ? Text("End voice") : Text("Talk to WukongMind", comment: "Browser bar button: start a live voice session"))
-        .accessibilityValue(isMuted ? Text("Muted") : Text(verbatim: ""))
+        .accessibilityValue(isMuted ? Text("Muted") : Text(verbatim: voice.isResting ? VoiceRest.accessibilityValue : ""))
         .accessibilityShowsLargeContentViewer {
             Label {
                 if voice.isActive {

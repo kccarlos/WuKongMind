@@ -2192,6 +2192,23 @@
         }
       }
     },
+    "A conversation rests" : {
+      "comment" : "Accessibility value of the gold ring and of the microphone button: the voice conversation went quiet, and a tap goes on with it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话正在休息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對話正在休息"
+          }
+        }
+      }
+    },
     "A page of 2,000 posts takes about 10 seconds." : {
       "comment" : "Reading pace footer for the Standard pace",
       "localizations" : {
@@ -6065,6 +6082,23 @@
         }
       }
     },
+    "Go on" : {
+      "comment" : "Button beside Resting: goes on with the voice conversation that went quiet",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續"
+          }
+        }
+      }
+    },
     "History could not be read, so nothing was deleted." : {
       "localizations" : {
         "zh-Hans" : {
@@ -6491,6 +6525,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 iPhone 的儲存空間不足。"
+          }
+        }
+      }
+    },
+    "Resting" : {
+      "comment" : "Above the bar, beside the button Go on: the conversation went quiet; the microphone and the connection are off",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在休息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在休息"
           }
         }
       }
@@ -26533,6 +26584,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "語音讓你在閱讀時與助理對話。"
+          }
+        }
+      }
+    },
+    "Voice minutes left today: %lld" : {
+      "comment" : "Above the bar, beside the button Go on: asked before a resting conversation goes on; the placeholder is 1 or 2",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的语音还剩 %lld 分钟"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的語音還剩 %lld 分鐘"
           }
         }
       }

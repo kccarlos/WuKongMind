@@ -158,13 +158,15 @@ final class ManualVoiceClock: VoiceClock {
         now = now.addingTimeInterval(seconds)
     }
 
-    /// Every wait asked for; each ends at once, or only by cancellation when `holdsSleeps`.
+    /// Every wait asked for; each ends at once, or only by cancellation when `holdsSleeps`
+    /// (then waits shorter than `holdsSleepsFrom` still end at once).
     private(set) var sleeps: [TimeInterval] = []
     var holdsSleeps = false
+    var holdsSleepsFrom: TimeInterval = 0
 
     func sleep(for seconds: TimeInterval) async throws {
         sleeps.append(seconds)
-        while holdsSleeps { try await Task.sleep(for: .milliseconds(10)) }
+        while holdsSleeps, seconds >= holdsSleepsFrom { try await Task.sleep(for: .milliseconds(10)) }
     }
 }
 

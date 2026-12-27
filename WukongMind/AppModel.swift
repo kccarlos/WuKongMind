@@ -417,7 +417,8 @@ final class AppModel: ObservableObject {
     /// Feeds the voice session's silent context (AppModel+Voice.swift).
     var voicePageSubscription: AnyCancellable?
     /// Starts voice sessions for the UI (Voice/VoiceController.swift).
-    private(set) lazy var voice = VoiceController(app: self)
+    /// Tests put one with their own clock here.
+    lazy var voice = VoiceController(app: self)
     private let injectedPodcastPlayer: PodcastPlayer?
     /// Read-aloud player and synthesis (Podcast/PodcastController.swift).
     private(set) lazy var podcast: PodcastController = {
@@ -3613,6 +3614,7 @@ final class AppModel: ObservableObject {
         }
         if old.voiceEnabled, !settings.voiceEnabled {
             voice.end()
+            voice.endRest()
         }
         if old.browserScriptsEnabled != settings.browserScriptsEnabled,
            scriptStore.isGlobalEnabled != settings.browserScriptsEnabled {
