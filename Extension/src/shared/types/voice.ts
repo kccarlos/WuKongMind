@@ -188,6 +188,13 @@ export interface VoiceToolDispatchRequest {
   readonly tabId?: number;
   /** Hand-offs only: the transcript of what the user said in this turn, when there is one. */
   readonly heardWords?: string;
+  /** Hand-offs only: the last few things said before this turn, oldest first. */
+  readonly earlierTurns?: readonly VoiceTurn[];
+}
+
+export interface VoiceTurn {
+  readonly speaker: 'user' | 'assistant';
+  readonly text: string;
 }
 
 export interface VoiceToolDispatchResponse {

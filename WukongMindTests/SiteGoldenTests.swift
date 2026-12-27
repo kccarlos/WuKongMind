@@ -1018,7 +1018,7 @@ Go into depth: the answer, why it holds, the specifics and steps that matter, an
           "type" : "STRING"
         },
         "request" : {
-          "description" : "The user's whole request, in their words. Never add a year, date or detail they did not say. When they correct something already asked for (not X but Y), say both: undo X and do Y.",
+          "description" : "The user's whole request, in their words. Never add a year, date or detail they did not say. Hand a question off as a question. What they asked for, hand off without asking; for any change they did not ask for, ask first and hand it off only after a yes. When they correct something already asked for (not X but Y), say both: undo X and do Y.",
           "type" : "STRING"
         }
       },

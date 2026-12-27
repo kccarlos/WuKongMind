@@ -318,10 +318,34 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertTrue(turn.contains("exactly one there sounds like it, use that one and name it in your answer. If several could fit, do not pick one: ask which."), turn)
     }
 
+    /// The Agent can tell a change the user asked for from one the voice model added: it gets what was said, with the
+    /// question a "yes" answers, and the rule to ask first. Whether the models follow it is for the live voice bench.
+    func testAHandOffLetsTheAgentAskBeforeAChangeTheUserDidNotAskFor() async throws {
+        let conversations: [(request: String, said: [(BrowserAgentMessage.Role, String)])] = [
+            ("Archive the thread", [(.voiceUser, "Is this thread solved?")]),
+            ("Archive the thread", [(.voiceUser, "Archive this thread")]),
+            ("Archive the thread", [(.voiceUser, "Is this thread solved?"), (.voiceReply, "Yes. Should I archive it?"), (.voiceUser, "Yes please")])
+        ]
+        for (request, said) in conversations {
+            let turn = try await handedOffTurn(request, said: said)
+            let words = said.map { ($0.0 == .voiceUser ? "User: " : "Voice assistant: ") + $0.1 }.joined(separator: "\n")
+            let heard = try XCTUnwrap(turn.range(of: words), turn)
+            let rule = try XCTUnwrap(turn.range(of: AgentHandOff.askFirstRule), turn)
+            XCTAssertLessThan(heard.lowerBound, rule.lowerBound)
+        }
+        XCTAssertTrue(AgentHandOff.askFirstRule.contains("If they plainly did not, do the rest without that step and end your answer by asking whether to do it."))
+        XCTAssertTrue(AgentHandOff.askFirstRule.contains("Whatever they did ask for, with the steps it needs, do without asking whether to."))
+    }
+
     /// The Agent's user turn for one handed-off request.
-    private func handedOffTurn(_ request: String) async throws -> String {
+    private func handedOffTurn(_ request: String, said: [(BrowserAgentMessage.Role, String)] = []) async throws -> String {
         let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Done."))])
-        let handOff = AgentHandOff(agent: Self.agentSession(client: client))
+        let agent = Self.agentSession(client: client)
+        let start = Date()
+        for (index, turn) in said.enumerated() {
+            agent.appendVoiceTurn(turn.0, text: turn.1, at: start.addingTimeInterval(Double(index) * 0.001))
+        }
+        let handOff = AgentHandOff(agent: agent)
         XCTAssertNil(handOff.start(request))
         _ = await handOff.outcome()
         guard case .user(let turn)? = client.recordedRequests.first?.messages.last else {

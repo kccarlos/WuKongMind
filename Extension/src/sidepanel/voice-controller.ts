@@ -19,7 +19,8 @@ import type {
   VoiceRuntimeEvent,
   VoiceSessionBootstrap,
   VoiceSessionState,
-  VoiceToolDispatchResponse
+  VoiceToolDispatchResponse,
+  VoiceTurn
 } from '@/shared/types/voice';
 import { t } from '@/shared/locales/i18n';
 import { decodeBase64Bytes, GEMINI_LIVE_PCM_OUTPUT_RATE, scrubVoiceSecrets } from '@/shared/voice/live-protocol';
@@ -408,6 +409,9 @@ function isVoiceRuntimeEvent(value: unknown): value is VoiceRuntimeEvent {
 
 /** A transcript this soon after a reading starts is still the request for it, not a cut-in. */
 const TTS_BARGE_IN_GRACE_MS = 1_500;
+/** Enough to see what a "yes" answers; the Agent's voice context is small. */
+const EARLIER_TURNS_KEPT = 4;
+const EARLIER_TURN_MAX_CHARS = 300;
 
 export class VoiceController {
   private readonly chromeApi?: VoiceControllerChromeLike;
@@ -453,6 +457,9 @@ export class VoiceController {
   private ttsStartedAt = 0;
   /** What the user said in this turn; words that come once the model replies are the next turn's if they cut it off. */
   private heard = { words: '', duringReply: '', replying: false, cutOff: false };
+  /** The assistant's words in this turn; they join `earlierTurns` with the user's when the turn ends. */
+  private replyWords = '';
+  private earlierTurns: readonly VoiceTurn[] = [];
   private ttsRate = 1;
 
   private levels: VoiceLevelSnapshot = { input: 0, output: 0, rms: 0, dbfs: -120 };
@@ -589,6 +596,8 @@ export class VoiceController {
       const bootstrap = bootstrapRes.data;
       this.sessionId = bootstrap.sessionId;
       this.heard = { words: '', duringReply: '', replying: false, cutOff: false };
+      this.replyWords = '';
+      this.earlierTurns = [];
       this.tabId = bootstrap.tabId ?? options?.tabId;
 
       // Extract API key immediately so any error during AudioContext / Worklet / WS init scrubs it reliably.
@@ -1127,6 +1136,9 @@ export class VoiceController {
         break;
       }
       case 'interrupted': {
+        if (this.heard.replying) {
+          this.keepTurn(this.heard.words);
+        }
         // The cut-off turn still sends its 'turnComplete', which must not drop the words that cut it off.
         this.heard = {
           words: this.heard.replying ? this.heard.duringReply : this.heard.words,
@@ -1141,6 +1153,9 @@ export class VoiceController {
         break;
       }
       case 'turnComplete':
+        if (!this.heard.cutOff) {
+          this.keepTurn(`${this.heard.words}${this.heard.duringReply}`);
+        }
         this.heard = { words: this.heard.cutOff ? this.heard.words : '', duringReply: '', replying: false, cutOff: false };
         break;
       case 'toolCall':
@@ -1161,6 +1176,7 @@ export class VoiceController {
         break;
       case 'outputTranscription':
         this.noteModelReply();
+        this.replyWords += event.transcription.text;
         this.emit({
           type: 'transcript',
           speaker: 'assistant',
@@ -1190,6 +1206,19 @@ export class VoiceController {
     }
   }
 
+  private keepTurn(userWords: string): void {
+    const said: VoiceTurn[] = [
+      { speaker: 'user', text: userWords.trim() },
+      // Its end, where a question is.
+      { speaker: 'assistant', text: this.replyWords.trim() }
+    ];
+    this.replyWords = '';
+    this.earlierTurns = [
+      ...this.earlierTurns,
+      ...said.filter(turn => turn.text).map(turn => ({ ...turn, text: turn.text.slice(-EARLIER_TURN_MAX_CHARS) }))
+    ].slice(-EARLIER_TURNS_KEPT);
+  }
+
   private noteModelReply(): void {
     this.heard.replying = true;
     this.heard.cutOff = false;
@@ -1208,7 +1237,8 @@ export class VoiceController {
       throw new DOMException('Voice tool call aborted.', 'AbortError');
     }
 
-    const heardWords = call.name === 'hand_off_to_agent' ? `${this.heard.words}${this.heard.duringReply}`.trim() : '';
+    const handsOff = call.name === 'hand_off_to_agent';
+    const heardWords = handsOff ? `${this.heard.words}${this.heard.duringReply}`.trim() : '';
     const res = await this.sendBackgroundMessage<VoiceToolDispatchResponse>({
       action: 'voiceDispatchTool',
       payload: {
@@ -1217,7 +1247,8 @@ export class VoiceController {
         name: call.name,
         args: call.args,
         tabId: this.tabId,
-        ...(heardWords ? { heardWords } : {})
+        ...(heardWords ? { heardWords } : {}),
+        ...(handsOff && this.earlierTurns.length > 0 ? { earlierTurns: this.earlierTurns } : {})
       }
     });
 
