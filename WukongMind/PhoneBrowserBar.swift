@@ -25,7 +25,6 @@ import WebKit
 struct PhoneBrowser<Page: View>: View {
     @ObservedObject var app: AppModel
     @ObservedObject var browser: ForumBrowserModel
-    /// The voice Dock replaces the bottom bar while a session shows.
     @ObservedObject var voice: VoiceController
     @ObservedObject private var router: PresentationRouter
     /// Resolved: `.top` or `.bottom`.
@@ -109,7 +108,6 @@ struct PhoneBrowser<Page: View>: View {
             PhoneBarObserverHost(
                 app: app,
                 browser: browser,
-                voice: voice,
                 router: router,
                 fallbackWidth: containerWidth,
                 fallbackSplit: split,
@@ -164,12 +162,11 @@ struct PhoneBrowser<Page: View>: View {
 /// Always-mounted zero-size observer leaf for the morphing bar.
 /// Hanging `.onChange` and `UIResponder.keyboard*Notification` publishers on a dedicated
 /// concrete view (never on a `Group` that can become `EmptyView` while the bar is hidden
-/// under a page keyboard, Voice Dock, or pushed Settings screen) keeps keyboard-hide and
+/// under a page keyboard or a pushed Settings screen) keeps keyboard-hide and
 /// lock transitions live at all times without re-evaluating `PhoneBrowser` at 120 Hz.
 private struct PhoneBarObserverHost: View {
     @ObservedObject var app: AppModel
     @ObservedObject var browser: ForumBrowserModel
-    @ObservedObject var voice: VoiceController
     @ObservedObject var router: PresentationRouter
     let fallbackWidth: CGFloat
     let fallbackSplit: SplitBarContext?
@@ -196,7 +193,6 @@ private struct PhoneBarObserverHost: View {
 
     private var isBarLockedExpanded: Bool {
         browser.showsForumsHome
-            || voice.showsBar
             || dynamicTypeSize.isAccessibilitySize
     }
 
@@ -204,9 +200,9 @@ private struct PhoneBarObserverHost: View {
         browser.isSystemKeyboardVisible || browser.isPageFormInputFocused
     }
 
-    /// Keyboard raised by a web-page form field (not our address bar, drawer, root sheet, Home field, or voice Dock).
+    /// Keyboard raised by a web-page form field (not our address bar, drawer, root sheet or Home field).
     private var isPageFormKeyboardActive: Bool {
-        guard !browser.isEditingAddress, !voice.showsBar, !browser.showsForumsHome else {
+        guard !browser.isEditingAddress, !browser.showsForumsHome else {
             return false
         }
         if browser.isPageFormInputFocused {
@@ -448,6 +444,8 @@ private struct AddressEditBar: View {
             .keyboardShortcut(.cancelAction)
             .frame(minHeight: DCTheme.controlHeight)
             .accessibilityIdentifier("addressCancel")
+
+            VoiceEditButton(voice: app.voice, live: app.voice.live)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, DCTheme.spacingM)
@@ -552,10 +550,21 @@ enum BrowserBarFontMetrics {
         guard !isSplit, position == .bottom, !browser.isEditingAddress else {
             return 0
         }
-        if hidesBottomBar(app: app, browser: browser, voice: voice) {
-            return 0
+        if hidesBottomBar(app: app, browser: browser) {
+            guard voice.isActive else { return 0 }
+            return BrowserBarMorphMetrics.collapsedHeight(collapsedFontSize: collapsedFontSize(for: dynamicTypeSize))
+                + BrowserBarMorphMetrics.minimumBottomClearance
         }
-        let effectiveP: CGFloat = browser.isChromeMinimized ? 1 : 0
+        return bottomClearance(
+            at: browser.isChromeMinimized ? 1 : 0,
+            safeAreaBottom: safeAreaBottom, isLandscape: isLandscape, dynamicTypeSize: dynamicTypeSize
+        )
+    }
+
+    /// The room a bottom bar takes at progress `effectiveP`, above the safe area.
+    static func bottomClearance(
+        at effectiveP: CGFloat, safeAreaBottom: CGFloat, isLandscape: Bool, dynamicTypeSize: DynamicTypeSize
+    ) -> CGFloat {
         let collapsedFont = collapsedFontSize(for: dynamicTypeSize)
         let barHeight = BrowserBarMorphMetrics.lerp(
             BrowserBarMorphMetrics.expandedHeight(isLandscape: isLandscape),
@@ -569,12 +578,11 @@ enum BrowserBarFontMetrics {
         return max(0, barHeight + bottomEdge - safeAreaBottom)
     }
 
-    /// The bottom bar gives way to the voice Dock, and to a keyboard that is really on screen over the
-    /// page. Focus alone doesn't count: a login page focuses its field with no keyboard up.
+    /// The bottom bar gives way to a keyboard that is really on screen over the page; while voice runs, the pill
+    /// floats above that keyboard instead. Focus alone doesn't count: a login page focuses its field with no keyboard up.
     @MainActor
-    static func hidesBottomBar(app: AppModel, browser: ForumBrowserModel, voice: VoiceController) -> Bool {
-        if voice.showsBar { return true }
-        return browser.isSystemKeyboardVisible
+    static func hidesBottomBar(app: AppModel, browser: ForumBrowserModel) -> Bool {
+        browser.isSystemKeyboardVisible
             && (browser.isPageFormInputFocused || (!app.isAIViewShown && app.rootPresentation == nil))
     }
 
@@ -632,7 +640,7 @@ private struct PhoneOnlyMorphingBarHost: View {
     }
 
     private var hidesBottomBar: Bool {
-        resolvedPosition == .bottom && BrowserBarFontMetrics.hidesBottomBar(app: app, browser: browser, voice: voice)
+        resolvedPosition == .bottom && BrowserBarFontMetrics.hidesBottomBar(app: app, browser: browser)
     }
 
     var body: some View {
@@ -664,9 +672,11 @@ private struct PhoneOnlyMorphingBarHost: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: position == .top ? .top : .bottom)
-            } else if hidesBottomBar {
+            } else if hidesBottomBar, !voice.isActive {
                 EmptyView()
             } else {
+                // While voice runs its pill stays in sight above the page's keyboard.
+                let floats = hidesBottomBar
                 PhoneMorphingBar(
                     app: app,
                     browser: browser,
@@ -676,10 +686,10 @@ private struct PhoneOnlyMorphingBarHost: View {
                     actions: actions,
                     position: position,
                     containerWidth: containerWidth,
-                    safeAreaBottom: safeAreaBottom,
+                    safeAreaBottom: floats ? 0 : safeAreaBottom,
                     isLandscape: isLandscape,
-                    progress: browser.showsForumsHome ? 0 : min(1, max(0, progressModel.progress)),
-                    reduceMotion: reduceMotion,
+                    progress: floats ? 1 : browser.showsForumsHome ? 0 : min(1, max(0, progressModel.progress)),
+                    reduceMotion: reduceMotion && !floats,
                     reduceTransparency: reduceTransparency,
                     increasedContrast: increasedContrast,
                     onEdit: {
@@ -689,7 +699,7 @@ private struct PhoneOnlyMorphingBarHost: View {
                     }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: position == .top ? .top : .bottom)
-                .ignoresSafeArea([.container, .keyboard], edges: position == .bottom ? .bottom : [])
+                .ignoresSafeArea(floats ? .container : [.container, .keyboard], edges: position == .bottom ? .bottom : [])
             }
         }
     }
@@ -750,7 +760,7 @@ private struct PhoneMorphingBarHost: View {
 
     private var hidesBottomBar: Bool {
         resolvedPosition == .bottom && !browser.isEditingAddress
-            && BrowserBarFontMetrics.hidesBottomBar(app: app, browser: browser, voice: voice)
+            && BrowserBarFontMetrics.hidesBottomBar(app: app, browser: browser)
     }
 
     @ViewBuilder
@@ -766,9 +776,10 @@ private struct PhoneMorphingBarHost: View {
         let hostAlignment: Alignment = split != nil
             ? .topLeading
             : (position == .top ? .top : .bottom)
-        if hidesBottomBar {
+        if hidesBottomBar, !voice.isActive {
             EmptyView()
         } else {
+            let floats = hidesBottomBar
             PhoneMorphingBar(
                 app: app,
                 browser: browser,
@@ -782,10 +793,10 @@ private struct PhoneMorphingBarHost: View {
                 addressEditRevision: router.addressEditRevision,
                 addressFocusRequest: addressFocusRequest,
                 containerWidth: columnWidth,
-                safeAreaBottom: liveSafeBottom > 0 ? liveSafeBottom : safeAreaBottom,
+                safeAreaBottom: floats ? 0 : liveSafeBottom > 0 ? liveSafeBottom : safeAreaBottom,
                 isLandscape: isLandscape,
-                progress: browser.showsForumsHome ? 0 : min(1, max(0, progressModel.progress)),
-                reduceMotion: reduceMotion,
+                progress: floats ? 1 : browser.showsForumsHome ? 0 : min(1, max(0, progressModel.progress)),
+                reduceMotion: reduceMotion && !floats,
                 reduceTransparency: reduceTransparency,
                 increasedContrast: increasedContrast,
                 onEdit: {
@@ -797,7 +808,7 @@ private struct PhoneMorphingBarHost: View {
             )
             .frame(width: split != nil ? columnWidth : nil)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: hostAlignment)
-            .ignoresSafeArea([.container, .keyboard], edges: (!isEditing && position == .bottom) ? .bottom : [])
+            .ignoresSafeArea(floats ? .container : [.container, .keyboard], edges: (!isEditing && position == .bottom) ? .bottom : [])
         }
     }
 }
@@ -851,6 +862,12 @@ struct PhoneMorphingBar: View {
 
     private var isSecurePage: Bool {
         browser.currentURL?.scheme?.lowercased() == "https"
+    }
+
+    /// Buttons after the address: a voice slide doesn't start on one.
+    private var voiceTrailingButtons: Int {
+        guard browser.showsForumsHome || isSplit else { return 2 }
+        return 1 + (app.showsVoiceButton ? 1 : 0) + (isSplit || browser.currentURL != nil ? 1 : 0)
     }
 
     var body: some View {
@@ -988,6 +1005,7 @@ struct PhoneMorphingBar: View {
                     .accessibilityLabel(collapsedAccessibilityLabel)
                     .accessibilityAddTraits(.isButton)
                     .modifier(HistoryAccessibilityActions(browser: browser, isOn: !isSplit))
+                    .accessibilityActions { VoiceBarActions(voice: voice, openChat: isSplit ? nil : actions.openAssistant) }
                     .accessibilityIdentifier("browserChromeStrip")
                 }
 
@@ -1015,8 +1033,19 @@ struct PhoneMorphingBar: View {
                         increasedContrast: increasedContrast
                     )
                 )
+                .overlay { VoiceBarLight(app: app, live: voice.live) }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        }
+        // Voice stands around the bar: an overlay gets the bar's size on every frame and gives none back.
+        .overlay(alignment: capsuleAlignment) {
+            VoiceBandLayer(
+                app: app, voice: voice, live: voice.live,
+                isPill: isCollapsedHalf, isSplit: isSplit, isTop: position == .top,
+                leadingButtons: isSplit ? 2 : 0,
+                trailingButtons: voiceTrailingButtons
+            )
+            .frame(width: barWidth, height: barHeight)
         }
         .padding(.bottom, position == .bottom ? bottomOffset : 0)
         .padding(.top, position == .top ? topOffset : 0)
@@ -1914,13 +1943,20 @@ struct PhoneAIButton: View {
         return Text(verbatim: parts.joined(separator: ", "))
     }
 
+    private var label: Text {
+        voice.isActive
+            ? Text("Open chat", comment: "Browser bar button in the Agent ring's place while voice runs")
+            : Text("Agent", comment: "Browser bar button that opens the Agent panel")
+    }
+
     @ViewBuilder
     private var ringVisual: some View {
         Group {
             if voice.isActive {
-                Image(systemName: "waveform")
+                // While voice runs the ring is around the bar, and its place opens the chat.
+                Image(systemName: "bubble.left")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(isAvailable ? DCTheme.goldInk : DCTheme.inkFaint)
+                    .foregroundStyle(isAvailable ? DCTheme.ink : DCTheme.inkFaint)
             } else {
                 DCAgentRing(
                     state: ringState,
@@ -1948,7 +1984,7 @@ struct PhoneAIButton: View {
         .buttonStyle(
             PhoneAIButtonStyle(
                 isAvailable: isAvailable,
-                allowLongPress: !dynamicTypeSize.isAccessibilitySize,
+                allowLongPress: !dynamicTypeSize.isAccessibilitySize && !voice.isActive,
                 reduceMotion: reduceMotion,
                 onTouchDown: {
                     DCHaptics.tap()
@@ -1969,19 +2005,19 @@ struct PhoneAIButton: View {
                 buttonControl
                     .accessibilityShowsLargeContentViewer {
                         Label {
-                            Text("Agent", comment: "Browser bar button that opens the Agent panel")
+                            label
                         } icon: {
-                            Image(systemName: voice.isActive ? "waveform" : "circle")
+                            Image(systemName: voice.isActive ? "bubble.left" : "circle")
                         }
                     }
             } else {
                 buttonControl
             }
         }
-        .accessibilityLabel(Text("Agent", comment: "Browser bar button that opens the Agent panel"))
+        .accessibilityLabel(label)
         .accessibilityValue(accessibilityValueText)
         .accessibilityHint(
-            isAvailable
+            isAvailable && !voice.isActive
                 ? Text("Hold to talk", comment: "Accessibility hint of the browser bar Agent ring button")
                 : Text(verbatim: "")
         )
@@ -1989,8 +2025,10 @@ struct PhoneAIButton: View {
             if browserAgent.isRunning {
                 Button("Stop agent") { browserAgent.stop() }
             }
-            if isAvailable {
-                Button(voice.isActive ? "End voice" : "Talk to WukongMind") { voice.toggle() }
+            if voice.isActive {
+                VoiceBarActions(voice: voice)
+            } else if isAvailable {
+                Button("Talk to WukongMind") { voice.toggle() }
             }
         }
         .accessibilityIdentifier("aiButton")

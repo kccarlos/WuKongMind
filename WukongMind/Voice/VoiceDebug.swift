@@ -7,12 +7,12 @@ import WebKit
 
 /// Developer switches for voice.
 enum VoiceDebug {
-    /// "Type instead of speak" in the voice bar: typed turns go to the
-    /// model as `realtimeInput.text`, so tool routing can be checked without
+    /// `-dc-voice-type`: a field above the bar whose turns go to the model
+    /// as `realtimeInput.text`, so tool routing can be checked without
     /// talking. Debug builds only.
     static var showsTextInput: Bool {
         #if DEBUG
-        true
+        AssistantDebug.has("-dc-voice-type") || speaksTypedInput
         #else
         false
         #endif
@@ -55,7 +55,10 @@ final class ScriptedLiveTransport: LiveTransport {
         self.continuation = continuation
     }
 
-    func connect(_ request: URLRequest) async throws {}
+    /// `-dc-voice-fake-failure`: it never connects.
+    func connect(_ request: URLRequest) async throws {
+        if AssistantDebug.has("-dc-voice-fake-failure") { throw URLError(.notConnectedToInternet) }
+    }
 
     func send(_ text: String) {
         let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]

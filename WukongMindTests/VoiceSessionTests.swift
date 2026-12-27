@@ -1129,6 +1129,102 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(sent().suffix(2), [.audio(1280), .audioStreamEnd])
     }
 
+    /// Muted on purpose is not quiet: 20 s don't end it. After a minute only the connection closes, and unmuting goes
+    /// on with the same conversation.
+    func testMutedForAMinuteItDisconnectsAndUnmutingResumes() async throws {
+        let session = try await started()
+        session.receive(frame(#"{"sessionResumptionUpdate":{"newHandle":"h-1","resumable":true}}"#))
+        session.setMuted(true)
+        clock.advance(59)
+        session.tick()
+        XCTAssertEqual(session.state, .listening)
+        XCTAssertFalse(transports[0].closed)
+        clock.advance(2)
+        session.tick()
+        XCTAssertTrue(session.isParked)
+        XCTAssertTrue(transports[0].closed)
+        let billed = session.connectedSeconds
+        clock.advance(300)
+        session.tick()
+        XCTAssertFalse(session.state.isOver, "Only the person ends it")
+        XCTAssertEqual(session.connectedSeconds, billed, "No minutes while disconnected")
+
+        session.setMuted(false)
+        try await waitForTransports(2)
+        XCTAssertFalse(session.isParked)
+        await settle()
+        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-3.8-live", handle: "h-1"))
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        XCTAssertEqual(session.state, .listening)
+        session.tick()
+        XCTAssertEqual(session.state, .listening, "The quiet counts from the unmuting")
+    }
+
+    /// Muting stops the microphone, not the work.
+    func testMutedTheConnectionStaysWhileTheAgentWorks() async throws {
+        let session = try await started()
+        navigator.holdsHandOff = true
+        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"call_h","name":"hand_off_to_agent","args":{"request":"dark mode"}}]}}"#))
+        await settle()
+        session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        session.setMuted(true)
+        clock.advance(120)
+        session.tick()
+        XCTAssertFalse(session.isParked)
+        XCTAssertFalse(transports[0].closed)
+        navigator.releaseHandOff()
+        await settle()
+        session.stop()
+    }
+
+    /// What is said before the connection is up is sent after the context: the last 3 seconds of it.
+    func testSpeechBeforeTheConnectionIsKeptAndSentAfterTheContext() async throws {
+        navigator.pageContext = PageContext(url: URL(string: "https://news.example.org/a")!, state: .notForum)
+        navigator.explicitPageTitle = "Markets"
+        let session = makeSession()
+        await session.start()
+        session.captureGate(open: true)
+        for _ in 0..<100 { session.microphoneFrame(Data(repeating: 1, count: 1280)) }
+        XCTAssertFalse(sent().contains(where: \.isAudio))
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        let messages = sent()
+        XCTAssertEqual(messages.filter(\.isAudio).count, 75, "3 s of 40 ms frames")
+        let context = try XCTUnwrap(messages.firstIndex { $0.noteText?.contains("Markets") == true })
+        XCTAssertLessThan(context, try XCTUnwrap(messages.firstIndex(where: \.isAudio)))
+        session.microphoneFrame(Data(repeating: 1, count: 1280))
+        XCTAssertEqual(sent().filter(\.isAudio).count, 76, "Sent once, then as it comes")
+    }
+
+    func testEarlySpeechIsDroppedWhenMutedOrNotConnected() async throws {
+        let session = makeSession()
+        await session.start()
+        session.captureGate(open: true)
+        session.microphoneFrame(Data(repeating: 1, count: 1280))
+        session.setMuted(true)
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        XCTAssertFalse(sent().contains(where: \.isAudio))
+
+        let failing = makeSession()
+        await failing.start()
+        failing.captureGate(open: true)
+        failing.microphoneFrame(Data(repeating: 1, count: 1280))
+        failing.stop()
+        failing.receive(frame(#"{"setupComplete":{}}"#))
+        XCTAssertFalse(sent().contains(where: \.isAudio))
+    }
+
+    func testTheLastMinutesAreSaidOnce() async throws {
+        var settings = VoiceSettings()
+        settings.idleTimeout = 100_000
+        settings.sessionLimitMinutes = 5
+        let session = try await started(settings: settings)
+        for _ in 0..<89 { clock.advance(2); session.tick() }
+        XCTAssertNil(session.minutesLeft)
+        for _ in 0..<35 { clock.advance(2); session.tick() }
+        XCTAssertEqual(session.minutesLeft, 1)
+        XCTAssertEqual(sent().compactMap(\.noteText).filter { $0.contains("minutes of voice are left") }.count, 1)
+    }
+
     func testComfortNoiseAtRealTimePaceThenStreamEnd() async throws {
         let session = try await started()
         session.captureGate(open: true)

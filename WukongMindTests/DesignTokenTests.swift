@@ -339,71 +339,43 @@ final class DesignTokenTests: XCTestCase {
     }
 
     @MainActor
-    func testVoiceDockSurfaceBackground() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let app = AppModel(
-            store: PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()),
-            podcastDirectory: dir.appendingPathComponent("Podcasts", isDirectory: true)
-        )
-        app.usesDirectForumRequests = true
-        app.browser.onPageContextChanged = nil
-        app.voice.toggle()
-
+    func testVoiceWordsAreReadableOverADarkPage() throws {
+        let size = CGSize(width: 390, height: 120)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-
-        let dockSize = CGSize(width: 390, height: 120)
-        let dockWindow = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(origin: .zero, size: dockSize))
-        dockWindow.frame = CGRect(origin: .zero, size: dockSize)
-        dockWindow.overrideUserInterfaceStyle = .light
-        let dockRoot = ZStack {
-            Color.black
-            DockLayer(app: app, browser: app.browser, voice: app.voice, router: app.router, podcast: app.podcast, showsHome: true)
-                .padding(.horizontal, 16)
-        }
-        .environment(\.colorScheme, .light)
-        let dockHost = UIHostingController(rootView: dockRoot)
-        dockHost.overrideUserInterfaceStyle = .light
-        dockWindow.rootViewController = dockHost
-        dockWindow.makeKeyAndVisible()
-        dockHost.view.frame = dockWindow.bounds
-        dockWindow.layoutIfNeeded()
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.frame = CGRect(origin: .zero, size: size)
+        window.overrideUserInterfaceStyle = .light
+        let host = UIHostingController(rootView: ZStack {
+            Color.black.ignoresSafeArea()
+            VoiceLineView(line: VoiceLine(text: "Listening"), perform: { _ in })
+        }.ignoresSafeArea())
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.08))
-        dockWindow.layoutIfNeeded()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            window.windowScene = nil
+        }
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
-        let dockImage = UIGraphicsImageRenderer(size: dockSize, format: format).image { ctx in
-            if !dockWindow.drawHierarchy(in: dockWindow.bounds, afterScreenUpdates: true) {
-                dockWindow.layer.render(in: ctx.cgContext)
-            }
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        dockWindow.isHidden = true
-        dockWindow.rootViewController = nil
-        dockWindow.windowScene = nil
-
-        guard let dockCG = dockImage.cgImage,
-              let dockData = dockCG.dataProvider?.data,
-              let dockPtr = CFDataGetBytePtr(dockData)
-        else {
-            XCTFail("Failed to capture VoiceDock bitmap.")
-            return
+        let cgImage = try XCTUnwrap(image.cgImage)
+        let data = try XCTUnwrap(cgImage.dataProvider?.data as Data?)
+        func brightness(_ x: Int, _ y: Int) -> Int {
+            let offset = y * cgImage.bytesPerRow + x * cgImage.bitsPerPixel / 8
+            return (0..<3).reduce(0) { $0 + Int(data[offset + $1]) } / 3
         }
-        let dockBpp = dockCG.bitsPerPixel / 8
-        let dockBpr = dockCG.bytesPerRow
-        var maxDockChannel = 0
-        for y in 30..<90 {
-            for x in 180..<260 {
-                let offset = y * dockBpr + x * dockBpp
-                let avg = (Int(dockPtr[offset]) + Int(dockPtr[offset + 1]) + Int(dockPtr[offset + 2])) / 3
-                if avg > maxDockChannel { maxDockChannel = avg }
-            }
-        }
-
-        XCTAssertGreaterThanOrEqual(maxDockChannel, 230, "VoiceDock background let underlying dark content bleed through (max brightness \(maxDockChannel)).")
+        XCTAssertLessThan(brightness(20, 60), 20, "The page is not black")
+        // Beside the letters, on the words' own ground. 5.9 to 1 for `ink` needs a grey of about 145.
+        let ground = (52..<69).flatMap { y in (165..<225).map { x in brightness(x, y) } }.sorted()
+        let median = ground[ground.count / 2]
+        XCTAssertGreaterThanOrEqual(median, 145, "The page's black shows through the words (brightness \(median)).")
     }
 
     @MainActor

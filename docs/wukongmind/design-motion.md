@@ -32,7 +32,7 @@ Judged on four things. **UX:** does it tell the user something they can't alread
 
 ### The motion rule becomes
 
-> **Motion shows a live signal or a cause, never decoration.** Continuous motion is allowed only where it displays something happening now: the turning ring (the Agent is working), Wukong in the Agent panel (only while the Agent works, waits for the person, or has just finished; section 2a), the voice level meter (sound in or out), the composer's recording pulse (the microphone is on), and progress (the app's progress bar and the system's own activity spinner). The ring also has one one-shot motion: its gap closes into the check when work is done or saved. The functional transitions stay as they are (a suggestion into the input box, a result rising, the browser bar morph, Home appearing over the page, system sheets): each within 250 ms, no bounce. That limit is for words, cards and controls, which never wait for him; his own joins between two poses take 0.24 to 0.5 s. Every state is also a still picture and a word. With Reduce Motion, transitions fade and continuous motion stands still, with one exception: a progress bar with no known value keeps a slow opacity pulse, so a long job never looks frozen.
+> **Motion shows a live signal or a cause, never decoration.** Continuous motion is allowed only where it displays something happening now: the turning ring (the Agent is working), Wukong in the Agent panel (only while the Agent works, waits for the person, or has just finished; section 2a), the band around the bar (voice connects, or the Agent works), the composer's recording pulse (the microphone is on), and progress (the app's progress bar and the system's own activity spinner). The ring also has one one-shot motion: its gap closes into the check when work is done or saved. The functional transitions stay as they are (a suggestion into the input box, a result rising, the browser bar morph, Home appearing over the page, system sheets): each within 250 ms, no bounce. That limit is for words, cards and controls, which never wait for him; his own joins between two poses take 0.24 to 0.5 s. Every state is also a still picture and a word. With Reduce Motion, transitions fade and continuous motion stands still, with one exception: a progress bar with no known value keeps a slow opacity pulse, so a long job never looks frozen.
 
 What changes against today's rule ("the turning ring is the only continuous animation"):
 
@@ -40,7 +40,7 @@ What changes against today's rule ("the turning ring is the only continuous anim
 
   | Loop in the code today | Verdict |
   |---|---|
-  | Voice level meter (`Dock.swift`, from `VoiceLevels`) | Named in the rule: it draws the real level |
+  | The band around the bar (`VoiceBandViews.swift`) | Named in the rule: it turns while voice connects or the Agent works. Its 0.46 s way out of the ring is the owner's decision |
   | `AssistantProgressBar` sweep and sheen; with Reduce Motion its indeterminate form pulses in opacity (`AssistantStates.swift` 351 to 356) | Named: a job in progress. The Reduce Motion pulse is kept on purpose and the rule says so |
   | System `ProgressView()` spinners (29 uses) | Named: the system's own progress control, left as it is |
   | Summary placeholder's opacity pulse (`PulseModifier`, a `phaseAnimator` in `SummaryPanel.swift`) | **Delete the pulse**, keep the still placeholder and its "Writing summary…" label; the progress bar beside it is the live signal |

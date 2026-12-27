@@ -225,6 +225,11 @@ enum DCMotion {
     static let quick = Animation.easeOut(duration: quickDuration)
     static let standardDuration = 0.24
     static let standard = Animation.smooth(duration: standardDuration)
+    // Voice's band around the address bar, longer than the rest on purpose (design-motion.md): out of the ring, back
+    // into it, and the slow fade of its first light and of a caption.
+    static let voiceBandOut = Animation.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.46)
+    static let voiceBandBack = Animation.easeIn(duration: 0.3)
+    static let voiceFade = Animation.easeOut(duration: 0.5)
     /// The fade that replaces them all with Reduce Motion.
     static let reduced = Animation.easeOut(duration: 0.15)
 

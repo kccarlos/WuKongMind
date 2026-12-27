@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The voice UI (plan B7): the browser bar's microphone, the voice bar over
-// the page, and Settings › Voice. The session is in Voice/VoiceSession.swift,
+// The voice UI (plan B7): the browser bar's microphone and Settings › Voice.
+// What stands around the bar is in VoiceBandViews.swift, the session in Voice/VoiceSession.swift,
 // started by `VoiceController`.
 
 // MARK: - Browser bar button
@@ -39,210 +39,12 @@ struct VoiceBarButton: View {
     }
 }
 
-// MARK: - Voice Dock
+// MARK: - State in words
 
-/// The Dock while voice runs (spec §8.2), in place of the browser bar: the
-/// last lines above, the state with the level bars, the time left, mute and
-/// end, and the Health row behind a tap. The material comes from `DockLayer`.
-struct VoiceDock: View {
-    @ObservedObject var voice: VoiceController
-
-    var body: some View {
-        Group {
-            if let session = voice.session {
-                VoiceSessionBar(voice: voice, session: session)
-            } else if let failure = voice.startFailure {
-                VoiceBarFrame {
-                    HStack(spacing: DCTheme.spacingS) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(DCTheme.warning)
-                            .accessibilityHidden(true)
-                        Text(failure.message)
-                            .font(.footnote)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("voiceBarState")
-                        Spacer(minLength: 0)
-                        VoiceBarCloseButton(action: voice.dismiss)
-                    }
-                    .padding(.leading, DCTheme.spacingM)
-                    .padding(.vertical, DCTheme.spacingXS)
-                }
-            }
-        }
-    }
-}
-
-struct VoiceSessionBar: View {
-    @ObservedObject var voice: VoiceController
-    @ObservedObject var session: VoiceSession
-    @State private var showsHealth = false
-    @State private var draft = ""
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VoiceBarFrame {
-            VStack(alignment: .leading, spacing: 2) {
-                if !transcript.isEmpty {
-                    Text(transcript)
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .padding(.horizontal, DCTheme.spacingM)
-                        .padding(.top, DCTheme.spacingS)
-                        .accessibilityIdentifier("voiceTranscript")
-                }
-                header
-                if let engine = voice.audioEngine {
-                    VoiceEngineStatus(engine: engine, showsHealth: showsHealth)
-                }
-                if VoiceDebug.showsTextInput, !session.state.isOver {
-                    typeField
-                }
-            }
-            .padding(.bottom, DCTheme.spacingS)
-        }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: showsHealth)
-    }
-
-    private var header: some View {
-        HStack(spacing: DCTheme.spacingS) {
-            Button {
-                showsHealth.toggle()
-            } label: {
-                HStack(spacing: DCTheme.spacingS) {
-                    if let mode = barsMode {
-                        VoiceLevelBars(mode: mode, levels: voice.audioEngine?.levels, tint: stateTint)
-                    } else {
-                        Image(systemName: stateSymbol)
-                            .foregroundStyle(stateTint)
-                            .frame(width: 30)
-                            .accessibilityHidden(true)
-                    }
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(stateText)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .accessibilityIdentifier("voiceBarState")
-                        if !session.state.isOver {
-                            Text(timeLine)
-                                .font(.footnote.monospacedDigit())
-                                .foregroundStyle(DCTheme.ink.opacity(0.78))
-                                .accessibilityIdentifier("voiceTimeLine")
-                        }
-                    }
-                    if voice.audioEngine != nil {
-                        Image(systemName: showsHealth ? "chevron.up" : "chevron.down")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: DCTheme.controlHeight, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .allowsHitTesting(voice.audioEngine != nil)
-            .accessibilityHint(Text("Shows the audio health", comment: "Accessibility hint of the voice bar's state"))
-            .padding(.leading, DCTheme.spacingM)
-
-            if session.state.isOver {
-                VoiceBarCloseButton(action: voice.dismiss)
-            } else {
-                Button {
-                    DCHaptics.tap()
-                    session.setMuted(!session.isMuted)
-                } label: {
-                    Image(systemName: session.isMuted ? "mic.slash.fill" : "mic.fill")
-                        .foregroundStyle(session.isMuted ? DCTheme.danger : .primary)
-                }
-                .buttonStyle(DCIconButtonStyle())
-                .accessibilityLabel(session.isMuted ? Text("Unmute") : Text("Mute"))
-                .accessibilityIdentifier("voiceMute")
-                Button {
-                    DCHaptics.tap()
-                    voice.end()
-                } label: {
-                    Image(systemName: "phone.down.fill")
-                        .foregroundStyle(DCTheme.onCinnabar)
-                        .frame(width: 34, height: 34)
-                        .background(DCTheme.cinnabar, in: Circle())
-                }
-                .buttonStyle(DCIconButtonStyle())
-                .accessibilityLabel(Text("End voice"))
-                .accessibilityIdentifier("voiceEnd")
-                .padding(.trailing, DCTheme.spacingXS)
-            }
-        }
-    }
-
-    /// Developer path: typed turns instead of speech.
-    private var typeField: some View {
-        HStack(spacing: DCTheme.spacingS) {
-            TextField(text: $draft) {
-                Text(verbatim: "Type instead of speaking")
-            }
-            .textFieldStyle(.roundedBorder)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .submitLabel(.send)
-            .onSubmit(send)
-            .accessibilityIdentifier("voiceTextField")
-            Button(action: send) {
-                Image(systemName: "arrow.up.circle.fill").font(.title3)
-            }
-            .buttonStyle(DCIconButtonStyle())
-            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || !session.state.isActive)
-            .accessibilityLabel(Text(verbatim: "Send"))
-            .accessibilityIdentifier("voiceTextSend")
-        }
-        .padding(.horizontal, DCTheme.spacingM)
-        .padding(.top, DCTheme.spacingXS)
-    }
-
-    private func send() {
-        #if DEBUG
-        if VoiceDebug.speaksTypedInput {
-            voice.handleDebugTypedInput(draft)
-            draft = ""
-            return
-        }
-        #endif
-        session.sendText(draft)
-        draft = ""
-    }
-
-    /// The model's line once it answers, else the user's.
-    private var transcript: String {
-        let model = session.lastModelText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let user = session.lastUserText.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch session.state {
-        case .speaking: return model
-        case .listening, .thinking: return user.isEmpty ? model : user
-        default: return model.isEmpty ? user : model
-        }
-    }
-
-    private var barsMode: VoiceLevelBars.Mode? {
-        switch session.state {
-        case .listening: session.isMuted ? .idle : .input
-        case .speaking: .output
-        case .thinking: .thinking
-        default: nil
-        }
-    }
-
-    private var timeLine: String {
-        let settings = session.configuration.settings
-        return DockText.sessionLine(
-            connected: session.connectedSeconds,
-            minutesLeft: DockText.minutesLeft(limitMinutes: settings.dailyLimitMinutes, usedSeconds: session.todaySeconds)
-        )
-    }
-
-    private var stateText: String { Self.stateText(session) }
-
-    static func stateText(_ session: VoiceSession) -> String {
+/// The session's state and end as a sentence, for the drawer's row and the line above the bar.
+@MainActor
+enum VoiceStateText {
+    static func text(_ session: VoiceSession) -> String {
         switch session.state {
         case .idle, .connecting:
             return String(localized: "Connecting…", comment: "Voice bar state")
@@ -257,13 +59,13 @@ struct VoiceSessionBar: View {
         case .reconnecting:
             return String(localized: "Reconnecting…", comment: "Voice bar state")
         case .ended(let reason):
-            return VoiceSessionBar.endText(reason, settings: session.configuration.settings)
+            return end(reason, settings: session.configuration.settings)
         case .failed(let failure):
             return failure.message
         }
     }
 
-    static func endText(_ reason: VoiceSession.EndReason, settings: VoiceSettings) -> String {
+    static func end(_ reason: VoiceSession.EndReason, settings: VoiceSettings) -> String {
         switch reason {
         case .user, .model:
             return String(localized: "Voice ended.", comment: "Voice bar: the session is over")
@@ -275,69 +77,16 @@ struct VoiceSessionBar: View {
             return String(localized: "Voice ended: today’s \(settings.dailyLimitMinutes) voice minutes are used up. Change the limit in Settings › Voice.", comment: "Voice bar: the daily cost guard; the placeholder is minutes")
         }
     }
-
-    private var stateSymbol: String {
-        switch session.state {
-        case .idle, .connecting, .reconnecting: "antenna.radiowaves.left.and.right"
-        case .listening: session.isMuted ? "mic.slash" : "waveform"
-        case .thinking: "ellipsis"
-        case .speaking: "speaker.wave.2.fill"
-        case .ended: "checkmark.circle"
-        case .failed: "exclamationmark.triangle.fill"
-        }
-    }
-
-    private var stateTint: Color {
-        switch session.state {
-        case .failed: DCTheme.warning
-        case .ended: DCTheme.inkMuted
-        case .speaking: DCTheme.gold
-        default: DCTheme.gold
-        }
-    }
 }
 
-/// The engine's notice ("Paused for a call or Siri"), tap to resume, and
-/// the Health row.
-private struct VoiceEngineStatus: View {
-    @ObservedObject var engine: VoiceAudioEngine
-    let showsHealth: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DCTheme.spacingXS) {
-            if engine.needsResume {
-                Button {
-                    engine.resume()
-                } label: {
-                    Label("Tap to resume", systemImage: "play.circle.fill")
-                        .font(.footnote.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-                .accessibilityIdentifier("voiceResume")
-            }
-            if let notice = engine.notice {
-                Text(notice)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if engine.health.noMicrophoneSignal {
-                Label("The microphone sends silence. Check that no other app is using it.", systemImage: "mic.badge.xmark")
-                    .font(.caption)
-                    .foregroundStyle(DCTheme.warning)
-            }
-            if showsHealth {
-                VoiceHealthRows(health: engine.health)
-                    .transition(.opacity)
-            }
-        }
-        .padding(.horizontal, DCTheme.spacingM)
-    }
-}
+// MARK: - Settings › Voice
 
 /// Echo cancellation, underruns, the route and the microphone: where most
 /// audio problems show first.
 private struct VoiceHealthRows: View {
-    let health: VoiceAudioHealth
+    @ObservedObject var engine: VoiceAudioEngine
+
+    private var health: VoiceAudioHealth { engine.health }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -347,7 +96,6 @@ private struct VoiceHealthRows: View {
             row(Text("Microphone", comment: "Voice Health row"), microphone, ok: !health.noMicrophoneSignal)
         }
         .font(.caption.monospacedDigit())
-        .padding(.top, DCTheme.spacingXS)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("voiceHealth")
     }
@@ -381,17 +129,7 @@ private struct VoiceHealthRows: View {
     }
 }
 
-private struct VoiceBarFrame<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        content
-            .frame(maxWidth: DCTheme.contentMaxWidth)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("voiceBar")
-    }
-}
-
+/// Closes the drawer's row of a session that is over.
 struct VoiceBarCloseButton: View {
     let action: () -> Void
 
@@ -405,8 +143,6 @@ struct VoiceBarCloseButton: View {
         .padding(.trailing, DCTheme.spacingXS)
     }
 }
-
-// MARK: - Settings › Voice
 
 struct SettingsVoicePage: View {
     @ObservedObject var app: AppModel
@@ -487,6 +223,14 @@ struct SettingsVoicePage: View {
                 Text("Conversation")
             } footer: {
                 Text("Automatic reads pages aloud while headphones are connected; otherwise the voice points at the screen. Voice names and styles are Google’s.")
+            }
+
+            if let engine = voice.audioEngine {
+                Section {
+                    VoiceHealthRows(engine: engine)
+                } header: {
+                    Text("Audio", comment: "Settings › Voice: how the microphone and the sound of the current or last conversation do")
+                }
             }
 
             Section {

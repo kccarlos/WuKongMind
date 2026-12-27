@@ -439,7 +439,8 @@ follow them. Search keeps its own UI.
 | `Voice/VoiceSettings.swift` | Voice settings, the voice list, minutes per day. |
 | `Voice/VoiceController.swift` | Starts and ends sessions for the UI: the microphone and the bar. |
 | `Voice/VoiceDebug.swift` | The typed-input switch and the scripted session for UI tests (`-dc-voice-fake`). |
-| `VoiceViews.swift` | The browser-bar microphone, the voice bar with its Health row, Settings › Voice. |
+| `VoiceBandViews.swift`, `Voice/VoiceBand.swift` | Voice around the address bar: the band, the light, the slide and the words above; and their rules as plain values. |
+| `VoiceViews.swift` | The browser-bar microphone, Settings › Voice with the audio health. |
 | `AppModel+Voice.swift` | AppModel as the navigator and the session's configuration. |
 
 The voice agent talks to Gemini Live directly from the device with the user's
@@ -521,15 +522,20 @@ cleared at start.
   back.
 
 **UI.** The microphone in the browser bar (both positions) shows while voice
-is on. The voice bar sits
-over the bottom of the page under the result cards, also over the Forums
-home, and counts as covered page for the bridge. It shows the state, the
-last transcript line, mute and end; tapping the state opens the Health row
-(echo cancellation and what is missing, underruns and the buffer target,
-the route, the microphone rate and level). The typed-input field ("type
-instead of speak") sends `realtimeInput.text`; it is always there in DEBUG
-builds and behind a developer switch (seven taps on Build in Settings ›
-Help › About) otherwise.
+is on. While a session runs the bar stays and morphs as always: a gold band
+around it, a light in its background, and above it the caption and one line
+with the state, the Agent's step or why voice didn't start (`VoiceBandLayer`,
+`VoiceBarLight`, `VoiceWords`; they read the bar's frame and never lay it out).
+Sliding right on the site's name mutes, left ends (140 pt, on release); the
+ring's place opens the chat. The audio health (echo cancellation and what is
+missing, underruns and the buffer target, the route, the microphone rate and
+level) is in Settings › Voice. `-dc-voice-type` (DEBUG) adds a field that sends
+`realtimeInput.text`.
+
+**Mute and early speech.** Speech before the connection is up is kept (3 s)
+and sent after the page's context. Muted, nothing is sent, the Agent's work
+goes on and the idle timeout waits; after a minute with nothing under way the
+connection closes (`isParked`) and unmuting resumes the same conversation.
 
 **Silent context.** `VoiceContext` builds bracketed `[Screen: …]` and
 `[WukongMind: …]` notes: a topic brief when a topic opens (title, forum and its
@@ -930,7 +936,7 @@ and lose their fetched pages after a day.
 | Target | What it covers |
 | --- | --- |
 | `WukongMindTests` | Unit tests: forum identity and URL building, forum request pacing (fake clock), the daily digest (card plan, prefetch cap, scheduling, resumable cards), the work queue and state transitions, incoming links, onboarding, agent sources (topic and post level), post-level browsing (the current list, landing URLs, page position and its debounce, find/read, research single-flight, result trimming), the podcast (script JSON and its speech checks, chapters from cards, the Gemini TTS request on both endpoints and responses from fixtures, retries, engine and system-voice selection, the player's timeline, chapter navigation and remembered position with fakes, Ask about this pausing and resuming, the opt-in defaults, cache cleanup), the voice agent offline (Gemini Live message fixtures, the session against a fake transport, fake audio and a manual clock, tool mapping, context notes, typed input, the cost guard), the audio pipeline without hardware (sample-rate conversion, framing, the voice-activity detector on four short speech fixtures in `WukongMindTests/Audio` mixed with generated noise, the jitter buffer and time-stretch replays, the time-pitch graph rendered offline, the microphone watchdog), post-level Discourse parsing (trimmed JSON fixtures in `DiscourseFixtures.swift`), content blocking (compiles every bundled chunk in WebKit), CloudKit sync against a fake transport (two simulated devices), Keychain sync, iPad layout math, String Catalog completeness (every key translated, matching format specifiers and intent placeholders, plural variations), App Intents (each intent's action through a fake router, the forum query's order, the AppModel carrying actions out), Spotlight against a fake index (items, identifiers, removal on every delete path and the switch), Siri-suggestion donations, and the reading-language decision and Markdown segmenting for translation. |
-| `WukongMindUITests` | UI tests on simulators (Home, the Today page and its podcast on a fake engine, landing on a post and the result cards on a live topic, the voice bar on a scripted session, onboarding, settings navigation, share hand-off, iPad layouts) and smoke tests for physical devices. |
+| `WukongMindUITests` | UI tests on simulators (Home, the Today page and its podcast on a fake engine, landing on a post and the result cards on a live topic, voice around the bar on a scripted session, onboarding, settings navigation, share hand-off, iPad layouts) and smoke tests for physical devices. |
 
 The site layer has its own suites in `WukongMindTests/Sites/`: `SiteContractTests`
 runs one generic suite over every adapter (Discourse and a made-up
