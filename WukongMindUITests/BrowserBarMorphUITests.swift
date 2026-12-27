@@ -77,6 +77,15 @@ final class BrowserBarMorphUITests: DCUITestCase {
         return matched ? latest : nil
     }
 
+    /// The software keyboard is up and can be seen. A simulator that has seen a hardware keyboard may have it, but below the screen.
+    private func expectKeyboardOnScreen(in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch, window = app.windows.firstMatch.frame
+        XCTAssertTrue(
+            wait(timeout: 8) { keyboard.exists && keyboard.frame.minY < window.maxY },
+            "No software keyboard came up on screen: \(keyboard.exists ? "\(keyboard.frame) in \(window)" : "none"). The simulator's AutomaticMinimizationEnabled must be off (scripts/check-ios-cloud.sh)."
+        )
+    }
+
     /// Performs a controlled vertical drag on the web view and holds at the end so `willDecelerate` is `false`.
     private func controlledDrag(
         on webView: XCUIElement,
@@ -254,7 +263,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
         // Over a page's keyboard the pill floats with the band.
         controlledDrag(on: webView, fromNormalizedY: 0.3, toNormalizedY: 0.7)
         webView.textFields.firstMatch.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        expectKeyboardOnScreen(in: app)
         XCTAssertTrue(wait(timeout: 5) { pill.exists && pill.frame.maxY <= app.keyboards.firstMatch.frame.minY }, "The pill is not above the keyboard.")
         XCTAssertTrue(band.exists)
         XCTAssertTrue(wait(timeout: 5) { words.exists && words.frame.maxY <= band.frame.minY }, "The words are behind the keyboard.")
@@ -303,7 +312,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
         let topField = webView.textFields["Filter notes"]
         XCTAssertTrue(topField.waitForExistence(timeout: 10))
         topField.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "Focusing a page input raises the system keyboard.")
+        expectKeyboardOnScreen(in: app)
         // The app has heard of the keyboard once the bar is gone.
         let hidBar = waitForGone(app.buttons["browserTitle"], timeout: 5)
         if !hidBar { attachTree(app) }
@@ -350,7 +359,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
             XCTAssertNotNil(waitForDebug(in: app, timeout: 5) { $0.isAtRest })
         }
         midField.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "Focusing mid-page input raises the keyboard.")
+        expectKeyboardOnScreen(in: app)
         let hidPill = waitForGone(pill, timeout: 5)
         if !hidPill { attachTree(app) }
         XCTAssertTrue(hidPill, "Collapsed bottom pill hides under the page-form keyboard.")
