@@ -412,8 +412,9 @@ struct WindowPose: Equatable {
     var size = CGSize.zero
     var orientation = UIInterfaceOrientation.unknown
 
-    init(of window: UIWindow?) {
-        guard let window else { return }
+    /// Of the window a view is in; the view may be the window, whose own `window` is nil.
+    init(of view: UIView?) {
+        guard let window = view as? UIWindow ?? view?.window else { return }
         size = window.bounds.size
         orientation = window.windowScene?.effectiveGeometry.interfaceOrientation ?? .unknown
     }
@@ -445,7 +446,7 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
     }
 
     func stopIfWindowChanged() {
-        if finger != nil, WindowPose(of: view?.window) != windowPose { stop() }
+        if finger != nil, WindowPose(of: view) != windowPose { stop() }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -455,7 +456,7 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
         }
         finger = touch
         start = touch.location(in: nil)
-        let pose = WindowPose(of: view?.window)
+        let pose = WindowPose(of: view)
         windowPose = pose
         slide = VoiceSlide()
         way = RingFinger(at: start, time: touch.timestamp, pose: pose, pull: makePull(pose.size.height - start.y))
@@ -466,7 +467,7 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
         guard let finger, touches.contains(finger) else { return }
         let point = finger.location(in: nil)
         slide.moved(x: point.x - start.x, y: point.y - start.y)
-        let reached = way?.move(to: point, time: finger.timestamp, pose: WindowPose(of: view?.window)) ?? false
+        let reached = way?.move(to: point, time: finger.timestamp, pose: WindowPose(of: view)) ?? false
         switch slide.phase {
         case .undecided: return
         case .vertical:
@@ -505,7 +506,7 @@ final class VoiceSlideRecognizer: UIGestureRecognizer {
         }
         // Read first: `.ended` resets the finger at once.
         let isPull = slide.phase == .vertical
-        let outcome = finger.flatMap { way?.lift(at: $0.location(in: nil), time: $0.timestamp, pose: WindowPose(of: view?.window)) }
+        let outcome = finger.flatMap { way?.lift(at: $0.location(in: nil), time: $0.timestamp, pose: WindowPose(of: view)) }
         state = .ended
         guard isPull else { return finished() }
         pulled(nil)

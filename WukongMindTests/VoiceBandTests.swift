@@ -170,6 +170,36 @@ final class VoiceLineTests: XCTestCase {
         }
     }
 
+    /// The recognizer's view is the window, whose own `window` is nil.
+    func testAPullOverVoiceKnowsTheWindowsHeight() {
+        let app = model(key: "test-key")
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        let bar = VoiceSlideCatcher.view(for: app.voice)
+        bar.frame = CGRect(x: 18, y: 790, width: 366, height: 56)
+        window.addSubview(bar)
+        let recognizer = bar.recognizer, finger = Finger(at: CGPoint(x: 200, y: 818))
+        XCTAssertTrue(recognizer.view === window)
+        XCTAssertEqual(WindowPose(of: recognizer.view).size, window.bounds.size)
+        XCTAssertEqual(WindowPose(of: bar).size, window.bounds.size)
+
+        var toBottomEdge: CGFloat?, distance: CGFloat?, opened = false
+        recognizer.makePull = {
+            toBottomEdge = $0
+            return RingPull(startToBottomEdge: $0, pullsDown: false)
+        }
+        recognizer.pulled = { if let pull = $0 { distance = pull.distance } }
+        recognizer.openChat = { opened = true }
+        recognizer.touchesBegan([finger], with: UIEvent())
+        XCTAssertEqual(toBottomEdge, 874 - 818)
+        for up: CGFloat in [20, 60] {
+            finger.point.y = 818 - up
+            recognizer.touchesMoved([finger], with: UIEvent())
+        }
+        XCTAssertEqual(distance, 60)
+        recognizer.touchesEnded([finger], with: UIEvent())
+        XCTAssertTrue(opened)
+    }
+
     /// The finger is past the end when the window turns, or when the bar goes because the window grew into the split
     /// layout: lifting it then does nothing. Without either it mutes or ends.
     func testASlideDoesNothingWhenTheWindowChangesUnderIt() throws {

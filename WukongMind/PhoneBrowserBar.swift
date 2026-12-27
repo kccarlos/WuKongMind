@@ -2180,7 +2180,7 @@ private struct RingFingerWatcher: UIViewRepresentable {
         var watcher: RingFingerWatcher?
         private weak var touch: UITouch?
         private var finger: RingFinger?
-        private var pose: WindowPose { WindowPose(of: view?.window) }
+        private var pose: WindowPose { WindowPose(of: view) }
 
         override init(target: Any? = nil, action: Selector? = nil) {
             super.init(target: target, action: action)
