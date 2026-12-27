@@ -4646,6 +4646,23 @@
         }
       }
     },
+    "Back to %@" : {
+      "comment" : "Home over a page: the row that returns to it; placeholder is the website domain",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到 %@"
+          }
+        }
+      }
+    },
     "Back to assistant" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7199,6 +7216,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "網頁"
+          }
+        }
+      }
+    },
+    "Pages before and after" : {
+      "comment" : "Page menu row: a submenu with the pages to go back or forward to",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前后的页面"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前後的頁面"
           }
         }
       }

@@ -26,10 +26,11 @@ Looks come from the design system (https://claude.ai/artifact/5fGhnS4fmcmWYZbPoK
 ### Decisions
 
 - **One element.** The bar and the pill are the same glass shape. Scrolling down morphs its width, height, bottom inset, corner radius and text size. The side buttons fade and shrink inside it. Nothing swaps.
-- **Expanded (iPhone):** `back | address field | tabs | Agent ring`.
+- **Expanded (iPhone):** `address field | tabs | Agent ring`. No Back button since December 2026: it gave its 46 pt to the domain (170 pt instead of 124 pt on a 390 pt phone).
   - The address field holds three things: the page menu at its leading edge (⋯ on every page; today's `ForumMenuButton` moves here), the domain, and reload at its trailing edge.
-  - The page menu sits inside the field because five 44 pt buttons beside a field leave the domain about 70 pt on a 390 pt phone, which truncates even `news.example.com`. With the menu inside, the domain gets about 140 pt. Safari's compact bar seems to make the same trade, but that is from memory; I haven't seen the owner's screenshots.
-  - Forward goes in the page menu and in back's long-press history (today the history list is the title capsule's long press).
+  - The page menu sits inside the field because every 44 pt button beside the field takes its width from the domain. Safari's compact bar seems to make the same trade, but that is from memory; I haven't seen the owner's screenshots.
+  - Going back: the swipe from the left edge, the page menu's first row, and VoiceOver's "Back" action on the address and the pill. Forward is the swipe from the right edge, the page menu, and the "Forward" action. The page menu's "Pages before and after" lists the pages both ways. The iPad split bar keeps Back and Forward, with the history on Back's long press.
+  - The number of scripts on the page sits on the page menu's button, and the menu's "Scripts on this page" opens them. On iPad the number stays on the panel toggle.
 - **Collapsed (iPhone):** a small centred glass pill holding the lock and the domain.
   - It is as wide as the domain needs, between 120 and 240 pt, and 34 pt high.
   - Its bottom edge sits at the bottom safe-area inset − 14 pt, never less than 8 pt from the screen edge. On a 34 pt home-indicator inset that is 20 pt from the edge, 7 pt clear of the indicator's top.
@@ -49,7 +50,7 @@ Looks come from the design system (https://claude.ai/artifact/5fGhnS4fmcmWYZbPoK
   | Expanded, on a page | The gold ring at the trailing end. Tap opens the panel | Hold the ring (today's long press) |
   | Collapsed | No Agent button. A tap on the pill expands the bar first, then the ring opens the panel. While the Agent works, the pill's lock becomes a 16 pt turning ring and the ink scripts seal sits after the domain, so work stays visible | Expand first |
   | Collapsed, panel closed, and the Agent finishes or needs an answer | The bar springs open, once no finger is on the page. The ring then shows today's state: done, or the confirmation waiting. A tap opens the panel at the card. There is no separate pill state | — |
-  | Home (the empty tab) | No ring on iPhone: a new tab has no page for the Agent to work on. On iPad the ring stays as the panel toggle. With Home over a page (editing the address) the bar is the field and Cancel, so no ring shows until editing ends; the ring then shows the Agent's current state | The mic button joins the trailing end once voice is set up. Home has no field of its own; the bar shows its address field ("Search or enter address") and stays expanded |
+  | Home (the empty tab) | No ring on iPhone: a new tab has no page for the Agent to work on. On iPad the ring stays as the panel toggle. With Home over a page (editing the address) the bar is the field and Cancel, so no ring shows until editing ends; the ring then shows the Agent's current state. With Home over a page (opened from the menu) the ring goes back to the page and opens the panel, and "Back to news.example.com" at the top of Home and the left edge swipe go back too | The mic button joins the trailing end once voice is set up. Home has no field of its own; the bar shows its address field ("Search or enter address") and stays expanded |
   | Panel open | The bar is under the panel, and the panel's input box has its own mic | Panel mic |
   | Voice session | The voice Dock replaces the bar (today's rule) and the bar doesn't collapse | Dock |
   | Editing the address | The field rides on the keyboard (today's rule) | — |
@@ -135,8 +136,8 @@ On iPad the widths run from page-column width − 24 to 200, the height from 52 
 ### Accessibility
 
 - **VoiceOver, one rule:** the bar behaves as it does for everyone. Scrolling, including VoiceOver's three-finger scroll, collapses and expands it, and **activating** the collapsed pill expands it. Focus alone never changes it.
-  - Expanded, the bar is the "Browser bar" container with Back, "Page menu", "Address field: news.example.com" (activating it edits), Reload, Tabs, and "Agent" (hint: "Hold to talk").
-  - Collapsed, it is one button: "Show browser bar, news.example.com", plus "Agent working" when the turning ring shows.
+  - Expanded, the bar is the "Browser bar" container with "Page menu" (value: "3 scripts on this page"), "Address field: news.example.com" (activating it edits; actions "Back" and "Forward" when there is a page to go to), Reload, Tabs, and "Agent" (hint: "Hold to talk"). The iPad split bar has Back and Forward buttons instead of the actions.
+  - Collapsed, it is one button: "Show browser bar, news.example.com", plus "Agent working" when the turning ring shows. It has the same "Back" and "Forward" actions.
 - **Reduce Motion:** no morph. The bar keeps its two end states and cross-fades between them in **0.2 s**, when p rises past 0.6 or falls below 0.4 (the same hysteresis as `isChromeMinimized`) or a trigger fires. The turning ring shows still (design-system rule).
 - **Reduce Transparency / Increase Contrast:** the glass becomes solid `surface` with a hairline (`border-strong`) edge. The domain text keeps 4.5:1 or better.
 - **Dynamic Type:**

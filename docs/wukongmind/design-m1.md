@@ -66,7 +66,7 @@ It is a `dcCard(tint: agentTint)` placed right after the `script_save` row.
 
 - **iPhone.** `PhoneAIButton` (`PhoneBrowserBar.swift`) stays in place and keeps its `sparkles` symbol and brand gradient. A tap opens the drawer in agent mode.
 - **iPad.** The same button takes the `SplitPanelToggle` slot and toggles the panel. While the panel is shown, it has a selected background (`agentTint.opacity(0.12)`).
-- **Script count (M2).** A capsule badge at the top trailing corner: `.caption2.weight(.bold)`, white (black in dark) on `agentTint`, with a 2 pt ring of the bar colour. It is hidden at 0. It turns red when a script on the page has an error, and grey while the global script switch is off. The list of scripts with their switches opens from the panel's "N scripts on this page" chip, because the badge is too small to tap on its own.
+- **Script count (M2).** A capsule badge at the top trailing corner: `.caption2.weight(.bold)`, white (black in dark) on `agentTint`, with a 2 pt ring of the bar colour. It is hidden at 0. It turns red when a script on the page has an error, and grey while the global script switch is off. The list of scripts with their switches opens from the panel's "N scripts on this page" chip, because the badge is too small to tap on its own. On iPhone the badge sits on the page menu's button since December 2026.
 - **Running.** `ResearchRing` (its short arc) draws around the button while a run works. It keeps the existing bounce when a run finishes and the panel is closed.
 - The `.notForum` warning in the title capsule goes away (M0 change list).
 

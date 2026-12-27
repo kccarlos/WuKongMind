@@ -431,6 +431,11 @@ struct BrowserContent: View {
                 )
                     .safeAreaPadding(.top, floatingTopBarInset)
                     .safeAreaPadding(.bottom, homeBottomInset ?? cardsBottomInset)
+                    .background {
+                        LeadingEdgeSwipe(isOn: app.homeCoversPage && !app.router.isTabOverviewPresented) {
+                            withAnimation(DCMotion.respecting(reduceMotion)) { browser.hideForumsHome() }
+                        }
+                    }
                     .transition(FadeOutOfTheWay())
                     .zIndex(1)
                     .accessibilityAction(.escape) {
