@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import WukongMind
 
@@ -429,13 +430,15 @@ final class AIDataConsentTests: XCTestCase {
         app.settings.aiConsent.removeValue(forKey: summaries.rawValue)
     }
 
-    private func waitUntil(timeoutSeconds: Double = 5, _ condition: @MainActor () -> Bool) async throws -> Bool {
-        let deadline = Date().addingTimeInterval(timeoutSeconds)
-        while Date() < deadline {
-            if condition() { return true }
-            try await Task.sleep(for: .milliseconds(15))
-        }
-        return condition()
+    /// Looks again after each change the app publishes. No time limit: a condition also names how the work can end without it.
+    private func waitUntil(_ app: AppModel, _ condition: @MainActor () -> Bool) async {
+        let (changes, change) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        // Sent just before a change; this main-actor test goes on only after the turn that made it.
+        let watching = Publishers.Merge3(app.objectWillChange, app.aiConsent.objectWillChange, app.tabs.objectWillChange)
+            .sink { change.yield() }
+        defer { watching.cancel() }
+        if condition() { return }
+        for await _ in changes where condition() { return }
     }
 
     /// Agent on Anthropic (allowed) calls `summarize_topic` backed by Vertex AI (undecided):
@@ -451,8 +454,8 @@ final class AIDataConsentTests: XCTestCase {
 
         app.browserAgent.send("Summarize this page")
 
-        let asked = try await waitUntil { app.aiConsent.asking == .vertexAI }
-        XCTAssertTrue(asked, "Consent page for Google Vertex AI did not appear during summarize_topic")
+        await waitUntil(app) { app.aiConsent.asking != nil || !app.browserAgent.isRunning }
+        XCTAssertEqual(app.aiConsent.asking, .vertexAI, "Consent page for Google Vertex AI did not appear during summarize_topic")
         XCTAssertEqual(haptics, [.needsYou], "waiting on the consent page is felt")
         XCTAssertEqual(app.rootPresentation, .aiConsent(.vertexAI))
         XCTAssertEqual(app.agentRingState(isAvailable: true), .needsYou)
@@ -463,8 +466,7 @@ final class AIDataConsentTests: XCTestCase {
 
         app.answerAIConsent(.vertexAI, allow: true)
 
-        let finished = try await waitUntil { !app.browserAgent.isRunning }
-        XCTAssertTrue(finished, "Agent run did not finish after Allow")
+        await waitUntil(app) { !app.browserAgent.isRunning }
         XCTAssertNil(app.browserAgent.awaitingConsentProvider)
         XCTAssertEqual(ConsentAIRequestStub.count, 1, "Allow must continue the same tool call with exactly one request")
         let completedRow = app.browserAgent.runs.last?.toolCalls.first(where: { $0.toolName == "summarize_topic" })
@@ -483,14 +485,13 @@ final class AIDataConsentTests: XCTestCase {
 
         app.browserAgent.send("Summarize this page")
 
-        let asked = try await waitUntil { app.aiConsent.asking == .vertexAI }
-        XCTAssertTrue(asked, "Consent page for Google Vertex AI did not appear")
+        await waitUntil(app) { app.aiConsent.asking != nil || !app.browserAgent.isRunning }
+        XCTAssertEqual(app.aiConsent.asking, .vertexAI, "Consent page for Google Vertex AI did not appear")
         XCTAssertEqual(app.agentRingState(isAvailable: true), .needsYou)
 
         app.answerAIConsent(.vertexAI, allow: false)
 
-        let finished = try await waitUntil { !app.browserAgent.isRunning }
-        XCTAssertTrue(finished, "Agent run did not finish after Don't Allow")
+        await waitUntil(app) { !app.browserAgent.isRunning }
         XCTAssertNil(app.browserAgent.awaitingConsentProvider)
         XCTAssertEqual(ConsentAIRequestStub.count, 0, "Nothing may be sent to Vertex AI after Don't Allow")
         let failedRow = app.browserAgent.runs.last?.toolCalls.first(where: { $0.toolName == "summarize_topic" })
@@ -514,10 +515,9 @@ final class AIDataConsentTests: XCTestCase {
         XCTAssertTrue(app.enqueueSummary(for: topic, origin: .automatic))
         let recordID = try XCTUnwrap(app.activities.first?.id)
 
-        let terminal = try await waitUntil {
-            app.activities.first(where: { $0.id == recordID })?.status.isTerminal == true
+        await waitUntil(app) {
+            app.aiConsent.asking != nil || app.activities.first(where: { $0.id == recordID })?.status.isTerminal != false
         }
-        XCTAssertTrue(terminal, "Unattended summary job did not finish")
         XCTAssertNil(app.aiConsent.asking, "Unattended refresh must never show the consent page")
         XCTAssertEqual(app.activities.first(where: { $0.id == recordID })?.status, .failed)
         XCTAssertEqual(ConsentAIRequestStub.count, 0)
@@ -540,14 +540,13 @@ final class AIDataConsentTests: XCTestCase {
 
         app.startSummary(regenerate: true)
 
-        let asked = try await waitUntil { app.aiConsent.asking == .vertexAI }
-        XCTAssertTrue(asked, "Summary Retry did not show the consent page for Google Vertex AI")
+        await waitUntil(app) { app.aiConsent.asking != nil || app.activities.allSatisfy(\.status.isTerminal) }
+        XCTAssertEqual(app.aiConsent.asking, .vertexAI, "Summary Retry did not show the consent page for Google Vertex AI")
         XCTAssertEqual(app.rootPresentation, .aiConsent(.vertexAI))
         XCTAssertEqual(ConsentAIRequestStub.count, 0)
 
         app.answerAIConsent(.vertexAI, allow: true)
-        let resolved = try await waitUntil { app.aiConsent.asking == nil }
-        XCTAssertTrue(resolved)
+        XCTAssertNil(app.aiConsent.asking)
         if case .allowed = app.aiConsentState(for: .vertexAI) {
         } else {
             XCTFail("Expected Vertex AI to be allowed after answering Retry's consent page")
