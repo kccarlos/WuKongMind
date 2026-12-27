@@ -11,6 +11,7 @@
   - Hosted APIs (OpenRouter, OpenAI, Anthropic, Google Gemini, Google Vertex AI, Groq, xAI, DeepSeek, NVIDIA NIM) using your own API key, governed by that provider's terms and privacy policy.
   - Local network servers (Ollama or LM Studio) on your own LAN.
   - Apple Intelligence (on-device or Apple Private Cloud Compute, where available on your device; used for summaries).
+- **Live voice (iPhone and iPad app):** After you agree on a page of its own, a voice session sends your microphone audio, the title and site name of each page you view while it is on, and the page content you ask about (on forums, also the topic you have open) to Google (Google AI Studio or Google Vertex AI), with your own API key. It may also send the last three rounds of your typed chat with the answers, the titles of up to eight older chats, and the passages found when you ask about an older chat. Chat text goes to live voice only if you agreed to a page that lists it. Before it is sent, anything that looks like a password, key, or verification code is taken out; this can miss some.
 - **Optional iCloud sync (CloudKit):** Disabled by default in builds without iCloud entitlements (`DC_ENABLE_CLOUDKIT=NO`). When enabled, app records sync through your own private Apple iCloud CloudKit database using encrypted fields; the developer cannot access or read them.
 - **Diagnostic exports:** Any problem report or task export you generate is saved to your own device or your own iCloud Drive. Nothing is sent to the developer unless you choose to share the file yourself.
 - **On-device features:** Optional ad and tracker blocking uses bundled EasyList and EasyPrivacy filter lists compiled locally in WebKit. Spotlight indexing, Siri Suggestions and Shortcuts, local notifications, and Apple on-device Translation all run locally on your device.
@@ -23,6 +24,7 @@
 
 ## Withdrawing consent and deleting data
 
+- **Stop live voice:** **Withdraw** under **Settings › Data & privacy › Live voice** ends a running session. WukongMind asks again before the next one.
 - **Stop using an AI provider:** Remove or replace a provider's API key at any time in **Settings › Models**, or remove all keys via **Settings › Data & privacy › Reset Settings to Defaults…**.
 - **Delete saved app data:** In **Settings › Data & privacy**, **Clear browsing data…** deletes browsing history, AI conversations, cookies and site data, or cache for the time range you pick (items you marked Keep and followed discussions stay); **Website data** removes what one site or every site stored; and **Saved data by site** deletes a site's summaries, chats, answers, and followed discussions. View, turn off, or delete saved userscripts in **Settings › Scripts & tools**.
 - **Delete everything locally:** Uninstalling WukongMind deletes all local app data from your device.

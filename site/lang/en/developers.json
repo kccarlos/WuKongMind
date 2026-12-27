@@ -349,7 +349,7 @@
     },
     "asked": {
       "h": "What you ask, and the page content it needs",
-      "p": "Straight from your device to the AI provider you chose, and handled under that provider’s own terms. In a live voice session, microphone audio goes there too."
+      "p": "Straight from your device to the AI provider you chose, and handled under that provider’s own terms. In a live voice session, microphone audio and the title and site name of each page you view go there too, and recent typed chat may be sent."
     },
     "records": {
       "h": "Conversations, summaries and saved scripts",

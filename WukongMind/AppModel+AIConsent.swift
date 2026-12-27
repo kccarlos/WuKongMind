@@ -74,12 +74,12 @@ extension AppModel {
     // MARK: - Live voice consent
 
     func grantVoiceConsent(_ provider: VoiceProvider) {
-        settings.voiceConsent[provider.rawValue] = Date()
+        settings.voiceConsent[VoiceConsent.key(provider)] = Date()
         save()
     }
 
     func revokeVoiceConsent(_ provider: VoiceProvider) {
-        guard settings.voiceConsent.removeValue(forKey: provider.rawValue) != nil else { return }
+        guard settings.voiceConsent.removeValue(forKey: VoiceConsent.key(provider)) != nil else { return }
         if voiceProvider == provider || voice.isActive {
             voice.end()
         }
