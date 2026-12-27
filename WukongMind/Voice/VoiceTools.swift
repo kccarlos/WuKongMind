@@ -134,6 +134,14 @@ enum VoiceTool: String, CaseIterable {
     }
 }
 
+/// "Open the chat" by voice. Declared only where the session is given a way to open one, and not a `VoiceTool` because
+/// the fixed prompt has no room for a longer description (`VoicePromptSizeTests`).
+enum VoiceOpenChat {
+    static let name = "open_chat"
+    static let declaration = GeminiLive.FunctionDeclaration(name: name, description: "Open chat when asked.", behavior: .nonBlocking)
+    static let noChatMessage = "There is no chat to open here."
+}
+
 /// The converter from the registry to Gemini Live (`design-one-loop.md`
 /// "Voice"): upper-case types, no `additionalProperties`.
 enum VoiceDeclarations {

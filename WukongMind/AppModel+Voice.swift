@@ -336,6 +336,7 @@ extension AppModel: VoiceNavigator {
                 try await self.authorizeSending(to: provider, baseURL: baseURL, mayAsk: true)
             }
             attachChat(to: session, goingOnWith: previous?.chat)
+            session.tools.openChat = { [weak self] in self?.openChatByVoice() ?? false }
             // Voice turns join the one conversation (design-one-loop.md "Voice").
             session.onTranscript = { [weak self] role, text, date in self?.browserAgent.appendVoiceTurn(role, text: text, at: date) }
             let subscription = pageChanges.sink { [weak session] page in session?.pageChanged(page) }
@@ -344,6 +345,14 @@ extension AppModel: VoiceNavigator {
             prefetchesTopicFacts = true
             return session
         }
+    }
+
+    /// The chat as the ring's pull opens it: there is one about a page, also from Home over it. False without a
+    /// page and under the tab overview.
+    private func openChatByVoice() -> Bool {
+        guard browser.currentURL != nil, !router.isTabOverviewPresented else { return false }
+        browser.hideForumsHome()
+        return showAIView()
     }
 
     /// The voice session's tools on the page as it is now: the registry's
