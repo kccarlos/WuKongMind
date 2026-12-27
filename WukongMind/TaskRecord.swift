@@ -532,7 +532,7 @@ actor TaskWireRecorder: AgentWireRecorder {
         var redacted = exchange
         redacted.url = UntrustedWebContent.redactSecrets(in: exchange.url, secrets: secrets)
         redacted.requestBody = UntrustedWebContent.redactSecrets(in: exchange.requestBody, secrets: secrets)
-        redacted.responseBody = UntrustedWebContent.redactSecrets(in: exchange.responseBody, secrets: secrets)
+        redacted.responseBody = UntrustedWebContent.redactSecrets(in: WithheldArguments.inResponse(exchange.responseBody), secrets: secrets)
         for event in TaskRecordEvent.raw(redacted, turn: turn, time: Date()) {
             await store.append(taskID: taskID, event)
         }

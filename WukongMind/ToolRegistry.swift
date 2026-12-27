@@ -156,6 +156,8 @@ struct ToolParameterSchema: Equatable, Sendable {
     var minLength: Int?
     var minimum: Double?
     var maximum: Double?
+    /// An object's own fields, all optional; a field not named here is refused.
+    var properties: [ToolParameterSchema]?
 
     init(
         name: String,
@@ -165,8 +167,10 @@ struct ToolParameterSchema: Equatable, Sendable {
         itemsType: ToolParameterType? = nil,
         minLength: Int? = nil,
         minimum: Double? = nil,
-        maximum: Double? = nil
+        maximum: Double? = nil,
+        properties: [ToolParameterSchema]? = nil
     ) {
+        self.properties = properties
         self.name = name
         self.type = type
         self.description = description
@@ -204,6 +208,10 @@ struct ToolParameterSchema: Equatable, Sendable {
             } else {
                 obj["maximum"] = .double(maximum)
             }
+        }
+        if let properties {
+            obj["properties"] = .object(Dictionary(uniqueKeysWithValues: properties.map { ($0.name, .object($0.toJSONSchemaObject())) }))
+            obj["additionalProperties"] = .bool(false)
         }
         return obj
     }
@@ -247,8 +255,9 @@ struct AgentToolDefinition: Codable, Equatable, Sendable {
         let name = try container.decode(String.self, forKey: .name)
         let description = try container.decode(String.self, forKey: .description)
         let schema = try container.decode([String: JSONValue].self, forKey: .inputSchema)
-        var parameters: [ToolParameterSchema] = []
-        if case .object(let properties)? = schema["properties"] {
+        func fields(of schema: [String: JSONValue]) -> [ToolParameterSchema]? {
+            guard case .object(let properties)? = schema["properties"] else { return nil }
+            var parameters: [ToolParameterSchema] = []
             for key in properties.keys.sorted() {
                 guard case .object(let spec) = properties[key] else { continue }
                 var typeName = "string"
@@ -278,10 +287,13 @@ struct AgentToolDefinition: Codable, Equatable, Sendable {
                     itemsType: itemsType,
                     minLength: number(spec["minLength"]).map { Int($0) },
                     minimum: number(spec["minimum"]),
-                    maximum: number(spec["maximum"])
+                    maximum: number(spec["maximum"]),
+                    properties: fields(of: spec)
                 ))
             }
+            return parameters
         }
+        let parameters = fields(of: schema) ?? []
         var required: [String] = []
         if case .array(let items)? = schema["required"] {
             required = items.compactMap { if case .string(let text) = $0 { text } else { nil } }
@@ -729,6 +741,8 @@ struct ToolRegistry: Sendable {
     var learnedRunFinished: (@MainActor @Sendable (String?) -> Void)?
     /// Hands a page-acting call to the person (payment, consent, password, code) instead of running it.
     var yourStep: YourStepHandOver?
+    /// Judges and asks before `click`, `type` and `select_option`. Nil: they are not offered, and refused if called.
+    var pageActions: PageActionGate?
 
     init(
         tools: [AgentTool] = [],
@@ -909,10 +923,18 @@ struct ToolRegistry: Sendable {
             }
 
         case .object:
-            guard case .object = value else {
+            guard case .object(let fields) = value else {
                 throw ToolValidationError(
                     "Invalid arguments for '\(toolName)': parameter '\(schema.name)' must be an object, got \(value.typeDescription)."
                 )
+            }
+            guard let properties = schema.properties else { break }
+            for key in fields.keys.sorted() {
+                guard var field = properties.first(where: { $0.name == key }) else {
+                    throw ToolValidationError("Invalid arguments for '\(toolName)': unknown parameter '\(schema.name).\(key)'.")
+                }
+                field.name = "\(schema.name).\(key)"
+                try validateValue(fields[key] ?? .null, against: field, toolName: toolName)
             }
         }
     }
@@ -1009,6 +1031,9 @@ struct ToolRegistry: Sendable {
             try validateArguments(arguments, for: toolName)
             if let yourStep, toolName == YourStep.askTool {
                 return try await handOver(yourStep, arguments: arguments, started: started)
+            }
+            if PageActionGate.tools.contains(toolName) {
+                return try await act(toolName, arguments: arguments, started: started)
             }
             // Your step: the call never runs. The run waits for Continue (or Stop, which throws) and the model gets the
             // extension's resume text. The gate's audit line carries the kind and the answer only.
@@ -1145,7 +1170,7 @@ struct ToolRegistry: Sendable {
         return await result("You did this step", error: false, note: .askUserStepDone, handedOver: true)
     }
 
-    private func makeResult(
+    func makeResult(
         toolName: String,
         argumentSummary: String,
         argumentsJSON: String,
@@ -1235,7 +1260,7 @@ struct ToolRegistry: Sendable {
         )
     }
 
-    private static func secondsElapsed(since start: ContinuousClock.Instant) -> TimeInterval {
+    static func secondsElapsed(since start: ContinuousClock.Instant) -> TimeInterval {
         let duration = start.duration(to: .now)
         return Double(duration.components.seconds)
             + Double(duration.components.attoseconds) / 1_000_000_000_000_000_000.0
@@ -3567,6 +3592,13 @@ extension ToolRegistry {
         }
         // Without a gate there is no card to show, so the tool is not offered.
         if surface == .text, registry.yourStep != nil { registry.register(makeAskUserStepTool()) }
+        // The page script can check who would receive a click only where WebKit shows it closed shadow roots.
+        if #available(iOS 27.0, *), surface == .text, let gate = context.confirmations, let state = context.crossSite {
+            registry.pageActions = PageActionGate(
+                bridge: context.bridge, confirmations: gate, confirmBeforeWrites: context.settings.confirmBeforeWrites, state: state
+            )
+            pageActionTools().forEach { registry.register($0) }
+        }
         if context.forum == nil, let learned = context.learnedSite {
             registry.learnedSite = learned
             let scriptStore = context.scriptStore

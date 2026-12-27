@@ -92,7 +92,7 @@ There are no WukongMind accounts, servers, analytics, or tracking. Your API keys
 > **Web content can steer the agent, and the agent can use every login in the app. Do not log in to banking, payment, or main email accounts in WukongMind.**
 
 - **Every step is shown and stoppable** — actions are listed as they happen, and **Stop** stays on screen for the entire run.
-- **Asks before sensitive actions** — by default the Agent asks before sending network requests, posting notifications, reading cookies, or sending your login to another site.
+- **Asks before sensitive actions** — by default the Agent asks before clicking, typing or choosing on a page, sending network requests, posting notifications, reading cookies, or sending your login to another site.
 - **Scripts are saved only with your approval** — before anything is kept, you see which sites it runs on, what it can use, and its full code.
 
 For bridge isolation, key isolation, content delimiters, and the full threat model, see [docs/DEVELOPER.md](docs/DEVELOPER.md#risk-statement) and [SECURITY.md](SECURITY.md).

@@ -819,6 +819,19 @@ export function callLeavesPageSite(
   return !(toolName === 'click' && LINK_ELEMENT.test(target)) && (target.match(TARGET_URL) ?? []).some(goesThere);
 }
 
+/**
+ * The hosts a page action could send to, for the card that asks: every other site its element's URLs lead to or name in
+ * their query. A link names none, as its click follows the page's own href. Once the task has read another site or tab,
+ * the page itself receives what was read.
+ */
+export function receivingHosts(toolName: string, context: ToolActionContext): string[] {
+  const target = context.target ?? '';
+  const urls = toolName === 'click' && LINK_ELEMENT.test(target) ? [] : (target.match(TARGET_URL) ?? []);
+  const away = urls.flatMap(url => [url, ...namedInQuery(url)]).filter(url => !sameSiteAndPort(url, context.pageUrl));
+  const hosts = new Set([...away, ...(context.readBeyondPage ? [context.pageUrl] : [])].map(url => parsedUrl(url)?.host ?? ''));
+  return [...hosts].filter(Boolean);
+}
+
 /** What an "Allow for this task" grant covers: page actions together, requests apart, any other tool on its own. */
 export type TaskGrantKind = 'page' | 'request' | 'other';
 const PAGE_ACTION_TOOLS = new Set(['click', 'type', 'select_option', 'press_key']);

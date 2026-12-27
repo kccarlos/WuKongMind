@@ -3,6 +3,18 @@ import WebKit
 import XCTest
 @testable import WukongMind
 
+/// Pages a click can really go to: `fixture-page://next/<words>` shows the words.
+private final class NextPage: NSObject, WKURLSchemeHandler {
+    static let scheme = "fixture-page"
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url else { return }
+        task.didReceive(URLResponse(url: url, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
+        task.didReceive(Data("<!doctype html><title>Next</title><h1>\(url.lastPathComponent)</h1>".utf8))
+        task.didFinish()
+    }
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}
+
 /// A real WKWebView in a window holding one fixture page, driven through `AgentBridge` as the Agent's tools do.
 @MainActor
 final class PageActionPage: NSObject, WKNavigationDelegate {
@@ -14,6 +26,7 @@ final class PageActionPage: NSObject, WKNavigationDelegate {
     init(_ body: String, url: String = "https://shop.fixture.local/page") async throws {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.setURLSchemeHandler(NextPage(), forURLScheme: NextPage.scheme)
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: configuration)
         bridge = AgentBridge(webView: webView)
         window = UIWindow(frame: webView.frame)
@@ -50,7 +63,7 @@ final class PageActionPage: NSObject, WKNavigationDelegate {
     func ref(_ text: String) async throws -> Int {
         let content = try await read()
         let line = try XCTUnwrap(content.split(separator: "\n").first { $0.contains(text) && $0.contains("]<") }, "no line with \(text) in\n\(content)")
-        return try XCTUnwrap(line.firstMatch(of: /\[(\d+)\]/).flatMap { Int($0.1) })
+        return try XCTUnwrap(line.firstMatch(of: #/\[(\d+)\]/#).flatMap { Int($0.1) })
     }
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -78,8 +91,33 @@ struct PageActionCases: Decodable {
         let hides: [String]
     }
 
+    /// What must happen before an act on the element with id `t`.
+    struct Judge: Decodable {
+        let name: String
+        let html: String
+        let act: String
+        let url: String
+        let step: String?
+        let leaves: Bool
+        let grantSite: String
+        let receivers: [String]?
+        let sends: String?
+        let submit: Bool?
+        let readBeyondPage: Bool?
+    }
+
+    /// What the element with id `t` would send or delete; nil is not found.
+    struct Facts: Decodable {
+        let name: String
+        let html: String
+        let target: String?
+        let text: String?
+    }
+
     let tools: [Tool]
     let reads: [Read]
+    let judges: [Judge]
+    let facts: [Facts]
 
     static func load() throws -> PageActionCases {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

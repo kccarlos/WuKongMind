@@ -290,15 +290,23 @@ enum BrowserAgentPrompt {
         includesForumTools: Bool = false,
         offersSummary: Bool = false,
         isFixingScript: Bool = false,
-        includesLearning: Bool = false
+        includesLearning: Bool = false,
+        includesPageActions: Bool = false
     ) -> String {
+        // The extension's rule 1 (Extension/src/background/agent-loop.ts), without the tools the app does not have.
+        let looking = includesPageActions
+            ? "inspect the page with `read_page` (prefer mode='structure') before modifying the DOM, styles, or page state. "
+                + "To act on an element, take its ref from `read_page` mode 'interactive' and use `click`, `type` or `select_option`: "
+                + "each checks the element first and its receipt says what happened. Text you typed or chose earlier shows as "
+                + "`[withheld: N chars]` in this conversation; if you need it again, ask the user or read it from the page. "
+                + "Use `run_js` only for what no action tool can do, such as reading computed data, bulk extraction or calling a page API."
+            : "inspect the page first with `read_page` (prefer mode='structure') or `run_js` before modifying the DOM, styles, or page state."
         var rules = """
         You are WukongMind's browser agent for iOS and iPadOS. You help the user inspect, \
         customize, extract information from, and automate the web page currently open in the browser.
 
         Operating rules:
-        1. Look before acting: inspect the page first with `read_page` (prefer mode='structure') \
-        or `run_js` before modifying the DOM, styles, or page state. To see more of the page or of a scrolling \
+        1. Look before acting: \(looking) To see more of the page or of a scrolling \
         container (lazy-loading lists load more as you go), use `scroll` and repeat it until its receipt says the \
         end was reached and no new content appeared; `run_js` is not needed for it.
         2. Verify after changing: after injecting CSS or mutating the page with JavaScript, check \
@@ -1330,6 +1338,10 @@ struct AgentLoop: Sendable {
                 response.toolCalls = []
                 isCut = false
             }
+            // What the model wants typed or chosen may be private: from here on only the page gets it (`called`), and the
+            // history, the records and the screen get its length.
+            let called = response.toolCalls
+            response.toolCalls = called.map(\.withheld)
             await events.onModelResponse(modelTurnCount, response)
             if response.usage != .zero {
                 totalUsage.add(response.usage)
@@ -1489,7 +1501,7 @@ struct AgentLoop: Sendable {
                             output: Self.cutCallResult, resultSummary: "Cut off", modelContent: Self.cutCallResult,
                             isError: true, wasTruncated: false, totalCharacterCount: Self.cutCallResult.count, duration: 0
                         )
-                    } else if let malformedRaw = call.rawArgumentsJSON {
+                    } else if let malformedRaw = called[callIndex].rawArgumentsJSON {
                         dispatchResult = try await registry.dispatch(
                             toolName: call.name,
                             rawArgumentsJSON: malformedRaw,
@@ -1498,7 +1510,7 @@ struct AgentLoop: Sendable {
                     } else {
                         dispatchResult = try await registry.dispatch(
                             toolName: call.name,
-                            arguments: call.arguments,
+                            arguments: called[callIndex].arguments,
                             step: stepsUsed
                         )
                     }
@@ -2037,6 +2049,7 @@ final class BrowserAgentSession {
             case .stepLimitReached, .failed: crossSite?.end(keepingReads: true)
             default: crossSite?.end(keepingReads: false)
             }
+            Task { [pageDriver] in await pageDriver.endPageActions() }
         }
         if wasSessionRunning != isRunning { onRunStateChanged?(isRunning) }
         guard idx == runs.count - 1 else { return }
@@ -2376,7 +2389,8 @@ final class BrowserAgentSession {
             includesForumTools: includesForumTools,
             offersSummary: offersSummary,
             isFixingScript: repairTarget != nil,
-            includesLearning: includesLearning
+            includesLearning: includesLearning,
+            includesPageActions: registry.tool(named: "click") != nil
         )
         // Raw capture runs whenever a record is written, whatever developer mode says.
         let wireRecorder = taskRecords.map { store in

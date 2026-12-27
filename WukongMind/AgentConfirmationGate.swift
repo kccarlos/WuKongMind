@@ -155,6 +155,18 @@ final class AgentConfirmationGate {
         return try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: question, detail: detail, sendsTo: receiver, pageHost: URL(string: pageURL)?.host, pageURL: pageURL, offersGrant: offersGrant))
     }
 
+    /// The card before a page action, in plain words: Allow, Allow for this task on `site` (when given) and Don't allow.
+    /// `question` goes to the audit log, so what would be typed or chosen is only in `detail`.
+    func askPageAction(tool: String, question: String, detail: String?, site: String?) async throws -> AgentAnswer {
+        try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: question, detail: detail, pageHost: site, offersGrant: site != nil))
+    }
+
+    /// A send or a delete on the page. The receiver (or the thing deleted) and the text are what the app read there, never
+    /// what the model says is there. Asked each time: nothing can be allowed for the whole task.
+    func askToSend(tool: String, sends: PageActionJudgement.Sends, target: String, text: String, host: String) async throws -> AgentAnswer {
+        try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: PageActionWords.question(sends, target), detail: text, pageHost: host))
+    }
+
     /// Hands a step to the person: waits for Continue and throws `CancellationError` when the run is stopped first.
     /// There is no Deny and nothing to grant.
     func askToContinue(tool: String, kind: YourStepKind, label: String? = nil) async throws {
@@ -231,21 +243,25 @@ struct AgentConfirmationCard: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: DCTheme.spacingS) {
-                Button {
-                    gate.tap(confirmation.id, .once)
-                } label: {
-                    Text("Allow", comment: "Confirmation card button that lets the Agent go ahead")
+            Group {
+                // Under each other when they don't fit on one line: no word is broken at any text size.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: DCTheme.spacingS) { answers(fullWidth: false) }
+                    VStack(spacing: DCTheme.spacingS) { answers(fullWidth: true) }
                 }
-                .buttonStyle(DCButtonStyle(role: .primary))
-                .accessibilityIdentifier("agentConfirmAllow")
-                Button {
-                    gate.tap(confirmation.id, .deny)
-                } label: {
-                    Text("Don't allow", comment: "Confirmation card button that stops the Agent from going ahead")
+                if confirmation.offersGrant, let site = confirmation.pageHost {
+                    Button {
+                        gate.tap(confirmation.id, .task)
+                    } label: {
+                        Text("Allow typing, clicks and form submits on \(site) for this task", comment: "Confirmation card button: let the Agent act on this site without asking until the run ends. The placeholder is a host name")
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(DCButtonStyle(role: .quiet, fullWidth: true))
+                    // The site's name must never be cut, at any text size.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("agentConfirmTask")
                 }
-                .buttonStyle(DCButtonStyle(role: .secondary))
-                .accessibilityIdentifier("agentConfirmDeny")
             }
             .disabled(gate.takesTaps != confirmation.id)
         }
@@ -262,6 +278,24 @@ struct AgentConfirmationCard: View {
             // The run is paused: tell VoiceOver users why.
             AccessibilityNotification.Announcement(confirmation.question).post()
         }
+    }
+
+    @ViewBuilder
+    private func answers(fullWidth: Bool) -> some View {
+        Button {
+            gate.tap(confirmation.id, .once)
+        } label: {
+            Text("Allow", comment: "Confirmation card button that lets the Agent go ahead")
+        }
+        .buttonStyle(DCButtonStyle(role: .primary, fullWidth: fullWidth))
+        .accessibilityIdentifier("agentConfirmAllow")
+        Button {
+            gate.tap(confirmation.id, .deny)
+        } label: {
+            Text("Don't allow", comment: "Confirmation card button that stops the Agent from going ahead")
+        }
+        .buttonStyle(DCButtonStyle(role: .secondary, fullWidth: fullWidth))
+        .accessibilityIdentifier("agentConfirmDeny")
     }
 }
 

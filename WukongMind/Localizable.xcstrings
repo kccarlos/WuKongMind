@@ -157,6 +157,23 @@
         }
       }
     },
+    "%@ the page calls “%@” (nothing visible)" : {
+      "comment" : "Confirmation card: an element without visible words. The arguments are its kind, for example: the button, and the name in the page's code",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@（页面称为“%2$@”，界面上无可见文字）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@（頁面稱為「%2$@」，畫面上無可見文字）"
+          }
+        }
+      }
+    },
     "%@ tokens" : {
       "comment" : "Browser agent footer token counter",
       "localizations" : {
@@ -2664,6 +2681,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部時間"
+          }
+        }
+      }
+    },
+    "Allow typing, clicks and form submits on %@ for this task" : {
+      "comment" : "Confirmation card button: let the Agent act on this site without asking until the run ends. The placeholder is a host name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次任务中允许在 %@ 上输入、点击和提交表单"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次任務中允許在 %@ 上輸入、點擊和提交表單"
           }
         }
       }
@@ -5272,6 +5306,74 @@
         }
       }
     },
+    "Choose an option in %@?" : {
+      "comment" : "Confirmation card: the Agent wants to choose in a menu. The placeholder is the menu, for example “Country” or: the menu",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在%@中选择一项？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在%@中選擇一項？"
+          }
+        }
+      }
+    },
+    "Choose “%@”" : {
+      "comment" : "Your step card heading: the person chooses in this menu on the page. The placeholder is the menu's own label",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇「%@」"
+          }
+        }
+      }
+    },
+    "Choosing an option" : {
+      "comment" : "Tool row label while the Agent chooses in a menu on the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在选择选项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在選擇選項"
+          }
+        }
+      }
+    },
+    "Chose an option" : {
+      "comment" : "Tool row label after the Agent chose in a menu on the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选择选项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已選擇選項"
+          }
+        }
+      }
+    },
     "Change limit" : {
       "comment" : "Button beside the line that today's voice minutes are used up: opens the voice settings",
       "localizations" : {
@@ -5382,6 +5484,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除資料"
+          }
+        }
+      }
+    },
+    "Click %@?" : {
+      "comment" : "Confirmation card: the Agent wants to click an element. The placeholder is the element, for example “Show more” or: the button",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点击%@？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點擊%@？"
+          }
+        }
+      }
+    },
+    "Clicked" : {
+      "comment" : "Tool row label after the Agent clicked something on the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已点击"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已點擊"
+          }
+        }
+      }
+    },
+    "Clicking" : {
+      "comment" : "Tool row label while the Agent clicks something on the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在点击"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在點擊"
+          }
+        }
+      }
+    },
+    "Confirm before writes asks before the Agent clicks, types or chooses on a page, sends a network request, posts a notification, or runs a script tool that can make changes (it does not prompt for JavaScript on the open page). Reading cookies, and sending your login to another site, always ask; cookie values stay hidden unless Give cookie values to the model is on. Saving or updating a script asks for approval unless Save scripts without asking is on." : {
+      "comment" : "Settings › Agent › Safety footer explaining the safety switches",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写入前确认会在智能体于页面上点击、输入或选择、发送网络请求、发送通知或运行可能做出更改的脚本工具前询问（不会对当前页面上的 JavaScript 弹窗）。读取 Cookie 以及将你的登录状态发送到其他网站时始终会询问；除非开启“向模型提供 Cookie 值”，否则 Cookie 值保持隐藏。除非开启“无需询问即保存脚本”，否则保存或更新脚本前都会请求批准。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寫入前確認會在代理於頁面上點擊、輸入或選擇、傳送網路請求、傳送通知或執行可能做出變更的指令碼工具前詢問（不會對目前頁面上的 JavaScript 顯示提示）。讀取 Cookie 以及將你的登入狀態傳送到其他網站時一律會詢問；除非開啟「向模型提供 Cookie 值」，否則 Cookie 值會保持隱藏。除非開啟「無需詢問即儲存指令碼」，否則儲存或更新指令碼前都會請求核准。"
           }
         }
       }
@@ -5618,6 +5788,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取你的記錄。未刪除任何內容。"
+          }
+        }
+      }
+    },
+    "Delete %@?" : {
+      "comment" : "Heading of the card before the Agent deletes something on a page. The placeholder is what is deleted",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 %@？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除 %@？"
           }
         }
       }
@@ -6100,6 +6287,23 @@
         }
       }
     },
+    "Enter “%@”" : {
+      "comment" : "Your step card heading: the person fills in this field on the page. The placeholder is the field's own label",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填写“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填寫「%@」"
+          }
+        }
+      }
+    },
     "Followed topics and running work are not touched." : {
       "localizations" : {
         "zh-Hans" : {
@@ -6497,6 +6701,23 @@
         }
       }
     },
+    "Press “%@”" : {
+      "comment" : "Your step card heading: the person presses this button on the page. The placeholder is the button's own words",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按「%@」"
+          }
+        }
+      }
+    },
     "Release to end voice" : {
       "comment" : "On the address bar: the finger has slid far enough",
       "localizations" : {
@@ -6766,6 +6987,40 @@
         }
       }
     },
+    "Send to %@?" : {
+      "comment" : "Heading of the card before the Agent presses Send on a page. The placeholder is the receiver",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发给 %@？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送給 %@？"
+          }
+        }
+      }
+    },
+    "several sites" : {
+      "comment" : "Cross-site card: the receiver when the call names two or more hosts",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多个网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多個網站"
+          }
+        }
+      }
+    },
     "Show Wukong" : {
       "comment" : "Settings › Voice toggle: the monkey on the address bar",
       "localizations" : {
@@ -6938,6 +7193,74 @@
         }
       }
     },
+    "the button" : {
+      "comment" : "Confirmation card: an element without a name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该按钮"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該按鈕"
+          }
+        }
+      }
+    },
+    "the checkbox" : {
+      "comment" : "Confirmation card: an element without a name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该复选框"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該核取方塊"
+          }
+        }
+      }
+    },
+    "the link" : {
+      "comment" : "Confirmation card: an element without a name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該連結"
+          }
+        }
+      }
+    },
+    "the menu" : {
+      "comment" : "Confirmation card: a dropdown without a name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该菜单"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該選單"
+          }
+        }
+      }
+    },
     "The models that work for voice with your key, checked with Google. A change is used from the next conversation." : {
       "comment" : "Settings › Voice: below the live voice model picker",
       "localizations" : {
@@ -6955,6 +7278,40 @@
         }
       }
     },
+    "the option button" : {
+      "comment" : "Confirmation card: a radio button without a name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该单选按钮"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該單選按鈕"
+          }
+        }
+      }
+    },
+    "the page element" : {
+      "comment" : "Confirmation card: an element without a name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该页面元素"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該頁面元素"
+          }
+        }
+      }
+    },
     "The reply was cut off at the length limit." : {
       "localizations" : {
         "zh-Hans" : {
@@ -6967,6 +7324,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "回覆達到長度上限而被截斷。"
+          }
+        }
+      }
+    },
+    "the text field" : {
+      "comment" : "Confirmation card: an element without a name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该文本框"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該文字欄位"
           }
         }
       }
@@ -8561,23 +8935,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "寫入前確認"
-          }
-        }
-      }
-    },
-    "Confirm before writes asks before the Agent sends a network request, posts a notification, or runs a script tool that can make changes (it does not prompt for JavaScript on the open page). Reading cookies, and sending your login to another site, always ask; cookie values stay hidden unless Give cookie values to the model is on. Saving or updating a script asks for approval unless Save scripts without asking is on." : {
-      "comment" : "Settings › Agent › Safety footer explaining the safety switches",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写入前确认会在智能体发送网络请求、发送通知或运行可能做出更改的脚本工具前询问（不会对当前页面上的 JavaScript 弹窗）。读取 Cookie 以及将你的登录状态发送到其他网站时始终会询问；除非开启“向模型提供 Cookie 值”，否则 Cookie 值保持隐藏。除非开启“无需询问即保存脚本”，否则保存或更新脚本前都会请求批准。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "寫入前確認會在代理傳送網路請求、傳送通知或執行可能做出變更的指令碼工具前詢問（不會對目前頁面上的 JavaScript 顯示提示）。讀取 Cookie 以及將你的登入狀態傳送到其他網站時一律會詢問；除非開啟「向模型提供 Cookie 值」，否則 Cookie 值會保持隱藏。除非開啟「無需詢問即儲存指令碼」，否則儲存或更新指令碼前都會請求核准。"
           }
         }
       }
@@ -25405,6 +25762,23 @@
         }
       }
     },
+    "Type into %@?" : {
+      "comment" : "Confirmation card: the Agent wants to type into a field. The placeholder is the field, for example “Full name” or: the text field",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在%@中输入？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在%@中輸入？"
+          }
+        }
+      }
+    },
     "Type the exact model ID your provider uses." : {
       "comment" : "Provider settings › Models: footer shown while typing an unlisted model ID by name",
       "localizations" : {
@@ -25435,6 +25809,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸入以尋找歷史記錄中的任何網站。"
+          }
+        }
+      }
+    },
+    "Typed" : {
+      "comment" : "Tool row label after the Agent typed into a field on the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已输入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已輸入"
+          }
+        }
+      }
+    },
+    "Typing" : {
+      "comment" : "Tool row label while the Agent types into a field on the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在输入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在輸入"
           }
         }
       }
@@ -29632,6 +30040,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只保留最近 %lld 個舊版本。可在腳本設定裡更改。"
+          }
+        }
+      }
+    },
+    "“%@” (labelled “%@”)" : {
+      "comment" : "Confirmation card: an element whose visible words differ from the name in the page's code. The arguments are the words and the name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”（标注为“%2$@”）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」（標示為「%2$@」）"
           }
         }
       }

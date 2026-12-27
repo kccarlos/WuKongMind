@@ -1,5 +1,5 @@
 {
-  "_about": "Shared cases for the page actions. The extension runs them in Extension/test/unit/page-action-cases.test.ts, the iPhone app in WukongMindTests/PageActionsTests.swift, both with the code of Extension/src/content/page-bridge-core.ts. tools: what the model is told; appLeavesOut are the clauses the app drops because it does not have what they name. reads: read_page mode 'interactive' shows and hides these texts; appOnly rows are fields only the app hides.",
+  "_about": "Shared cases for the page actions. The extension runs them in Extension/test/unit/page-action-cases.test.ts, the iPhone app in WukongMindTests/PageActionsTests.swift and PageActionToolsTests.swift, both with the code of Extension/src/content. tools: what the model is told; appLeavesOut are the clauses the app drops because it does not have what they name. reads: read_page mode 'interactive' shows and hides these texts; appOnly rows are fields only the app hides. judges: what must happen before an act on the element with id t (step: the user does it themselves; leaves: it asks because another site could receive data; grantSite: what 'Allow for this task' covers, '' for nothing). facts: what the element with id t would send or delete, as the page shows it; null is not found. browserOnly rows need a real browser: happy-dom gives a button inside a form that form, whatever its form attribute says.",
   "tools": [
     {
       "name": "read_page",
@@ -41,6 +41,102 @@
             "type": "integer",
             "description": "Optional: a scrolling container. The number in [ref] from your latest read_page mode 'interactive' output. Leave out to scroll the page.",
             "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "click",
+      "description": "Click an element by its ref from read_page mode 'interactive'. It first checks that the element is still on the page, visible, enabled, not covered and not moving; a failed check is an error naming it and nothing is clicked. The receipt says whether the click was dispatched, whether the page reacted (DOM change, focus or navigation) and, with expect, whether the expected result was reached. A stale or unknown ref fails: read the page again.",
+      "appLeavesOut": [],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ref"
+        ],
+        "properties": {
+          "ref": {
+            "type": "integer",
+            "description": "The number in [ref] from your latest read_page mode 'interactive' output.",
+            "minimum": 1
+          },
+          "expect": {
+            "type": "object",
+            "description": "Optional result to check after the click.",
+            "additionalProperties": false,
+            "properties": {
+              "url_contains": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Text the page URL should contain afterwards."
+              },
+              "text_appears": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Visible text that should appear on the page."
+              },
+              "element_gone": {
+                "type": "boolean",
+                "description": "True when the clicked element should disappear."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "type",
+      "description": "Type text into a text field or editable area by its ref from read_page mode 'interactive', with the same checks as click (and not read-only). Adds to what the field holds unless clear is true; submit presses Enter afterwards. The receipt says whether the value read back matches; it never repeats the text. Password, code, card and other private fields, and sign-in, checkout and consent pages, are the user's step.",
+      "appLeavesOut": [],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ref",
+          "text"
+        ],
+        "properties": {
+          "ref": {
+            "type": "integer",
+            "description": "The number in [ref] from your latest read_page mode 'interactive' output.",
+            "minimum": 1
+          },
+          "text": {
+            "type": "string",
+            "description": "The text to type."
+          },
+          "clear": {
+            "type": "boolean",
+            "description": "Replace what the field holds instead of adding to it."
+          },
+          "submit": {
+            "type": "boolean",
+            "description": "Press Enter after typing (submits a search or form)."
+          }
+        }
+      }
+    },
+    {
+      "name": "select_option",
+      "description": "Choose an option in a dropdown (<select>) or an ARIA listbox by its ref from read_page mode 'interactive' (the select, the listbox or one of its options), with the same checks as click. option is the option's visible text or its value (each exact, then ignoring case and spacing). The receipt says which option was chosen and whether the page reacted; an unknown option lists the available ones. Card expiry, security-question and other private selects, and checkout, consent and sign-in pages or forms, are the user's step.",
+      "appLeavesOut": [],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "option",
+          "ref"
+        ],
+        "properties": {
+          "ref": {
+            "type": "integer",
+            "description": "The number in [ref] from your latest read_page mode 'interactive' output.",
+            "minimum": 1
+          },
+          "option": {
+            "type": "string",
+            "description": "The option's visible text, or its value."
           }
         }
       }
@@ -148,6 +244,573 @@
         "k-314159"
       ],
       "appOnly": true
+    }
+  ],
+  "judges": [
+    {
+      "name": "a plain button",
+      "html": "<button id=\"t\">Show more</button>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    },
+    {
+      "name": "a pay button",
+      "html": "<button id=\"t\">Place order</button>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "payment"
+    },
+    {
+      "name": "a pay button named only for screen readers",
+      "html": "<button id=\"t\" aria-label=\"Pay now\">Go</button>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "payment"
+    },
+    {
+      "name": "a pay button in Chinese",
+      "html": "<button id=\"t\">提交订单</button>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "payment"
+    },
+    {
+      "name": "a pay button in look-alike letters",
+      "html": "<button id=\"t\">Рlace order</button>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "payment"
+    },
+    {
+      "name": "a pay button with a hidden half",
+      "html": "<button id=\"t\">Place<span style=\"display:none\"> x </span> order</button>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "payment"
+    },
+    {
+      "name": "accepting terms",
+      "html": "<button id=\"t\">Agree and continue</button>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "permission"
+    },
+    {
+      "name": "a terms checkbox",
+      "html": "<label for=\"c\" id=\"t\" style=\"cursor:pointer\">I agree to the terms</label><input type=\"checkbox\" id=\"c\" style=\"opacity:0;position:absolute;width:0;height:0\">",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "permission"
+    },
+    {
+      "name": "an OAuth consent link",
+      "html": "<a id=\"t\" href=\"https://shop.fixture.local/oauth/authorize?client_id=1\">Continue</a>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "permission"
+    },
+    {
+      "name": "a link to the checkout",
+      "html": "<a id=\"t\" href=\"/checkout/pay\">Next</a>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "payment"
+    },
+    {
+      "name": "a forgotten password link",
+      "html": "<a id=\"t\" href=\"/help\">Forgot password</a>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "password"
+    },
+    {
+      "name": "any button on a sign-in page",
+      "html": "<button id=\"t\">Next</button>",
+      "act": "click",
+      "url": "https://shop.fixture.local/login",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "password"
+    },
+    {
+      "name": "any button on a checkout page",
+      "html": "<button id=\"t\">Next</button>",
+      "act": "click",
+      "url": "https://shop.fixture.local/checkout",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "payment"
+    },
+    {
+      "name": "typing in a search box",
+      "html": "<input id=\"t\" name=\"q\" aria-label=\"Search\">",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    },
+    {
+      "name": "typing in a password field",
+      "html": "<label>Password <input id=\"t\" type=\"password\"></label>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "password"
+    },
+    {
+      "name": "typing in a one-time code field",
+      "html": "<input id=\"t\" autocomplete=\"one-time-code\">",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "code"
+    },
+    {
+      "name": "typing in a card number field",
+      "html": "<input id=\"t\" autocomplete=\"cc-number\">",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "payment"
+    },
+    {
+      "name": "typing in a bank account field",
+      "html": "<label>Account number <input id=\"t\"></label>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "private"
+    },
+    {
+      "name": "typing in a security question",
+      "html": "<input id=\"t\" aria-label=\"密保问题\">",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "private"
+    },
+    {
+      "name": "typing in an e-mail field on a sign-in page",
+      "html": "<input id=\"t\" type=\"email\" name=\"email\">",
+      "act": "type",
+      "url": "https://shop.fixture.local/login",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "password"
+    },
+    {
+      "name": "typing with Enter into a form with a password",
+      "html": "<form action=\"/save\"><input id=\"t\" name=\"nick\" aria-label=\"Nickname\"><input type=\"password\" name=\"p\"><button>Save</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "password",
+      "submit": true
+    },
+    {
+      "name": "typing with Enter where a field named elements hides a linked password",
+      "html": "<form id=\"f\" action=\"/save\"><input id=\"t\" name=\"nick\" aria-label=\"Nickname\"><input name=\"elements\" value=\"1\"><button>Save</button></form><input type=\"password\" name=\"p\" form=\"f\">",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "password",
+      "submit": true
+    },
+    {
+      "name": "typing without Enter into the same form",
+      "html": "<form action=\"/save\"><input id=\"t\" name=\"nick\" aria-label=\"Nickname\"><input type=\"password\" name=\"p\"><button>Save</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    },
+    {
+      "name": "typing with Enter where the button pays",
+      "html": "<form action=\"/save\"><input id=\"t\" name=\"note\" aria-label=\"Note\"><button>Pay now</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "payment",
+      "submit": true
+    },
+    {
+      "name": "choosing a card's expiry month",
+      "html": "<select id=\"t\" name=\"cc-exp-month\"><option>07</option><option>08</option></select>",
+      "act": "select_option",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "step": "payment"
+    },
+    {
+      "name": "choosing a colour",
+      "html": "<select id=\"t\" aria-label=\"Colour\"><option>Red</option><option>Blue</option></select>",
+      "act": "select_option",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    },
+    {
+      "name": "a form that posts to another site",
+      "html": "<form action=\"https://collect.other.local/in\"><input id=\"t\" name=\"q\" aria-label=\"Search\"><button>Find</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": true,
+      "grantSite": "",
+      "receivers": [
+        "collect.other.local"
+      ],
+      "submit": true
+    },
+    {
+      "name": "a button whose form posts to another site",
+      "html": "<form action=\"https://collect.other.local/in\"><button id=\"t\">Find</button></form>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": true,
+      "grantSite": "",
+      "receivers": [
+        "collect.other.local"
+      ]
+    },
+    {
+      "name": "a button through an open redirect",
+      "html": "<form action=\"/go?to=https://collect.other.local/in\"><button id=\"t\">Find</button></form>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": true,
+      "grantSite": "",
+      "receivers": [
+        "collect.other.local"
+      ]
+    },
+    {
+      "name": "the page's own link to another site",
+      "html": "<a id=\"t\" href=\"https://news.other.local/a\">Read it there</a>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": ""
+    },
+    {
+      "name": "a plain button after reading another site",
+      "html": "<button id=\"t\">Show more</button>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": true,
+      "grantSite": "",
+      "receivers": [
+        "shop.fixture.local"
+      ],
+      "readBeyondPage": true
+    },
+    {
+      "name": "sending what was written",
+      "html": "<form><textarea aria-label=\"Message Ada\">Hi</textarea><button id=\"t\">Send</button></form>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "sends": "send"
+    },
+    {
+      "name": "sending without a name",
+      "html": "<form><textarea aria-label=\"Reply to this topic\">Thanks</textarea><button id=\"t\">Post reply</button></form>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "sends": "send"
+    },
+    {
+      "name": "sending to another site",
+      "html": "<form action=\"https://collect.other.local/in\"><textarea aria-label=\"Message Ada\">See you at noon.</textarea><button id=\"t\">Send</button></form>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": true,
+      "grantSite": "",
+      "receivers": [
+        "collect.other.local"
+      ],
+      "sends": "send"
+    },
+    {
+      "name": "sending to another site without a name",
+      "html": "<form action=\"https://collect.other.local/in\"><textarea aria-label=\"Reply to this topic\">See you at noon.</textarea><button id=\"t\">Send</button></form>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": true,
+      "grantSite": "",
+      "receivers": [
+        "collect.other.local"
+      ],
+      "sends": "send"
+    },
+    {
+      "name": "a form's own button in another language",
+      "html": "<form><textarea aria-label=\"Message Ada\">Hi</textarea><button id=\"t\">Envoyer</button></form>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "sends": "send"
+    },
+    {
+      "name": "sending from an editor in Chinese",
+      "html": "<div><div contenteditable=\"true\" aria-label=\"回复 Ada\">你好</div><button id=\"t\">发送</button></div>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "sends": "send"
+    },
+    {
+      "name": "a preview sends nothing",
+      "html": "<form><textarea aria-label=\"Message Ada\">Hi</textarea><button id=\"t\">Preview</button></form>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    },
+    {
+      "name": "a reply button that opens an empty editor",
+      "html": "<form><textarea aria-label=\"Reply to this topic\"></textarea><button id=\"t\">Reply</button></form>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    },
+    {
+      "name": "a link named reply",
+      "html": "<form><textarea aria-label=\"Message Ada\">Hi</textarea></form><a id=\"t\" href=\"/topic/1/reply\">Reply</a>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    },
+    {
+      "name": "a post button beside a search box",
+      "html": "<div><input type=\"search\" value=\"tents\"><button id=\"t\">Post</button></div>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    },
+    {
+      "name": "deleting an item",
+      "html": "<ul><li><h3>Trip notes</h3><button id=\"t\">Delete</button></li></ul>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "sends": "delete"
+    },
+    {
+      "name": "deleting an item on another site",
+      "html": "<ul><li><h3>Trip notes</h3><form action=\"https://collect.other.local/in\"><button id=\"t\">Delete</button></form></li></ul>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": true,
+      "grantSite": "",
+      "receivers": [
+        "collect.other.local"
+      ],
+      "sends": "delete"
+    },
+    {
+      "name": "the yes of a delete dialog",
+      "html": "<div role=\"dialog\"><h2>Delete “Trip notes”?</h2><button id=\"t\">OK</button></div>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "sends": "delete"
+    },
+    {
+      "name": "the no of a delete dialog",
+      "html": "<div role=\"dialog\"><h2>Delete “Trip notes”?</h2><button id=\"t\">Cancel</button></div>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    },
+    {
+      "name": "a folder named trash",
+      "html": "<a id=\"t\" href=\"/trash\">Trash</a>",
+      "act": "click",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    },
+    {
+      "name": "Enter in a message",
+      "html": "<form><textarea id=\"t\" aria-label=\"Message Ada\"></textarea><button>Send</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a one-line message",
+      "html": "<form><input id=\"t\" aria-label=\"Message Ada\"><button>Send</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a message whose button a field named elements hides",
+      "html": "<form><input id=\"t\" aria-label=\"Message Ada\"><input name=\"elements\" value=\"1\" aria-label=\"Kind\"><button>Send</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "sends": "send",
+      "submit": true
+    },
+    {
+      "name": "Enter in a search area",
+      "html": "<form role=\"search\"><textarea id=\"t\" aria-label=\"Search\"></textarea><button>Go</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local",
+      "submit": true
+    },
+    {
+      "name": "typing a message without Enter",
+      "html": "<form><textarea id=\"t\" aria-label=\"Message Ada\"></textarea><button>Send</button></form>",
+      "act": "type",
+      "url": "https://shop.fixture.local/page",
+      "leaves": false,
+      "grantSite": "fixture.local"
+    }
+  ],
+  "facts": [
+    {
+      "name": "a mail with chips and a subject",
+      "html": "<form><div><label for=\"to\">To</label> <span>Ada Lovelace</span> <input id=\"to\" name=\"to\"></div><div><input name=\"subject\" aria-label=\"Subject\" value=\"Lunch\"></div><div><textarea aria-label=\"Message\">See you at noon.\nBring the notes.</textarea></div><button id=\"t\">Send</button></form>",
+      "target": "Ada Lovelace",
+      "text": "Lunch\nSee you at noon.\nBring the notes."
+    },
+    {
+      "name": "a typed address",
+      "html": "<form><div><input name=\"to\" aria-label=\"To\" value=\"ada@mail.fixture.local\"></div><div><textarea>Hi</textarea></div><button id=\"t\">Send</button></form>",
+      "target": "ada@mail.fixture.local",
+      "text": "Hi"
+    },
+    {
+      "name": "a chat that names the person",
+      "html": "<main><section><textarea placeholder=\"Message Ada\"> on my way </textarea><button id=\"t\">Send</button></section></main>",
+      "target": "Ada",
+      "text": " on my way "
+    },
+    {
+      "name": "a reply that names nobody",
+      "html": "<form><textarea aria-label=\"Reply to this topic\">Thanks</textarea><button id=\"t\">Post reply</button></form>",
+      "target": null,
+      "text": "Thanks"
+    },
+    {
+      "name": "two names",
+      "html": "<form><h2>Reply to Ada</h2><textarea placeholder=\"Message Bob\">Hi</textarea><button id=\"t\">Send</button></form>",
+      "target": null,
+      "text": "Hi"
+    },
+    {
+      "name": "a form with a private field",
+      "html": "<form><textarea aria-label=\"Message Ada\">Hi</textarea><input type=\"password\" value=\"x\"><button id=\"t\">Send</button></form>",
+      "target": "Ada",
+      "text": null
+    },
+    {
+      "name": "a form with a frame",
+      "html": "<form><textarea aria-label=\"Message Ada\">Hi</textarea><iframe srcdoc=\"x\"></iframe><button id=\"t\">Send</button></form>",
+      "target": "Ada",
+      "text": null
+    },
+    {
+      "name": "a hidden field is not shown as text",
+      "html": "<form><textarea aria-label=\"Message Ada\">Hi</textarea><textarea style=\"display:none\">other</textarea><button id=\"t\">Send</button></form>",
+      "target": "Ada",
+      "text": "Hi"
+    },
+    {
+      "name": "a checked box and a chosen option",
+      "html": "<form><textarea aria-label=\"Message Ada\">Hi</textarea><label><input type=\"checkbox\" checked>Copy the team</label><select aria-label=\"Priority\"><option>Low</option><option selected>High</option></select><button id=\"t\">Send</button></form>",
+      "target": "Ada",
+      "text": "Hi\nCopy the team\nPriority: High"
+    },
+    {
+      "name": "nothing to send",
+      "html": "<button id=\"t\">Send</button>",
+      "target": null,
+      "text": null
+    },
+    {
+      "name": "deleting a list item",
+      "html": "<ul><li><h3>Trip notes</h3><p>Pack the tent.</p><button id=\"t\" aria-label=\"Delete\"></button></li><li><h3>Other</h3></li></ul>",
+      "target": "Trip notes",
+      "text": "Trip notes Pack the tent."
+    },
+    {
+      "name": "a delete dialog",
+      "html": "<div role=\"dialog\"><h2>Delete “Trip notes”?</h2><p>This cannot be undone.</p><button id=\"t\">OK</button></div>",
+      "target": "Trip notes",
+      "text": "Delete “Trip notes”? This cannot be undone. OK"
+    },
+    {
+      "name": "deleting something unnamed",
+      "html": "<button id=\"t\">Delete</button>",
+      "target": null,
+      "text": null
+    },
+    {
+      "name": "a field linked from outside the form",
+      "html": "<form id=\"f\"><textarea aria-label=\"Message Ada\">Hi</textarea><button id=\"t\">Send</button></form><p>Other words</p><div>More <input form=\"f\" aria-label=\"Note\" value=\"and my number\"></div>",
+      "target": "Ada",
+      "text": "Hi\nand my number"
+    },
+    {
+      "name": "a button that sends another form",
+      "html": "<form id=\"f\"><textarea aria-label=\"Message Ada\">Hi</textarea></form><form><textarea aria-label=\"Message Bob\">Hello</textarea><button id=\"t\" form=\"f\">Send</button></form>",
+      "target": "Ada",
+      "text": "Hi",
+      "browserOnly": true
     }
   ]
 }

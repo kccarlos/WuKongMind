@@ -101,7 +101,7 @@
         "limit": "Stop cancels the rest of the run. To put a changed page back, reload it."
       },
       {
-        "p": "By default the Agent asks before sending network requests, posting notifications, reading cookies, or sending your login to another site.",
+        "p": "By default the Agent asks before clicking, typing or choosing on a page, sending network requests, posting notifications, reading cookies, or sending your login to another site.",
         "limit": "It does not ask before running JavaScript on the page you have open. The app’s Settings say so: “it does not prompt for JavaScript on the open page” (<a href=\"{{blob}}WukongMind/SettingsAssistantPages.swift\">source code</a>; a beta build can be older than the source). That is how it changes a page, and such a script can also work with forms and send requests to the same site."
       },
       {

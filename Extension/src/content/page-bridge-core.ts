@@ -75,6 +75,7 @@ export type PageBridgeErrorCode =
   | 'invalidArguments'
   | 'internalError'
   | 'SENSITIVE_FIELD'
+  | 'FACTS_CHANGED'
   | 'NOT_SCROLLABLE';
 
 export class PageBridgeError extends Error {
@@ -219,7 +220,7 @@ const FEED_MIME_TYPES = new Set(['application/rss+xml', 'application/atom+xml', 
 // Also drops zero-width, bidi-control and soft-hyphen characters and turns control characters into spaces, so page text cannot hide words.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point.
 const SPACES_AND_CONTROLS = /[\s\u0000-\u001f\u007f-\u009f]+/g;
-function collapseSpaces(value: string): string {
+export function collapseSpaces(value: string): string {
   return value
     .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
     .replace(SPACES_AND_CONTROLS, ' ')
@@ -274,7 +275,7 @@ function isInsideClosedDetails(el: Element): boolean {
 }
 
 // Walks the composed tree: from the top of a shadow root on to its host.
-function hasHiddenAncestorOrSelf(el: Element, win: Window | null): boolean {
+export function hasHiddenAncestorOrSelf(el: Element, win: Window | null): boolean {
   let current: Element | null = el;
   while (current) {
     if (IGNORED_CONTENT_TAGS.has(current.tagName) || isHiddenBySelf(current, win) || isInsideClosedDetails(current)) {
@@ -309,7 +310,7 @@ function isElementVisible(el: Element, win: Window | null, doc: Document): boole
 }
 
 // With a limit, stops collecting once about `limit` characters (or limit * 8 nodes) were seen.
-function extractVisibleText(root: Node, win: Window | null, limit = Number.POSITIVE_INFINITY): string {
+export function extractVisibleText(root: Node, win: Window | null, limit = Number.POSITIVE_INFINITY): string {
   return withCodeBoxVerdicts(() => runWalk(visibleTextSteps(root, win, limit)));
 }
 
@@ -485,7 +486,7 @@ function getDirectText(el: Element): string {
   return parts.join(' ').trim();
 }
 
-function isEditableHost(el: Element): boolean {
+export function isEditableHost(el: Element): boolean {
   const editable = el.getAttribute('contenteditable');
   return editable !== null && editable !== 'false';
 }
@@ -529,7 +530,7 @@ function isCodeBox(el: Element | null): el is HTMLInputElement {
 }
 
 // A field's name, id, autocomplete, type, accessible label attributes and label texts, joined.
-function fieldText(el: Element): string {
+export function fieldText(el: Element): string {
   const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'title'].map(name => el.getAttribute(name) ?? '');
   const labels = Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? '');
   const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
@@ -942,7 +943,7 @@ const isPrivateFieldText = (text: string): boolean =>
 // A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, a
 // short code field (numeric with 3, 4 or 6 digits, named or labelled "code" with 4 to 8 characters, or one box of a
 // split code), or a value shaped like a card number or SSN.
-function isSensitiveField(el: Element): boolean {
+export function isSensitiveField(el: Element): boolean {
   if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !isEditableHost(el)) {
     return false;
   }
@@ -1915,7 +1916,7 @@ const CLICK_TEXT_LIMIT = 65_536;
 // Elements a click activates or forwards; one above the ref on the composed path would receive the click instead.
 // Any a or area counts, so an SVG link (xlink:href) is caught too. Editable content has no activation behaviour.
 const ACTIVATING = 'a, area, button, input, select, textarea, summary, label';
-const SHADOW_HOST = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
+export const SHADOW_HOST = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
 // A clip-path that leaves nothing: a zero circle or ellipse, or inset() whose top+bottom or left+right reach 100%.
 function clipsAll(clip = ''): boolean {
   const inset = /^inset\(([^)]*)\)/.exec(clip)?.[1]?.split(/\s+round\s+/)[0] ?? '';
@@ -1925,12 +1926,12 @@ function clipsAll(clip = ''): boolean {
     .map(v => (v.endsWith('%') ? Number.parseFloat(v) : 0));
   return /^(circle|ellipse)\(\s*0(px|%)?[\s)]/.test(clip) || top + bottom >= 100 || left + right >= 100;
 }
-const composedParent = (node: Node): Node | null =>
+export const composedParent = (node: Node): Node | null =>
   (node as Element).assignedSlot ?? (node.nodeType === 11 ? (node as ShadowRoot).host : node.parentNode);
 
 // Text as Your step judges it: NFKD without marks or format characters, but kana voicing marks (U+3099, U+309A)
 // recompose so パスワード stays itself; a mark left over is dropped.
-function judgedText(text: string): string {
+export function judgedText(text: string): string {
   return collapseSpaces(
     text
       .normalize('NFKD')
@@ -2165,7 +2166,13 @@ const FOCUSABLE = `a[href], area[href], button, input, select, textarea, summary
 
 // Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child). The
 // press focuses the element, or its nearest focusable ancestor, as a real press does.
-function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: string, still = (): boolean => true): Element | null {
+function dispatchPointerSequence(
+  el: Element,
+  { x, y }: ClickPoint,
+  target: string,
+  still = (): boolean => true,
+  guard?: ActionGuard
+): Element | null {
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
   const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
@@ -2190,17 +2197,25 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: stri
       'The element changed while it was pressed: pointer events went out but the click was not sent. Read the page again and click again.'
     );
   }
+  guard?.(el);
   el.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
   return focused;
 }
 
+/**
+ * A caller's own last check: it throws when the action must not happen. It runs with the other checks before anything is
+ * sent and, for a click, again in the same turn as the click event, so nothing on the page can change in between.
+ */
+export type ActionGuard = (el: Element) => void;
+
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
-export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
+export async function clickRef(request: ClickRequest, doc: Document = document, guard?: ActionGuard): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
   const control = await unclickableLabelControl(el, doc);
   const refuse = (): void => {
     refuseDisabledControl(control);
     refuseOtherReceiver(el, CLICK_WORDS, control);
+    guard?.(el);
   };
   refuse();
   const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget, { refuse });
@@ -2215,7 +2230,7 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     pressAgentCursor();
     let focused: Element | null;
     try {
-      focused = dispatchPointerSequence(el, checked, String(request.target), sameControl);
+      focused = dispatchPointerSequence(el, checked, String(request.target), sameControl, guard);
     } catch (error) {
       removeTargetOutline?.();
       throw error;
@@ -2517,13 +2532,20 @@ function modifiersOf(raw: unknown): Record<string, boolean> {
   return Object.fromEntries(names.map(name => [MODIFIER_FLAGS[name as string], true]));
 }
 
+/**
+ * The controls a form submits, those linked by form="id" included. Read past the form itself: on `form.elements` a field
+ * named "elements" would answer instead and hide the others.
+ */
+export const formControls = (form: HTMLFormElement | null | undefined): Element[] =>
+  form ? Array.from(Reflect.get(Object.getPrototypeOf(form), 'elements', form) as HTMLFormControlsCollection) : [];
+
 /** The form Enter in `el` would submit, and its default button, following HTML's implicit submission rules. */
 function implicitSubmission(el: Element): { form: HTMLFormElement; submitter?: HTMLElement } | null {
   const form = el.tagName === 'INPUT' && !NO_IMPLICIT_SUBMIT.test((el as HTMLInputElement).type) ? (el as HTMLInputElement).form : null;
   if (!form) {
     return null;
   }
-  const fields = Array.from(form.elements) as HTMLInputElement[];
+  const fields = formControls(form) as HTMLInputElement[];
   const submitter = fields.find(field => field.type === 'submit' || field.type === 'image');
   const blocking = fields.filter(field => field.tagName === 'INPUT' && !NO_IMPLICIT_SUBMIT.test(field.type)).length;
   if (submitter ? submitter.matches(':disabled') : blocking > 1) {
@@ -2532,7 +2554,7 @@ function implicitSubmission(el: Element): { form: HTMLFormElement; submitter?: H
   return submitter ? { form, submitter } : { form };
 }
 
-// Controls a page's Enter handler may submit: the form's (form.elements includes those linked by form="id"), or without
+// Controls a page's Enter handler may submit: the form's (formControls has those linked by form="id"), or without
 // a form those after the field in its container, at most 3 levels up and never into a landmark, aside or footer.
 const SUBMIT_SCOPE_CONTROLS = 'input, select, textarea, button, [role=button], [contenteditable]:not([contenteditable=false])';
 
@@ -2580,7 +2602,7 @@ export function describeKeyTarget(el: Element, submit: boolean): string {
     }
     return true;
   };
-  let scope: Element[] = form ? [...Array.from(form.elements), ...Array.from(form.querySelectorAll(SUBMIT_SCOPE_CONTROLS))] : [];
+  let scope: Element[] = form ? [...formControls(form), ...Array.from(form.querySelectorAll(SUBMIT_SCOPE_CONTROLS))] : [];
   // A landmark or dialog holding the field is the last scope; the climb never enters body, header or nav.
   const last = 'article, section, main, aside, footer, [role=dialog], [role=alertdialog], [aria-modal=true]';
   for (let node = el.parentElement, up = 0; !form && node && up < 3 && !node.matches('body, header, nav'); up += 1) {
@@ -2670,7 +2692,7 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   };
 }
 
-function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
+export function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
   return (
     el.tagName === 'TEXTAREA'
     || (el.tagName === 'INPUT'
@@ -2681,7 +2703,7 @@ function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement 
 // The bridge's verdict that the field, or with submit a field of the form Enter submits, is private.
 function privateMark(el: Element, submit: boolean): string {
   const form = submit ? ((el as HTMLInputElement).form ?? el.closest('form')) : null;
-  const fields = Array.from(form?.elements ?? []).filter(field => !field.matches('input[type=hidden]'));
+  const fields = formControls(form).filter(field => !field.matches('input[type=hidden]'));
   // isSensitiveField covers form controls only; a listbox (or an option in one) is judged on its own text signals.
   const listbox = el.closest('[role=listbox]');
   const privateList = listbox !== null && isPrivateFieldText(fieldText(listbox));
@@ -2782,7 +2804,7 @@ function inputEvent(type: 'beforeinput' | 'input', data: string): Event {
 
 // Types into a writable field after the click checks: the native value setter (React and Vue see it), or for an editor
 // a synthetic beforeinput, then execCommand('insertText'). Never into a sensitive field.
-export async function typeRef(request: TypeRequest, doc: Document = document): Promise<TypeResult> {
+export async function typeRef(request: TypeRequest, doc: Document = document, guard?: ActionGuard): Promise<TypeResult> {
   const text = request.text;
   if (typeof text !== 'string') {
     throw new PageBridgeError('invalidArguments', 'type needs text.');
@@ -2795,6 +2817,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
         'This is a password, code, card or other private field or value: the user fills it in. Nothing was typed.'
       );
     }
+    guard?.(node);
   });
   const field = isTextField(el) ? el : null;
   const current = (): string => (field ? field.value : (el.textContent ?? ''));
@@ -2897,7 +2920,11 @@ function optionText(option: Element): string {
 // submit. Matched among shown, enabled options by visible text exactly, then ignoring case and spacing, then (native
 // only) by value exactly, then ignoring case and spacing. Never in a private select.
 // shortcut: no combobox (its options live in a popup the target description does not cover); upgrade by judging the popup.
-export async function selectOptionRef(request: SelectOptionRequest, doc: Document = document): Promise<SelectOptionResult> {
+export async function selectOptionRef(
+  request: SelectOptionRequest,
+  doc: Document = document,
+  guard?: ActionGuard
+): Promise<SelectOptionResult> {
   const wanted = request.option;
   if (typeof wanted !== 'string' || !wanted.trim()) {
     throw new PageBridgeError('invalidArguments', 'select_option needs option: the visible text or value of an option.');
@@ -2915,6 +2942,7 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     if (owner.getAttribute('aria-readonly') === 'true') {
       throw notSelected('NOT_ENABLED', "the 'enabled' check failed: it is read-only");
     }
+    guard?.(el);
   };
   // isSensitiveField covers form controls only; a listbox is judged on the same text signals.
   if (native ? isSensitiveField(el) : isPrivateFieldText(fieldText(owner))) {
@@ -3810,6 +3838,11 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
 export const TARGET_OUTLINE_MS = 800;
 const TARGET_OUTLINE_FADE_MS = 150;
 let removeTargetOutline: (() => void) | undefined;
+
+/** Takes the outline of the last action's element off the page. */
+export function hideTargetOutline(): void {
+  removeTargetOutline?.();
+}
 
 // A mutation record's added and removed nodes without the target outline and pointer WukongMind draws and removes on
 // <html>; null when the record changed nothing else, so they never count as the page reacting.

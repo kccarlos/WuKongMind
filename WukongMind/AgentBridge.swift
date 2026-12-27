@@ -140,7 +140,10 @@ protocol AgentPageDriving: Sendable {
     func currentPageMetadata() async -> AgentPageMetadata
     func readPage(mode: PageReadMode, selector: String?, maxLength: Int?) async throws -> String
     /// Runs one action of the page script (`AgentBridge+PageActions.swift`).
-    func pageAction(_ action: String, arguments: [String: JSONValue]) async throws -> PageActionReply
+    /// `expecting`: what the person saw on a send or delete; a click is not sent when the page no longer shows exactly that.
+    func pageAction(_ action: String, arguments: [String: JSONValue], expecting: PageSendFacts?) async throws -> PageActionReply
+    /// The run ended: nothing of it still acts on the page, and its drawn pointer goes.
+    func endPageActions() async
     func runJS(
         code: String,
         environment: AgentExecutionEnvironment,
@@ -202,7 +205,20 @@ extension AgentPageDriving {
         []
     }
 
+    func endPageActions() async {}
+
     func pageAction(_ action: String, arguments: [String: JSONValue]) async throws -> PageActionReply {
+        try await pageAction(action, arguments: arguments, expecting: nil)
+    }
+
+    /// Reads what the button `ref` of the last interactive read would send or delete. Changes nothing; throws for a stale ref.
+    func sendFacts(ref: Int) async throws -> PageSendFacts {
+        let reply = try await pageAction("facts", arguments: ["ref": .int(Int64(ref))])
+        guard let facts = reply.facts else { throw AgentBridgeError.javaScriptFailed(reply.message) }
+        return facts
+    }
+
+    func pageAction(_ action: String, arguments: [String: JSONValue], expecting: PageSendFacts?) async throws -> PageActionReply {
         throw AgentBridgeError.webViewUnavailable
     }
 
@@ -420,6 +436,9 @@ final class AgentBridge: NSObject, AgentPageDriving {
         guard let webView else { throw AgentBridgeError.webViewUnavailable }
         let started = ContinuousClock.now
         let meta = await currentPageMetadata()
+        // The Agent's drawn pointer and outline are not part of the page.
+        await tellPageScript("hide")
+        defer { Task { await tellPageScript("show") } }
 
         let hadZeroBounds = webView.bounds.width < 1 || webView.bounds.height < 1
         let previousFrame = webView.frame
@@ -770,6 +789,22 @@ final class AgentBridge: NSObject, AgentPageDriving {
         environment: AgentExecutionEnvironment = .defaultEnvironment,
         timeout: TimeInterval = AgentBridge.defaultJSTimeout
     ) async throws -> JSExecutionResult {
+        let redactDocumentCookie = !(shareCookieValuesProvider?() ?? false)
+        var (result, tabs) = try await collectingPopups {
+            try await runJS(
+                code: code,
+                environment: environment,
+                timeout: timeout,
+                withHelpers: true,
+                redactDocumentCookie: redactDocumentCookie
+            )
+        }
+        result.openedTabs = tabs
+        return result
+    }
+
+    /// Runs `act` with windows allowed to open, and returns the tabs the page opened during it.
+    func collectingPopups<Value>(_ act: () async throws -> Value) async throws -> (Value, [OpenedBrowserTab]) {
         if agentJSCallDepth == 0 {
             savedCanOpenWindows = webView?.configuration.preferences.javaScriptCanOpenWindowsAutomatically ?? false
             webView?.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
@@ -782,21 +817,12 @@ final class AgentBridge: NSObject, AgentPageDriving {
                 webView?.configuration.preferences.javaScriptCanOpenWindowsAutomatically = savedCanOpenWindows
             }
         }
-        let redactDocumentCookie = !(shareCookieValuesProvider?() ?? false)
-        var result = try await runJS(
-            code: code,
-            environment: environment,
-            timeout: timeout,
-            withHelpers: true,
-            redactDocumentCookie: redactDocumentCookie
-        )
-        if !pendingAgentPopupTabs.isEmpty {
-            // Yield briefly so WebKit's popup navigation URL commits if `window.open` queued it asynchronously.
-            try? await Task.sleep(for: .milliseconds(30))
-            result.openedTabs = pendingAgentPopupTabs
-            pendingAgentPopupTabs.removeAll()
-        }
-        return result
+        let value = try await act()
+        guard !pendingAgentPopupTabs.isEmpty else { return (value, []) }
+        // Yield briefly so WebKit's popup navigation URL commits if `window.open` queued it asynchronously.
+        try? await Task.sleep(for: .milliseconds(30))
+        defer { pendingAgentPopupTabs.removeAll() }
+        return (value, pendingAgentPopupTabs)
     }
 
     private func runJS(
