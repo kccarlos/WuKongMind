@@ -2,8 +2,18 @@ import Combine
 import Foundation
 import UIKit
 
+/// The running session's state and the slide on the bar, for the views around the address bar.
+@MainActor
+final class VoiceLiveState: ObservableObject {
+    @Published fileprivate(set) var session: VoiceSession.State?
+    @Published fileprivate(set) var isMuted = false
+    @Published var slide: VoiceSlide?
+    /// When the person tapped to talk.
+    fileprivate(set) var startedAt = Date.distantPast
+}
+
 /// Starts and ends voice sessions for the UI: the browser bar's microphone
-/// and the voice bar. AppModel owns one; the session itself is in `VoiceSession`.
+/// and the band around the bar. AppModel owns one; the session itself is in `VoiceSession`.
 @MainActor
 final class VoiceController: ObservableObject {
     /// The running session, or the last one while its bar still shows
@@ -30,24 +40,59 @@ final class VoiceController: ObservableObject {
     /// microphone then, not at launch).
     private var engine: VoiceAudioIO?
     private var stateSubscription: AnyCancellable?
+    private var muteSubscription: AnyCancellable?
     private var lastStartedAt: ContinuousClock.Instant?
     /// Left by a session that closed for quiet: the next tap resumes it.
     private var resumption: VoiceSession.Resumption?
+
+    /// How long a reason stays above the bar (tests shorten it).
+    var noticeStay: Duration = .seconds(VoiceBandMotion.noticeStay)
 
     init(app: AppModel) {
         self.app = app
     }
 
-    /// The bar is up: a session, or a failure to show.
-    var showsBar: Bool { session != nil || startFailure != nil }
+    /// What the band and the words above the bar follow; apart, so that the bar itself is not drawn again for each.
+    let live = VoiceLiveState()
+    private var noticeTask: Task<Void, Never>?
 
     var isActive: Bool { session.map { !$0.state.isOver } ?? false }
 
-    /// Status line while a failed start or ended session stays up (`showsBar && !isActive`).
+    /// The line that says why voice didn't start, or that the minutes are used up. An end the person asked for, or
+    /// a quiet one, says nothing: the band goes back into the ring.
+    var notice: VoiceLine? {
+        guard !isActive, let message = inactiveBarMessage else { return nil }
+        if case .ended(let reason)? = session?.state, startFailure == nil {
+            guard reason == .sessionLimit || reason == .dailyLimit else { return nil }
+        }
+        return VoiceLine(text: message, symbol: "exclamationmark.triangle.fill", action: .typeInstead)
+    }
+
+    /// Something of voice stands above the bar.
+    var showsLine: Bool { isActive || notice != nil }
+
+    /// Unmutes a muted microphone, or mutes it.
+    func toggleMute() {
+        guard let session, isActive else { return }
+        session.setMuted(!session.isMuted)
+    }
+
+    /// What a finished slide does: right mutes or unmutes, left ends.
+    func finishSlide() {
+        let result = live.slide?.result
+        live.slide = nil
+        switch result {
+        case .right: toggleMute()
+        case .left: end()
+        case nil: break
+        }
+    }
+
+    /// Status line while a failed start or ended session stays up (`!isActive`).
     var inactiveBarMessage: String? {
         if let failure = startFailure { return failure.message }
         guard let session, session.state.isOver else { return nil }
-        return VoiceSessionBar.stateText(session)
+        return VoiceStateText.text(session)
     }
 
     var inactiveBarIsWarning: Bool {
@@ -82,6 +127,7 @@ final class VoiceController: ObservableObject {
 
     func start() {
         guard let app, !isActive else { return }
+        noticeTask?.cancel()
         startFailure = nil
         guard let provider = app.voiceProvider else {
             show(.noKey)
@@ -113,12 +159,17 @@ final class VoiceController: ObservableObject {
             #endif
             self.session = session
             lastStartedAt = ContinuousClock.now
+            live.startedAt = Date()
+            muteSubscription = session.$isMuted.sink { [live] in live.isMuted = $0 }
             stateSubscription = session.$state.sink { [weak self] state in
+                self?.live.session = state
                 if state.isOver { self?.sessionEnded() }
             }
             audioEngine?.onStopped = { [weak session] _ in session?.audioFailed() }
             let previous = resumption
             resumption = nil
+            // Two voices at once can't be followed.
+            app.podcast.player.pause()
             Task { await session.start(resuming: previous) }
         }
     }
@@ -147,6 +198,8 @@ final class VoiceController: ObservableObject {
         session = nil
         startFailure = nil
         stateSubscription = nil
+        muteSubscription = nil
+        live.session = nil
     }
 
     // MARK: Private
@@ -211,6 +264,7 @@ final class VoiceController: ObservableObject {
     private func show(_ failure: VoiceSession.Failure) {
         session = nil
         startFailure = failure
+        clearWhenRead()
         finished()
     }
 
@@ -221,7 +275,23 @@ final class VoiceController: ObservableObject {
         objectWillChange.send()
         resumption = session?.resumption
         app?.voiceSessionEnded()
+        live.slide = nil
+        clearWhenRead()
         finished()
+    }
+
+    /// Nothing to close by hand: a reason goes by itself, any other end at once. The open drawer keeps its own row
+    /// until it closes (`aiViewVisibilityChanged`).
+    private func clearWhenRead() {
+        noticeTask?.cancel()
+        noticeTask = Task { @MainActor [weak self] in
+            // The session publishes its state before it holds it.
+            await Task.yield()
+            guard let self, !Task.isCancelled else { return }
+            if self.notice != nil { try? await Task.sleep(for: self.noticeStay) }
+            guard !Task.isCancelled, self.app?.isAIViewShown != true else { return }
+            self.dismiss()
+        }
     }
 
     private func finished() {

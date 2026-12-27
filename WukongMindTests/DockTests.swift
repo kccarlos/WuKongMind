@@ -19,20 +19,20 @@ final class DockTests: XCTestCase {
         XCTAssertEqual(layer(), .bar)
     }
 
-    func testVoiceReplacesTheBar() {
-        XCTAssertEqual(layer(voice: true), .dock)
-        XCTAssertEqual(layer(voice: true, answer: true), .dock)
+    func testVoiceStandsAboveTheBar() {
+        XCTAssertEqual(layer(voice: true), .barWithVoice)
+        XCTAssertEqual(layer(voice: true, answer: true), .barWithVoice)
     }
 
     func testAnOpenDrawerHidesEverythingElse() {
         XCTAssertEqual(layer(drawer: true, voice: true, answer: true), .drawer)
     }
 
-    /// voice Dock > Answer ready > hint > bar; the drawer above all.
+    /// voice > Answer ready > hint > bar; the drawer above all.
     func testTheHintRowComesLast() {
         XCTAssertEqual(layer(hint: newReplies), .barWithHint(newReplies))
         XCTAssertEqual(layer(answer: true, hint: newReplies), .barWithAnswerReady)
-        XCTAssertEqual(layer(voice: true, hint: newReplies), .dock)
+        XCTAssertEqual(layer(voice: true, hint: newReplies), .barWithVoice)
         XCTAssertEqual(layer(drawer: true, hint: newReplies), .drawer)
     }
 
@@ -41,7 +41,7 @@ final class DockTests: XCTestCase {
         XCTAssertFalse(layer(hint: newReplies).showsNewRepliesDot(hint: newReplies), "The row says it.")
         XCTAssertTrue(layer(answer: true, hint: newReplies).showsNewRepliesDot(hint: newReplies))
         XCTAssertFalse(layer(drawer: true, hint: newReplies).showsNewRepliesDot(hint: newReplies), "No bar under the drawer.")
-        XCTAssertFalse(layer(voice: true, hint: newReplies).showsNewRepliesDot(hint: newReplies), "No bar under the Dock.")
+        XCTAssertTrue(layer(voice: true, hint: newReplies).showsNewRepliesDot(hint: newReplies), "The words have the row's place.")
         let setUp = DrawerHint.Row(action: .setUpAI, isTip: false)
         XCTAssertFalse(layer(answer: true, hint: setUp).showsNewRepliesDot(hint: setUp))
         XCTAssertFalse(layer(answer: true).showsNewRepliesDot(hint: nil))
@@ -67,16 +67,6 @@ final class DockTests: XCTestCase {
         XCTAssertEqual(DockText.clock(252), "4:12")
         XCTAssertEqual(DockText.clock(9.9), "0:09")
         XCTAssertEqual(DockText.clock(-3), "0:00")
-    }
-
-    func testMinutesLeftToday() {
-        XCTAssertEqual(DockText.minutesLeft(limitMinutes: 30, usedSeconds: 252), 26)
-        XCTAssertEqual(DockText.minutesLeft(limitMinutes: 30, usedSeconds: 30 * 60 + 5), 0)
-        XCTAssertNil(DockText.minutesLeft(limitMinutes: 0, usedSeconds: 100))
-    }
-
-    func testSessionLineWithoutADailyLimitIsJustTheTime() {
-        XCTAssertEqual(DockText.sessionLine(connected: 75, minutesLeft: nil), "1:15")
     }
 
     func testLevelsGoQuietWhenTheVoiceStops() {
@@ -111,7 +101,7 @@ final class DockTests: XCTestCase {
         app.toggleAIView()
         app.router.drawerDismissed()
         app.aiViewVisibilityChanged()
-        XCTAssertFalse(app.voice.showsBar, "Stale voice failure must not ambush the browser bar after closing the drawer.")
+        XCTAssertFalse(app.voice.showsLine, "Stale voice failure must not ambush the browser bar after closing the drawer.")
         XCTAssertEqual(app.bottomLayer, .bar)
 
         // 2. Fast double-tap on `VoiceBarButton` (`voice.toggle()`) is idempotent instead of killing the new session.

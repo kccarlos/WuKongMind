@@ -218,29 +218,6 @@
       "comment" : "Popover subtitle showing injection timing and execution world\nVersion history row subtitle: relative date followed by what changed",
       "shouldTranslate" : false
     },
-    "%@ · %lld min left today" : {
-      "comment" : "Voice Dock: the session's time, then the minutes left of today's allowance",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · %lld min left today"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · 今天还剩 %2$lld 分钟"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · 今天還剩 %2$lld 分鐘"
-          }
-        }
-      }
-    },
     "%@ · +%lld more" : {
       "comment" : "Script row subtitle showing the first @match rule and how many additional rules exist",
       "localizations" : {
@@ -855,6 +832,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld min left" : {
+      "comment" : "Above the bar during voice: the minutes left of the time limit",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还剩 %lld 分钟"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還剩 %lld 分鐘"
           }
         }
       }
@@ -4515,6 +4509,23 @@
         }
       }
     },
+    "Audio" : {
+      "comment" : "Settings › Voice: how the microphone and the sound of the current or last conversation do",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音訊"
+          }
+        }
+      }
+    },
     "Audio moved to %@." : {
       "comment" : "Voice notice; the placeholder is an audio output such as Speaker or AirPods",
       "localizations" : {
@@ -6265,6 +6276,57 @@
         }
       }
     },
+    "Release to end voice" : {
+      "comment" : "On the address bar: the finger has slid far enough",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "松手结束语音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放手結束語音"
+          }
+        }
+      }
+    },
+    "Release to mute" : {
+      "comment" : "On the address bar: the finger has slid far enough",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "松手静音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放手靜音"
+          }
+        }
+      }
+    },
+    "Release to unmute" : {
+      "comment" : "On the address bar: the finger has slid far enough",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "松手取消静音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放手取消靜音"
+          }
+        }
+      }
+    },
     "Request Desktop Site" : {
       "localizations" : {
         "zh-Hans" : {
@@ -6461,6 +6523,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "會讓你登出大多數網站。"
+          }
+        }
+      }
+    },
+    "Slide to the end to end voice" : {
+      "comment" : "On the address bar while the finger slides left during voice",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑到头结束语音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑到底結束語音"
+          }
+        }
+      }
+    },
+    "Slide to the end to mute" : {
+      "comment" : "On the address bar while the finger slides right during voice",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑到头静音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑到底靜音"
+          }
+        }
+      }
+    },
+    "Slide to the end to unmute" : {
+      "comment" : "On the address bar while the finger slides right during voice",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑到头取消静音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑到底取消靜音"
           }
         }
       }
@@ -14936,6 +15049,23 @@
         }
       }
     },
+    "Open chat" : {
+      "comment" : "Browser bar button in the Agent ring's place while voice runs",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开聊天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟聊天"
+          }
+        }
+      }
+    },
     "Open in New Tab" : {
       "comment" : "Menu on a Home bookmark",
       "localizations" : {
@@ -20582,23 +20712,6 @@
         }
       }
     },
-    "Shows the audio health" : {
-      "comment" : "Accessibility hint of the voice bar's state",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示音频状态"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示音訊狀態"
-          }
-        }
-      }
-    },
     "Shows the post on the page" : {
       "comment" : "Accessibility hint of a post citation in an AI summary",
       "localizations" : {
@@ -24574,6 +24687,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "啟用此指令碼"
+          }
+        }
+      }
+    },
+    "Type instead" : {
+      "comment" : "Button beside the reason why voice can't start: opens the chat to type",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打字聊"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打字聊"
           }
         }
       }

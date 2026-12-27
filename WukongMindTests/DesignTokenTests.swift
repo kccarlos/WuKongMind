@@ -339,7 +339,7 @@ final class DesignTokenTests: XCTestCase {
     }
 
     @MainActor
-    func testVoiceDockSurfaceBackground() throws {
+    func testVoiceWordsAreReadableOverADarkPage() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -389,7 +389,7 @@ final class DesignTokenTests: XCTestCase {
               let dockData = dockCG.dataProvider?.data,
               let dockPtr = CFDataGetBytePtr(dockData)
         else {
-            XCTFail("Failed to capture VoiceDock bitmap.")
+            XCTFail("Failed to capture the words above the bar.")
             return
         }
         let dockBpp = dockCG.bitsPerPixel / 8
@@ -403,7 +403,8 @@ final class DesignTokenTests: XCTestCase {
             }
         }
 
-        XCTAssertGreaterThanOrEqual(maxDockChannel, 230, "VoiceDock background let underlying dark content bleed through (max brightness \(maxDockChannel)).")
+        // 5.9 to 1 for `ink` needs a grey of about 145.
+        XCTAssertGreaterThanOrEqual(maxDockChannel, 145, "The page's black shows through the words (max brightness \(maxDockChannel)).")
     }
 
     @MainActor

@@ -3104,7 +3104,7 @@ struct DrawerStatusRow: View {
 
     var voiceStatusText: String? {
         if let session = voice.session, voice.isActive {
-            return "\(VoiceSessionBar.stateText(session)) · \(DockText.clock(session.connectedSeconds))"
+            return "\(VoiceStateText.text(session)) · \(DockText.clock(session.connectedSeconds))"
         }
         return voice.inactiveBarMessage
     }
@@ -3322,7 +3322,7 @@ private struct DrawerVoiceStatus: View {
         HStack(spacing: 10) {
             DrawerStatusLabel(
                 systemImage: "waveform",
-                text: "\(VoiceSessionBar.stateText(session)) · \(DockText.clock(session.connectedSeconds))",
+                text: "\(VoiceStateText.text(session)) · \(DockText.clock(session.connectedSeconds))",
                 progress: nil,
                 showsChevron: false
             )
