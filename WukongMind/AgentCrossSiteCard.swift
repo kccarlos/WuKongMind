@@ -39,7 +39,7 @@ struct AgentCrossSiteCard: View {
                     .background(DCTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous))
                     .accessibilityIdentifier("agentCrossSitePreview")
             }
-            Group {
+            AgentAnswerArea(confirmation: confirmation, gate: gate) {
                 Button {
                     gate.tap(confirmation.id, .once)
                 } label: {
@@ -65,7 +65,6 @@ struct AgentCrossSiteCard: View {
                 .buttonStyle(DCButtonStyle(role: .quiet, fullWidth: true))
                 .accessibilityIdentifier("agentCrossSiteDeny")
             }
-            .disabled(gate.takesTaps != confirmation.id)
         }
         .padding(DCTheme.spacingM)
         .frame(maxWidth: .infinity, alignment: .leading)

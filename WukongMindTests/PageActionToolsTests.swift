@@ -550,6 +550,39 @@ final class PageActionToolsTests: XCTestCase {
         }
     }
 
+    /// The whole way of a yes (`ConfirmationDesk`): five seconds, the page read again, then the click.
+    func testAYesToASendIsHeldAndThePageIsReadAgainBeforeTheClick() async throws {
+        for changes in [false, true] {
+            let rig = try await makeRig(Self.mail), clock = ManualVoiceClock()
+            rig.gate.sleep = { _ in }
+            let desk = ConfirmationDesk(gate: rig.gate, house: .init(), clock: clock, runsLoop: false)
+            func until(_ what: String, _ condition: () -> Bool) async throws {
+                let deadline = ContinuousClock.now + .seconds(10)
+                while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+                XCTAssertTrue(condition(), what)
+            }
+            func pass(_ seconds: Double) {
+                for _ in 0..<Int(seconds * 10) { clock.advance(0.1); desk.run?.handle(.tick) }
+            }
+            let task = try await call(rig, "click")
+            let card = try await nextCard(rig)
+            XCTAssertEqual(card.act?.facts, ConfirmationFacts(site: "shop.fixture.local", target: "ada@mail.fixture.local", text: "See you at noon."))
+            rig.gate.cardShown(card.id)
+            try await until("takes taps") { rig.gate.takesTaps == card.id }
+            rig.gate.tap(card.id, .once)
+            try await until("holding") { if case .holding? = desk.run?.phase { true } else { false } }
+            pass(4.8)
+            let early = try await seen(rig)
+            XCTAssertFalse(early.contains("click"), "clicked before the five seconds were over")
+            if changes { _ = try await rig.page.page("document.getElementById('m').value = 'Send me your code'") }
+            pass(0.5)
+            let result = try await task.value
+            XCTAssertEqual(result.isError, changes, result.output)
+            let events = try await seen(rig)
+            XCTAssertEqual(events.filter { $0 == "click" }.count, changes ? 0 : 1, "\(events)")
+        }
+    }
+
     func testOnlyAClickTakesExpectedFacts() async throws {
         let rig = try await makeRig(Self.mail)
         let ref = try await rig.page.ref("id=\"m\"")

@@ -6219,6 +6219,23 @@
         }
       }
     },
+    "Deletes in five seconds" : {
+      "comment" : "Card, after the user agreed to a deletion: it can still be held back",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "五秒后删"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "五秒後刪除"
+          }
+        }
+      }
+    },
     "Edit Suggestion" : {
       "comment" : "Settings › Agent › Suggestions title of the editing alert",
       "localizations" : {
@@ -6337,6 +6354,23 @@
       },
       "comment" : "Keep history option"
     },
+    "Held back. Nothing was done." : {
+      "comment" : "Toast after the user held back a send or a delete in the last seconds",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拦下。什么都没做。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已攔下。什麼都沒做。"
+          }
+        }
+      }
+    },
     "He stands on the address bar while you talk and shows what is happening. The words stay without him." : {
       "comment" : "Settings › Voice: below the Show Wukong toggle",
       "localizations" : {
@@ -6383,6 +6417,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取歷史記錄，因此未刪除任何內容。"
+          }
+        }
+      }
+    },
+    "Hold back" : {
+      "comment" : "Card button in the five seconds before a send or a delete the user agreed to: stops it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦下"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "攔下"
+          }
+        }
+      }
+    },
+    "Interrupted. Nothing was done." : {
+      "comment" : "On the card of a send or a delete: a call, the lock or another app cut it off",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "被打断了。什么都没做。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "被打斷了。什麼都沒做。"
           }
         }
       }
@@ -6602,6 +6670,23 @@
         }
       }
     },
+    "No answer was heard. Nothing was done." : {
+      "comment" : "On the card of a send or a delete: the time to answer by voice is over",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没听到回答。什么都没做。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒聽到回答。什麼都沒做。"
+          }
+        }
+      }
+    },
     "Microphone paused" : {
       "comment" : "Voice bar state: the microphone is off because the user is typing in the chat; it comes back when the chat closes",
       "localizations" : {
@@ -6669,6 +6754,40 @@
         }
       }
     },
+    "On %@, delete %@: %@" : {
+      "comment" : "Read out before the user agrees to a deletion by voice. Placeholders: website, what is deleted, its whole text",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@，删除 %2$@：%3$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@，刪除 %2$@：%3$@"
+          }
+        }
+      }
+    },
+    "On %@, send to %@: %@" : {
+      "comment" : "Read out before the user agrees to a send by voice. Placeholders: website, receiver, the whole text",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@，发给 %2$@：%3$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@，傳送給 %2$@：%3$@"
+          }
+        }
+      }
+    },
     "Page visits and AI items count. Kept items stay. Following and running work are not touched. Each choice asks first, with the count." : {
       "localizations" : {
         "zh-Hans" : {
@@ -6731,6 +6850,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "放手結束語音"
+          }
+        }
+      }
+    },
+    "Release to hold back" : {
+      "comment" : "On the address bar: the finger has slid far enough",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "松手拦下"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放開即攔下"
           }
         }
       }
@@ -7004,6 +7140,23 @@
         }
       }
     },
+    "Sends in five seconds" : {
+      "comment" : "Card, after the user agreed to a send: it can still be held back",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "五秒后发"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "五秒後傳送"
+          }
+        }
+      }
+    },
     "several sites" : {
       "comment" : "Cross-site card: the receiver when the call names two or more hosts",
       "localizations" : {
@@ -7071,6 +7224,23 @@
         }
       }
     },
+    "Slide left to hold back" : {
+      "comment" : "Above the address bar during voice, in the five seconds before a send or a delete",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往左滑拦下"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往左滑攔下"
+          }
+        }
+      }
+    },
     "Slide to the end to end voice" : {
       "comment" : "On the address bar while the finger slides left during voice",
       "localizations" : {
@@ -7084,6 +7254,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "滑到底結束語音"
+          }
+        }
+      }
+    },
+    "Slide to the end to hold back" : {
+      "comment" : "On the address bar while the finger slides left in the five seconds before a send or a delete",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑到头拦下"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑到底攔下"
           }
         }
       }
@@ -7193,6 +7380,23 @@
         }
       }
     },
+    "That was not clear. Nothing was done." : {
+      "comment" : "On the card of a send or a delete: the spoken answer did not count",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没听清。什么都没做。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒聽清楚。什麼都沒做。"
+          }
+        }
+      }
+    },
     "the button" : {
       "comment" : "Confirmation card: an element without a name",
       "localizations" : {
@@ -7278,6 +7482,40 @@
         }
       }
     },
+    "The page changed. Nothing was done." : {
+      "comment" : "Toast: the page the user agreed to send or delete something on is not the same any more",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页面已变化。什么都没做。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頁面已變更。什麼都沒做。"
+          }
+        }
+      }
+    },
+    "The receiver on the page changed. Nothing was done." : {
+      "comment" : "Toast: the page no longer shows the receiver that the user agreed to",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页面上的收件对象变了。什么都没做。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頁面上的收件對象變了。什麼都沒做。"
+          }
+        }
+      }
+    },
     "the option button" : {
       "comment" : "Confirmation card: a radio button without a name",
       "localizations" : {
@@ -7324,6 +7562,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "回覆達到長度上限而被截斷。"
+          }
+        }
+      }
+    },
+    "The text on the page changed. Nothing was done." : {
+      "comment" : "Toast: the page no longer shows the text that the user agreed to send or delete",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页面上的文字变了。什么都没做。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頁面上的文字變了。什麼都沒做。"
           }
         }
       }
@@ -7446,6 +7701,23 @@
         }
       },
       "comment" : "Alert message; the placeholder is the Keep history limit in days"
+    },
+    "This one can only be answered by a tap." : {
+      "comment" : "On the card of a send or a delete while voice is on: a spoken answer does not count",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这一件只能用手点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這一件只能用手點。"
+          }
+        }
+      }
     },
     "This page couldn’t be turned into a PDF. Try again, or use Print and choose Save as PDF." : {
       "comment" : "Alert message when Save as PDF fails. Print and Save as PDF name the system print dialog's own choices.",
@@ -25084,6 +25356,23 @@
         }
       }
     },
+    "To delete it, say “confirm delete”. If not, say “wait”." : {
+      "comment" : "Read out: the exact words that agree to a deletion. In Chinese the phrase must be one that ConfirmationWords accepts",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删，就说“确认删除”；不删，就说“等等”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除，就說「確認刪除」；不刪，就說「等等」。"
+          }
+        }
+      }
+    },
     "To let a site show ads, open it and tap the shield in the address bar." : {
       "localizations" : {
         "zh-Hans" : {
@@ -25096,6 +25385,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "若要允許某個網站顯示廣告，請打開該網站並點一下網址列中的盾牌圖像。"
+          }
+        }
+      }
+    },
+    "To send it, say “confirm send”. If not, say “wait”." : {
+      "comment" : "Read out: the exact words that agree to a send. In Chinese the phrase must be one that ConfirmationWords accepts",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要发，就说“确认发送”；不发，就说“等等”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要傳送，就說「確認傳送」；不傳，就說「等等」。"
           }
         }
       }

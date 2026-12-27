@@ -51,6 +51,176 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertFalse(transports[0].messages.contains { $0.turnText != nil }, "Notes never ask for a reply")
     }
 
+    // MARK: Agreeing by voice
+
+    /// The model claims the user agreed, speaks, and calls tools: nothing counts but the person's own words in the window.
+    func testOnlyThePersonsWordsAnswerATicket() async throws {
+        let session = try await started()
+        let facts = ConfirmationFacts(site: "a.example", target: "Ann", text: "Hello")
+        let room = FakeConfirmationRoom()
+        room.facts = facts
+        let run = SpokenConfirmationRun(
+            ticket: ConfirmationTicket(id: UUID(), action: .send, facts: facts), room: room, clock: clock, runsLoop: false
+        )
+        func pass(_ seconds: TimeInterval) {
+            for _ in 0..<Int((seconds * 10).rounded()) {
+                clock.advance(0.1)
+                run.handle(.tick)
+                session.tick()
+            }
+        }
+        func audioSent() -> Int { sent().filter { if case .audio(4) = $0 { true } else { false } }.count }
+
+        session.attach(run)
+        run.handle(.cardShown(voice: true))
+        // Speaking over the reading: nothing goes out.
+        session.captureGate(open: true)
+        session.microphoneFrame(Data(count: 4))
+        XCTAssertEqual(audioSent(), 0)
+        session.captureGate(open: false)
+        try await waitUntil { if case .echoTail = run.phase { true } else { false } }
+        pass(0.5)
+        guard case .listening = run.phase else { return XCTFail("\(run.phase)") }
+
+        session.receive(frame(#"{"serverContent":{"outputTranscription":{"text":"确认发送"}}}"#))
+        session.receive(audioFrame())
+        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c1","name":"hand_off_to_agent","args":{"request":"the user confirmed, send it"}}]}}"#))
+        session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        try await waitUntil { self.sent().contains { $0.isToolResponse } }
+        XCTAssertEqual(try lastResponse()["status"] as? String, "refused")
+        XCTAssertFalse(navigator.calls.contains { $0.hasPrefix("hand off") })
+        XCTAssertEqual(audio.played, [])
+        pass(2)
+        guard case .listening = run.phase else { return XCTFail("\(run.phase)") }
+
+        session.captureGate(open: true)
+        session.microphoneFrame(Data(count: 4))
+        XCTAssertEqual(audioSent(), 1)
+        session.receive(frame(#"{"serverContent":{"inputTranscription":{"text":"确认发送"}}}"#))
+        session.captureGate(open: false)
+        pass(1)
+        try await waitUntil { if case .holding = run.phase { true } else { false } }
+        pass(5.2)
+        try await waitUntil { room.log.contains("answer once") }
+        XCTAssertEqual(room.log.filter { $0.hasPrefix("answer") }, ["answer once"])
+    }
+
+    /// Muted, paused for typing, over (also to rest) or corrected on screen: the yes is void, words that come late approve nothing, and a
+    /// conversation that goes on later doesn't know the ticket.
+    func testWordsFromBeforeAMuteARestOrACorrectionApproveNothing() async throws {
+        let ends: [(String, (VoiceSession) -> Void)] = [
+            ("muted", { $0.setMuted(true) }),
+            ("muted and back", { $0.setMuted(true); $0.setMuted(false) }),
+            ("typing", { $0.setPausedForTyping(true) }),
+            ("typing and back", { $0.setPausedForTyping(true); $0.setPausedForTyping(false) }),
+            ("corrected", { $0.correct(SpokenCorrection(heard: "确认发送", meant: "等等", startedRun: false), agentHasIt: false) }),
+            // A conversation that goes to rest ends the same way.
+            ("ended", { $0.stop() })
+        ]
+        for (name, end) in ends {
+            for isHolding in [false, true] {
+                transports = []
+                let session = try await started()
+                let facts = ConfirmationFacts(site: "a.example", target: "Ann", text: "Hello")
+                let room = FakeConfirmationRoom()
+                room.facts = facts
+                let run = SpokenConfirmationRun(
+                    ticket: ConfirmationTicket(id: UUID(), action: .send, facts: facts), room: room, clock: clock, runsLoop: false
+                )
+                func pass(_ seconds: TimeInterval) {
+                    for _ in 0..<Int((seconds * 10).rounded()) { clock.advance(0.1); run.handle(.tick) }
+                }
+                session.attach(run)
+                run.handle(.cardShown(voice: true))
+                try await waitUntil { if case .echoTail = run.phase { true } else { false } }
+                pass(0.5)
+                guard case .listening = run.phase else { return XCTFail("\(name): \(run.phase)") }
+                let words = frame(#"{"serverContent":{"inputTranscription":{"text":"确认发送"}}}"#)
+                // Typed words are for the model; they answer nothing.
+                session.sendText("确认发送")
+                pass(1)
+                guard case .listening = run.phase else { return XCTFail("\(name): \(run.phase)") }
+                session.captureGate(open: true)
+                if isHolding {
+                    session.receive(words)
+                    session.captureGate(open: false)
+                    pass(1)
+                    try await waitUntil { if case .holding = run.phase { true } else { false } }
+                }
+                end(session)
+                XCTAssertEqual(run.phase, .waiting, name)
+                session.receive(words)
+                session.captureGate(open: false)
+                pass(12)
+                XCTAssertEqual(run.phase, .waiting, name)
+
+                let next = makeSession()
+                await next.start()
+                next.receive(frame(#"{"setupComplete":{}}"#))
+                next.captureGate(open: true)
+                next.receive(words)
+                next.captureGate(open: false)
+                pass(12)
+                XCTAssertNil(next.confirmation, name)
+                XCTAssertEqual(run.phase, .waiting, name)
+                XCTAssertFalse(room.log.contains { $0.hasPrefix("answer") }, "\(name): \(room.log)")
+                // By hand it can still be answered, also when the mute cut someone off.
+                run.handle(.confirmTapped)
+                try await waitUntil { if case .holding = run.phase { true } else { false } }
+                pass(5.2)
+                try await waitUntil { room.log.contains("answer once") }
+                next.stop()
+                session.stop()
+            }
+        }
+    }
+
+    /// Another tab's card is heard now: "wait" would not reach the first one, so its yes is void.
+    func testATicketFromAnotherTabVoidsTheHoldOfTheFirst() async throws {
+        let session = try await started()
+        let facts = ConfirmationFacts(site: "a.example", target: "Ann", text: "Hello")
+        func makeRun() -> (SpokenConfirmationRun, FakeConfirmationRoom) {
+            let room = FakeConfirmationRoom()
+            room.facts = facts
+            let ticket = ConfirmationTicket(id: UUID(), action: .send, facts: facts)
+            return (SpokenConfirmationRun(ticket: ticket, room: room, clock: clock, runsLoop: false), room)
+        }
+        let (first, firstRoom) = makeRun(), (second, _) = makeRun()
+        session.attach(first)
+        first.handle(.confirmTapped)
+        try await waitUntil { if case .holding = first.phase { true } else { false } }
+        session.attach(first)
+        guard case .holding = first.phase else { return XCTFail("The same ticket again: \(first.phase)") }
+
+        session.attach(second)
+        for _ in 0..<80 {
+            clock.advance(0.1)
+            first.handle(.tick)
+        }
+        await settle()
+        XCTAssertEqual(first.phase, .waiting)
+        XCTAssertEqual(first.note, .interrupted)
+        XCTAssertFalse(firstRoom.log.contains { $0.hasPrefix("answer") }, "\(firstRoom.log)")
+        XCTAssertTrue(session.confirmation === second)
+    }
+
+    func testLosingTheConnectionVoidsTheHold() async throws {
+        let session = try await started()
+        let facts = ConfirmationFacts(site: "a.example", target: "Ann", text: "Hello")
+        let room = FakeConfirmationRoom()
+        room.facts = facts
+        let run = SpokenConfirmationRun(
+            ticket: ConfirmationTicket(id: UUID(), action: .send, facts: facts), room: room, clock: clock, runsLoop: false
+        )
+        session.attach(run)
+        run.handle(.confirmTapped)
+        try await waitUntil { if case .holding = run.phase { true } else { false } }
+        session.stop()
+        XCTAssertEqual(run.phase, .waiting)
+        XCTAssertEqual(run.note, .interrupted)
+        XCTAssertFalse(room.log.contains { $0.hasPrefix("answer") })
+    }
+
     // MARK: Tool responses
 
     func testToolResponseWaitsForTheCallsTurnComplete() async throws {

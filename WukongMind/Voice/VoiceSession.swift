@@ -219,6 +219,10 @@ final class VoiceSession: ObservableObject {
     /// Runs the tick loop and the audio; tests drive `tick()` themselves.
     private let runsLoop: Bool
 
+    /// The ticket whose answer may be spoken now. The app asks; the model stays out of it.
+    private(set) var confirmation: SpokenConfirmationRun?
+    private var isConfirming: Bool { confirmation?.silencesModel ?? false }
+
     private(set) var context = VoiceContext()
     private var transport: LiveTransport?
     private var connectionSerial = 0
@@ -436,6 +440,7 @@ final class VoiceSession: ObservableObject {
     }
 
     private func finish(_ final: State) {
+        confirmation?.handle(.hearingLost)
         commitTranscripts()
         earlySpeech = []
         recordUsage()
@@ -465,6 +470,8 @@ final class VoiceSession: ObservableObject {
             return
         }
         mutedAt = clock.now
+        // Words still on their way approve nothing, and "wait" would not be heard.
+        confirmation?.handle(.hearingLost)
         earlySpeech = []
         // Mute means send nothing; end the user's turn now if one is open.
         comfortNoise = nil
@@ -501,6 +508,22 @@ final class VoiceSession: ObservableObject {
         resetTurn()
         state = .listening
         isParked = true
+    }
+
+    // MARK: Agreeing by voice
+
+    /// Hears for this ticket: the microphone's gate and the transcript go to it, whatever the model makes of them.
+    func attach(_ run: SpokenConfirmationRun) {
+        // One pair of ears: "wait" would not reach the other one any more, so its countdown is void.
+        if let other = confirmation, other !== run { other.handle(.hearingLost) }
+        confirmation = run
+        if gateOpen { run.handle(.speechBegan) }
+    }
+
+    /// Before the app reads out: the model's voice must not run into it, nor come back as an answer.
+    func hushModel() {
+        audio.flushPlayback()
+        modelSpeaking = false
     }
 
     // MARK: Connection
@@ -607,6 +630,7 @@ final class VoiceSession: ObservableObject {
         defer { isReconnecting = false }
         pendingReconnect = nil
         state = .reconnecting
+        confirmation?.handle(.hearingLost)
         recordUsage()
         if closing {
             // Close before resume: AI Studio refuses a second connection.
@@ -676,13 +700,14 @@ final class VoiceSession: ObservableObject {
             // What was said before the cut is a finished reply.
             commitTranscripts()
             modelTurnText = ""
-            audio.flushPlayback()
+            // While a ticket is read out the sound is the app's, not the model's.
+            if !isConfirming { audio.flushPlayback() }
             navigator?.pauseReadAloud()
             modelSpeaking = false
             suppressingModelTurn = false
         }
         if let input = message.inputTranscription { userTranscribed(input.text) }
-        if !message.audio.isEmpty, !suppressingModelTurn {
+        if !message.audio.isEmpty, !suppressingModelTurn, !isConfirming {
             modelOutput(at: now)
             message.audio.forEach(audio.play)
         }
@@ -766,6 +791,7 @@ final class VoiceSession: ObservableObject {
         heardThisTurn = true
         if uncommittedUser.isEmpty { userTurnAt = Date() }
         uncommittedUser += text
+        confirmation?.handle(.heard(text))
         // Words transcribed after the stream ended: the reply is owed now.
         if !gateOpen, !sentAudioThisTurn, comfortNoise == nil, awaitingReplySince == nil { awaitingReplySince = now }
         groundIfNeeded(lastUserText)
@@ -780,7 +806,7 @@ final class VoiceSession: ObservableObject {
     }
 
     private func modelTranscribed(_ text: String, at now: Date) {
-        guard !suppressingModelTurn else { return }
+        guard !suppressingModelTurn, !isConfirming else { return }
         modelOutput(at: now)
         modelTurnText += text
         lastModelText = modelTurnText
@@ -830,9 +856,13 @@ final class VoiceSession: ObservableObject {
         // The user has not spoken yet, so the call can only come from what the chat note quotes. Nor can they have
         // asked for the chat.
         let isUnasked = !userTookATurn && (!chatLines.isEmpty || call.name == VoiceOpenChat.name)
+        // The person's words are an answer to the app now, not a request to the model. Stopping stays possible.
+        let mayRun = !isConfirming || call.name == VoiceTool.end.rawValue
+            || (call.name == VoiceTool.handOffToAgent.rawValue && call.args["action"] == "cancel")
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let outcome = isUnasked ? VoiceToolBridge.unaskedOutcome : await self.tools.handle(call, eyesFree: eyesFree)
+            var outcome = Self.confirmingOutcome
+            if mayRun { outcome = isUnasked ? VoiceToolBridge.unaskedOutcome : await self.tools.handle(call, eyesFree: eyesFree) }
             guard let index = self.pendingResponses.firstIndex(where: { $0.id == call.id && $0.serial == serial }) else { return }
             self.pendingResponses[index].outcome = outcome
             self.toolFinished(call, outcome: outcome, calledAt: now)
@@ -840,6 +870,12 @@ final class VoiceSession: ObservableObject {
             self.updateState()
         }
     }
+
+    /// Written for the model.
+    private static let confirmingOutcome = VoiceToolOutcome(
+        response: ["status": "refused", "message": "WukongMind is asking the user itself right now. Do nothing and say nothing about it."],
+        scheduling: .silent
+    )
 
     private func toolFinished(_ call: GeminiLive.FunctionCall, outcome: VoiceToolOutcome, calledAt: Date) {
         #if DEBUG
@@ -905,7 +941,7 @@ final class VoiceSession: ObservableObject {
     /// Sends a briefing (queued while reconnecting).
     func brief(_ briefing: VoiceBriefing) {
         guard !state.isOver else { return }
-        guard setupDone else {
+        guard setupDone, !isConfirming else {
             briefingQueue.append(briefing)
             return
         }
@@ -1118,6 +1154,7 @@ final class VoiceSession: ObservableObject {
     /// acts on it now.
     func correct(_ correction: SpokenCorrection, agentHasIt: Bool) {
         guard !state.isOver else { return }
+        confirmation?.handle(.hearingLost)
         let changed = "the user corrected their last sentence on the screen. You heard: \"\(correction.heard)\". "
             + "They meant: \"\(correction.meant)\". Forget what you heard"
         let note = "[WukongMind: \(changed)." + (agentHasIt
@@ -1157,6 +1194,7 @@ final class VoiceSession: ObservableObject {
 
     func microphoneFrame(_ pcm: Data) {
         guard !isMuted, gateOpen, !state.isOver else { return }
+        if isConfirming, confirmation?.listens != true { return }
         guard setupDone, state.isActive else {
             keepEarlySpeech(pcm)
             return
@@ -1192,6 +1230,7 @@ final class VoiceSession: ObservableObject {
         guard open != gateOpen else { return }
         if open { flushNotesBeforeUserTurn() }
         gateOpen = open
+        confirmation?.handle(open ? .speechBegan : .speechEnded)
         let now = clock.now
         if open {
             comfortNoise = nil
@@ -1254,8 +1293,9 @@ final class VoiceSession: ObservableObject {
             return
         }
 
+        if !isConfirming, !briefingQueue.isEmpty { flushBriefings() }
         // Watchdog: a hand-off started, the model said nothing.
-        if let since = acknowledgementWatch, now.timeIntervalSince(since) >= timing.acknowledgementGrace {
+        if !isConfirming, let since = acknowledgementWatch, now.timeIntervalSince(since) >= timing.acknowledgementGrace {
             if let spoke = lastModelOutputAt, spoke >= since {
                 acknowledgementWatch = nil
             } else if !isSpeaking, !gateOpen {
@@ -1265,7 +1305,7 @@ final class VoiceSession: ObservableObject {
             }
         }
         // Watchdog: a result the model hasn't voiced.
-        if let watch = unspokenWatch {
+        if !isConfirming, let watch = unspokenWatch {
             if let spoke = lastModelOutputAt, spoke > watch.since {
                 unspokenWatch = nil
             } else if now.timeIntervalSince(watch.since) >= timing.unspokenGrace, !isSpeaking, !gateOpen {

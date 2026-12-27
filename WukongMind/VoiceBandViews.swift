@@ -10,7 +10,7 @@ extension AppModel {
     func voiceBandState(_ session: VoiceSession.State?) -> VoiceBandState {
         var step = 0
         if case .running(let current, _) = browserAgent.runState { step = current }
-        return .resolve(session: session, agent: agentRingState(isAvailable: true), step: step)
+        return .resolve(session: session, agent: agentRingState(isAvailable: true), step: step, isHolding: isHoldingAnswer)
     }
 }
 
@@ -81,7 +81,7 @@ struct VoiceBandLayer: View {
             VoiceBand(state: state, isMuted: live.isMuted, startedAt: live.startedAt, hasRing: !isPill && !isSplit, pulse: voice.mood.pulse)
             if state.isOn {
                 if let slide = live.slide, slide.direction != nil {
-                    VoiceSlideFace(slide: slide, isMuted: live.isMuted, isPill: isPill, isTop: isTop)
+                    VoiceSlideFace(slide: slide, isMuted: live.isMuted, holdsBack: live.slideHoldsBack, isPill: isPill, isTop: isTop)
                 }
                 VoiceSlideCatcher(
                     voice: voice, ringPull: app.ringPull, isPill: isPill, isTop: isTop, openChat: openChat, reduceMotion: reduceMotion,
@@ -286,6 +286,7 @@ struct VoiceBandLine: Shape {
 private struct VoiceSlideFace: View {
     let slide: VoiceSlide
     let isMuted: Bool
+    let holdsBack: Bool
     let isPill: Bool
     let isTop: Bool
 
@@ -298,13 +299,15 @@ private struct VoiceSlideFace: View {
         case (true, false, true): Text("Release to mute", comment: "On the address bar: the finger has slid far enough")
         case (true, true, false): Text("Slide to the end to unmute", comment: "On the address bar while the finger slides right during voice")
         case (true, true, true): Text("Release to unmute", comment: "On the address bar: the finger has slid far enough")
+        case (false, _, false) where holdsBack: Text("Slide to the end to hold back", comment: "On the address bar while the finger slides left in the five seconds before a send or a delete")
+        case (false, _, true) where holdsBack: Text("Release to hold back", comment: "On the address bar: the finger has slid far enough")
         case (false, _, false): Text("Slide to the end to end voice", comment: "On the address bar while the finger slides left during voice")
         case (false, _, true): Text("Release to end voice", comment: "On the address bar: the finger has slid far enough")
         }
     }
 
     private var symbol: String {
-        isRight ? (isMuted ? "mic.fill" : "mic.slash.fill") : "phone.down.fill"
+        isRight ? (isMuted ? "mic.fill" : "mic.slash.fill") : holdsBack ? "hand.raised.fill" : "phone.down.fill"
     }
 
     var body: some View {
@@ -379,7 +382,7 @@ struct VoiceSlideCatcher: UIViewRepresentable {
         view.recognizer.changed = { [weak voice] slide in
             guard let voice else { return }
             if slide.isAtEnd, voice.live.slide?.isAtEnd != true { DCHaptics.tap() }
-            voice.live.slide = slide
+            voice.slid(slide)
         }
         view.recognizer.finished = { [weak voice] in voice?.finishSlide() }
         view.recognizer.cancelled = { [weak voice] in voice?.live.slide = nil }
@@ -579,6 +582,9 @@ struct VoiceBarActions: View {
         if voice.isActive {
             if let openChat {
                 Button("Open chat", action: openChat)
+            }
+            if voice.isHoldingAnswer {
+                Button("Hold back") { voice.holdBackAnswer() }
             }
             Button(voice.session?.isMuted == true ? "Unmute" : "Mute") { voice.toggleMute() }
             Button("End voice") { voice.end() }

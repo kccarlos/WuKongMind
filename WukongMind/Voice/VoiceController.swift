@@ -1,4 +1,4 @@
-import AVFAudio
+import AVFoundation
 import Combine
 import Foundation
 import UIKit
@@ -9,6 +9,8 @@ final class VoiceLiveState: ObservableObject {
     @Published fileprivate(set) var session: VoiceSession.State?
     @Published fileprivate(set) var isMuted = false
     @Published var slide: VoiceSlide?
+    /// The slide to the left began while a send or a delete could be held back: it never ends voice.
+    fileprivate(set) var slideHoldsBack = false
     /// When the person tapped to talk.
     fileprivate(set) var startedAt = Date.distantPast
 }
@@ -54,6 +56,9 @@ final class VoiceController: ObservableObject {
     /// The device's audio; made on the first session (it asks for the
     /// microphone then, not at launch).
     private var engine: VoiceAudioIO?
+    private var reader: ConfirmationReader?
+    /// A call or Siri takes the audio: a countdown stops.
+    private var interruptions: AnyCancellable?
     private var stateSubscription: AnyCancellable?
     private var muteSubscription: AnyCancellable?
     private var screenSubscription: AnyCancellable?
@@ -156,16 +161,46 @@ final class VoiceController: ObservableObject {
         session.setMuted(!session.isMuted)
     }
 
-    /// What a finished slide does: right mutes or unmutes, left ends.
+    func slid(_ slide: VoiceSlide) {
+        if live.slide == nil { live.slideHoldsBack = false }
+        if app?.isHoldingAnswer == true { live.slideHoldsBack = true }
+        live.slide = slide
+    }
+
+    /// What a finished slide does: right mutes or unmutes, left ends, or holds back what is about to be sent.
     func finishSlide() {
         let result = live.slide?.result
         live.slide = nil
         switch result {
         case .right: toggleMute()
+        case .left where live.slideHoldsBack || app?.isHoldingAnswer == true: app?.holdBackAnswer()
         case .left: end()
         case nil: break
         }
     }
+
+    // MARK: Agreeing by voice
+
+    /// Lets the session hear for a ticket. Not with VoiceOver: it speaks what is on screen, also the words that agree.
+    func hear(_ run: SpokenConfirmationRun) -> Bool {
+        guard let session, session.state.isActive, !session.isMuted, !session.isParked, !UIAccessibility.isVoiceOverRunning else { return false }
+        session.attach(run)
+        return true
+    }
+
+    /// Reads a ticket out in the session's own playback.
+    func readOut(_ text: String) async -> Bool {
+        guard let session, session.state.isActive, let engine else { return false }
+        session.hushModel()
+        let reader = reader ?? ConfirmationReader(audio: engine)
+        self.reader = reader
+        return await reader.read(text)
+    }
+
+    func stopReadingOut() { reader?.stop() }
+
+    var isHoldingAnswer: Bool { app?.isHoldingAnswer ?? false }
+    func holdBackAnswer() { app?.holdBackAnswer() }
 
     /// Status line while a failed start or ended session stays up (`!isActive`).
     var inactiveBarMessage: String? {
@@ -244,6 +279,12 @@ final class VoiceController: ObservableObject {
             lastStartedAt = ContinuousClock.now
             live.startedAt = Date()
             muteSubscription = session.$isMuted.sink { [live] in live.isMuted = $0 }
+            interruptions = NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak app] note in
+                    guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
+                    MainActor.assumeIsolated { app?.confirmationsInterrupted() }
+                }
             stateSubscription = session.$state.sink { [weak self] state in
                 self?.live.session = state
                 if state.isOver { self?.sessionEnded() }
