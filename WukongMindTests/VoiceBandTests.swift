@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import WukongMind
 
@@ -161,4 +162,51 @@ final class VoiceLineTests: XCTestCase {
             XCTAssertTrue(app.voice.isActive)
         }
     }
+
+    /// The finger is past the end when the window turns, or when the bar goes because the window grew into the split
+    /// layout: lifting it then does nothing. Without either it mutes or ends.
+    func testASlideDoesNothingWhenTheWindowChangesUnderIt() throws {
+        enum Change: CaseIterable { case none, turn, noBar }
+        for change in Change.allCases {
+            for way: CGFloat in [170, -170] {
+                let app = model(key: "test-key")
+                app.voice.start()
+                let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+                let bar = VoiceSlideCatcher.view(for: app.voice)
+                bar.frame = CGRect(x: 18, y: 790, width: 366, height: 56)
+                window.addSubview(bar)
+                let recognizer = bar.recognizer, finger = Finger(at: CGPoint(x: 200, y: 818)), event = UIEvent()
+                XCTAssertTrue(recognizer.view === window)
+
+                recognizer.touchesBegan([finger], with: event)
+                for x in [way / 4, way] {
+                    finger.point.x = 200 + x
+                    recognizer.touchesMoved([finger], with: event)
+                }
+                XCTAssertEqual(app.voice.live.slide?.isAtEnd, true, "The slide is not at its end before the change")
+                switch change {
+                case .none: break
+                case .turn: window.frame.size = CGSize(width: 874, height: 402)
+                case .noBar: bar.removeFromSuperview()
+                }
+                recognizer.touchesEnded([finger], with: event)
+
+                let acts = change == .none
+                XCTAssertEqual(app.voice.isActive, !(acts && way < 0), "\(change) \(way)")
+                XCTAssertEqual(app.voice.live.isMuted, acts && way > 0, "\(change) \(way)")
+                XCTAssertNil(app.voice.live.slide, "\(change) \(way)")
+            }
+        }
+    }
+}
+
+/// A touch that is where the test says.
+private final class Finger: UITouch {
+    var point: CGPoint
+    init(at point: CGPoint) {
+        self.point = point
+        super.init()
+    }
+    override func location(in view: UIView?) -> CGPoint { point }
+    override var gestureRecognizers: [UIGestureRecognizer]? { nil }
 }

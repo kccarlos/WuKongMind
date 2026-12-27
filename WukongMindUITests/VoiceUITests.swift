@@ -78,7 +78,7 @@ final class VoiceUITests: DCUITestCase {
     }
 
     /// The window turns while voice listens and while it is muted, on the whole bar and on the pill. On iPad each turn
-    /// swaps the iPhone bar for the split bar with the panel.
+    /// swaps the iPhone bar for the split bar with the panel. A turn under a sliding finger: `VoiceLineTests`.
     func testVoiceGoesOnWhenTheScreenTurns() throws {
         let app = launch(page)
         startVoice(in: app)
@@ -102,27 +102,6 @@ final class VoiceUITests: DCUITestCase {
         for turn in [UIDeviceOrientation.landscapeLeft, .portrait] {
             rotate(app, to: turn)
             assertOneVoice(in: app, says: "listening muted")
-        }
-    }
-
-    /// The finger has slid far enough and still lies there when the window turns: nothing is muted or ended.
-    func testASlideDoesNothingWhenTheScreenTurnsUnderIt() throws {
-        for distance: CGFloat in [170, -170] {
-            let app = launch(page)
-            startVoice(in: app)
-            let band = any(app, "voiceBand"), title = app.buttons["browserTitle"]
-            XCTAssertTrue(wait(timeout: 10) { band.exists && band.label == "listening on" }, "Voice did not start.")
-            let turned = expectation(description: "turned")
-            // The main queue runs on while the slide waits for its finger.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                XCUIDevice.shared.orientation = .landscapeLeft
-                turned.fulfill()
-            }
-            slide(on: title, by: distance, holdingFor: 6)
-            wait(for: [turned], timeout: 10)
-            rotate(app, to: .landscapeLeft)
-            assertOneVoice(in: app, says: "listening on")
-            app.terminate()
         }
     }
 
@@ -154,9 +133,9 @@ final class VoiceUITests: DCUITestCase {
         )
     }
 
-    private func slide(on element: XCUIElement, by distance: CGFloat, holdingFor hold: TimeInterval = 0.2) {
+    private func slide(on element: XCUIElement, by distance: CGFloat) {
         let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: .default, thenHoldForDuration: hold)
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: .default, thenHoldForDuration: 0.2)
     }
 
     /// Split layout: with History open in the AI panel, the voice status row

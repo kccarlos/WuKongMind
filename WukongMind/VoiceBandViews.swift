@@ -321,14 +321,16 @@ private struct VoiceSlideFace: View {
 }
 
 /// Watches the finger on the bar without taking its place in the layout: the recognizer hangs on the window, so a tap still reaches the bar, and a slide takes the touch away from it.
-private struct VoiceSlideCatcher: UIViewRepresentable {
+struct VoiceSlideCatcher: UIViewRepresentable {
     let voice: VoiceController
     let isPill: Bool
     let leadingButtons: Int
     let trailingButtons: Int
     let maxFieldWidth: CGFloat
 
-    func makeUIView(context: Context) -> CatcherView {
+    func makeUIView(context: Context) -> CatcherView { Self.view(for: voice) }
+
+    static func view(for voice: VoiceController) -> CatcherView {
         let view = CatcherView()
         view.isUserInteractionEnabled = false
         view.recognizer.changed = { [weak voice] slide in
