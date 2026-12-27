@@ -26145,18 +26145,18 @@
         }
       }
     },
-    "Voice sends your audio, the title and host of each page you visit (never the full address) and page text when needed to Google Gemini Live, with your own Google Gemini or Vertex AI key. This setting is kept on this device." : {
+    "Voice sends your audio, the title and host of each page you visit (never the full address), page text when needed and recent typed chat to Google Gemini Live, with your own Google Gemini or Vertex AI key. This setting is kept on this device." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "语音会使用你自己的 Google Gemini 或 Vertex AI 密钥，将你的音频、所访问每个页面的标题和域名（从不发送完整网址）以及需要时的页面正文发送给 Google Gemini Live。此设置只保存在本设备上。"
+            "value" : "语音会使用你自己的 Google Gemini 或 Vertex AI 密钥，将你的音频、所访问每个页面的标题和域名（从不发送完整网址）、需要时的页面正文以及最近输入的聊天内容发送给 Google Gemini Live。此设置只保存在本设备上。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "語音會使用你自己的 Google Gemini 或 Vertex AI 金鑰，將你的音訊、造訪的每個頁面的標題和網域名稱（絕不傳送完整網址）以及需要時的頁面文字傳送給 Google Gemini Live。此設定只儲存在本裝置上。"
+            "value" : "語音會使用你自己的 Google Gemini 或 Vertex AI 金鑰，將你的音訊、造訪的每個頁面的標題和網域名稱（絕不傳送完整網址）、需要時的頁面文字以及最近輸入的聊天內容傳送給 Google Gemini Live。此設定只儲存在本裝置上。"
           }
         }
       }
@@ -27195,19 +27195,19 @@
         }
       }
     },
-    "Your microphone audio and the page → Google Gemini Live" : {
+    "Your microphone audio, the page and recent chat → Google Gemini Live" : {
       "comment" : "Settings › Data & privacy: where live voice sends data",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的麦克风音频与页面内容 → Google Gemini Live"
+            "value" : "你的麦克风音频、页面内容和最近的聊天 → Google Gemini Live"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的麥克風音訊與頁面內容 → Google Gemini Live"
+            "value" : "你的麥克風音訊、頁面內容和最近的聊天 → Google Gemini Live"
           }
         }
       }

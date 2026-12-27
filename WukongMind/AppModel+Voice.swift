@@ -285,6 +285,7 @@ extension AppModel: VoiceNavigator {
                 guard let self else { throw AssistantError.aiConsentRequired(provider) }
                 try await self.authorizeSending(to: provider, baseURL: baseURL, mayAsk: true)
             }
+            attachChat(to: session)
             // Voice turns join the one conversation (design-one-loop.md "Voice").
             session.onTranscript = { [weak self] role, text, date in self?.browserAgent.appendVoiceTurn(role, text: text, at: date) }
             let subscription = pageChanges.sink { [weak session] page in session?.pageChanged(page) }

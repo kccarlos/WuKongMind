@@ -168,7 +168,7 @@ struct SettingsVoicePage: View {
                 .tint(DCTheme.goldInk)
                 .accessibilityIdentifier("voiceEnabled")
             } footer: {
-                Text("Voice sends your audio, the title and host of each page you visit (never the full address) and page text when needed to Google Gemini Live, with your own Google Gemini or Vertex AI key. This setting is kept on this device.")
+                Text("Voice sends your audio, the title and host of each page you visit (never the full address), page text when needed and recent typed chat to Google Gemini Live, with your own Google Gemini or Vertex AI key. This setting is kept on this device.")
             }
 
             if providers.isEmpty {
