@@ -52,9 +52,9 @@ Looks come from the design system (https://claude.ai/artifact/5fGhnS4fmcmWYZbPoK
   | Collapsed, panel closed, and the Agent finishes or needs an answer | The bar springs open, once no finger is on the page. The ring then shows today's state: done, or the confirmation waiting. A tap opens the panel at the card. There is no separate pill state | — |
   | Home (the empty tab) | No ring on iPhone: a new tab has no page for the Agent to work on. On iPad the ring stays as the panel toggle. With Home over a page (editing the address) the bar is the field and Cancel, so no ring shows until editing ends; the ring then shows the Agent's current state. With Home over a page (opened from the menu) the ring goes back to the page and opens the panel, and "Back to news.example.com" at the top of Home and the left edge swipe go back too | The mic button joins the trailing end once voice is set up. Home has no field of its own; the bar shows its address field ("Search or enter address") and stays expanded |
   | Panel open | The bar is under the panel, and the panel's input box has its own mic | Panel mic |
-  | Voice session | The voice Dock replaces the bar (today's rule) and the bar doesn't collapse | Dock |
+  | Voice session | The bar stays and morphs as always; a gold band around it and one line of words above it follow its frame (`VoiceBandLayer`, `VoiceWords`) | Unchanged |
   | Editing the address | The field rides on the keyboard (today's rule) | — |
-  | Keyboard up in a page's form field | The bar hides under the keyboard as the system toolbar does today, p freezes, and the bar returns in the state it had when the keyboard goes | — |
+  | Keyboard up in a page's form field | The bar hides under the keyboard as the system toolbar does today, p freezes, and the bar returns in the state it had when the keyboard goes. While voice runs, the pill floats above the keyboard instead, with the band | — |
 
 - **Bar at the top (Settings › Browser › Browser bar):**
   - The same element anchored under the status bar: its top edge at the top safe-area inset + 4 pt expanded and + 0 pt collapsed.

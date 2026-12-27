@@ -1,9 +1,9 @@
 import SwiftUI
 
 // The Dock (spec §8): the one floating layer at the bottom of the page. The
-// layer for each state is chosen by `BottomLayer.resolve`; the voice Dock, the
-// "Answer ready" row, the podcast row and the drawer's hint row share one
-// glass shape. They change in place: no morph between them, no transition
+// layer for each state is chosen by `BottomLayer.resolve`; the "Answer ready"
+// row and the drawer's hint row share one glass shape, voice's words stand on
+// the page above the bar. They change in place: no morph between them, no transition
 // (design-unified.md §6, "Motion").
 
 // MARK: - Which layer shows
@@ -17,8 +17,8 @@ enum BottomLayer: Equatable {
     /// The bar with the AI drawer's hint row (DrawerHint): first-run tip,
     /// new replies, or AI to set up.
     case barWithHint(DrawerHint.Row)
-    /// The voice Dock replaces the bar.
-    case dock
+    /// The bar with voice's words above it (`VoiceWords`); the band is around the bar.
+    case barWithVoice
     /// The drawer or the split panel is up: its status row carries voice
     /// and research.
     case drawer
@@ -30,7 +30,7 @@ enum BottomLayer: Equatable {
         hint: DrawerHint.Row? = nil
     ) -> BottomLayer {
         if drawerOpen { return .drawer }
-        if voiceShowing { return .dock }
+        if voiceShowing { return .barWithVoice }
         if answerReady { return .barWithAnswerReady }
         if let hint { return .barWithHint(hint) }
         return .bar
@@ -41,8 +41,8 @@ enum BottomLayer: Equatable {
     func showsNewRepliesDot(hint: DrawerHint.Row?) -> Bool {
         guard case .checkNew? = hint?.action else { return false }
         switch self {
-        case .barWithAnswerReady: return true
-        case .bar, .barWithHint, .dock, .drawer: return false
+        case .barWithAnswerReady, .barWithVoice: return true
+        case .bar, .barWithHint, .drawer: return false
         }
     }
 }
@@ -54,19 +54,6 @@ enum DockText {
     static func clock(_ seconds: Double) -> String {
         let whole = Int(max(0, seconds))
         return String(format: "%d:%02d", whole / 60, whole % 60)
-    }
-
-    /// Whole minutes of today's allowance left; nil without a daily limit.
-    static func minutesLeft(limitMinutes: Int, usedSeconds: Double) -> Int? {
-        guard limitMinutes > 0 else { return nil }
-        return max(0, Int((Double(limitMinutes) - usedSeconds / 60).rounded(.up)))
-    }
-
-    /// "4:12 · 26 min left today".
-    static func sessionLine(connected: Double, minutesLeft: Int?) -> String {
-        let time = clock(connected)
-        guard let minutesLeft else { return time }
-        return String(localized: "\(time) · \(minutesLeft) min left today", comment: "Voice Dock: the session's time, then the minutes left of today's allowance")
     }
 }
 
@@ -124,7 +111,7 @@ extension AppModel {
     var bottomLayer: BottomLayer {
         return BottomLayer.resolve(
             drawerOpen: isAIViewShown,
-            voiceShowing: voice.showsBar,
+            voiceShowing: voice.showsLine,
             answerReady: activeResearch == nil && readyAnswer != nil,
             hint: drawerHint
         )
@@ -181,7 +168,7 @@ private struct DockContainer<Content: View>: View {
 
 // MARK: - The layer
 
-/// Result cards, and above or in place of the bar, the Dock or a row. Sits
+/// Result cards, and above the bar voice's words or a row. Sits
 /// in the page's bottom overlay (`BrowserContent`).
 struct DockLayer: View {
     @ObservedObject var app: AppModel
@@ -223,9 +210,9 @@ struct DockLayer: View {
             }
             DockContainer {
                 switch layer {
-                case .dock:
-                    VoiceDock(voice: voice)
-                        .modifier(DockSurface())
+                case .barWithVoice:
+                    VoiceWords(app: app, voice: voice, live: voice.live)
+                        .modifier(VoiceWordsFollowBar(app: app, browser: browser, progressModel: browser.barProgressModel))
                 case .barWithAnswerReady:
                     DockAnswerReadyRow(app: app)
                         .modifier(DockSurface())
@@ -342,11 +329,10 @@ struct DockHintRow: View {
     }
 }
 
-// MARK: - Level bars
+// MARK: - Levels
 
 /// The microphone's and the voice's loudness, written by the audio threads and
-/// read by the bars' timeline. Not observable: it changes many times a second
-/// and nothing but the bars cares.
+/// read where it is drawn. Not observable: it changes many times a second.
 final class VoiceLevels: @unchecked Sendable {
     private let lock = NSLock()
     private var inputLevel: Float = 0
@@ -370,61 +356,5 @@ final class VoiceLevels: @unchecked Sendable {
     func output(at time: TimeInterval) -> Float {
         lock.lock(); defer { lock.unlock() }
         return time - outputAt < 0.25 ? outputLevel : 0
-    }
-}
-
-/// Five bars: the input level while listening, the output level while
-/// speaking, a slow pulse while thinking. 30 fps with 0.08 s smoothing; with
-/// Reduce Motion they stand still and the label says the state.
-struct VoiceLevelBars: View {
-    enum Mode { case input, output, thinking, idle }
-
-    let mode: Mode
-    let levels: VoiceLevels?
-    let tint: Color
-    @State private var smoother = Smoother()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let shape: [Float] = [0.5, 0.8, 1, 0.7, 0.45]
-
-    final class Smoother {
-        var value: Float = 0
-        var at: TimeInterval = 0
-        func update(_ raw: Float, now: TimeInterval) -> Float {
-            let dt = Float(min(0.2, max(0, now - at)))
-            at = now
-            value += (raw - value) * min(1, dt / 0.08)
-            return value
-        }
-    }
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-            Canvas { context, size in
-                let now = timeline.date.timeIntervalSinceReferenceDate
-                let level = smoother.update(rawLevel(at: now), now: now)
-                let width = size.width / 9
-                for index in 0..<5 {
-                    let wobble: Float = reduceMotion ? 0.7 : (mode == .thinking
-                        ? 0.5 + 0.5 * Float(sin(now * 2.2 + Double(index) * 0.8))
-                        : 0.75 + 0.25 * Float(sin(now * 9 + Double(index) * 1.3)))
-                    let fraction = reduceMotion ? 0.4 : max(0.16, level * Self.shape[index] * wobble)
-                    let height = size.height * CGFloat(min(1, fraction))
-                    let rect = CGRect(x: CGFloat(index * 2) * width, y: (size.height - height) / 2, width: width, height: height)
-                    context.fill(Path(roundedRect: rect, cornerRadius: width / 2), with: .color(tint))
-                }
-            }
-        }
-        .frame(width: 30, height: 22)
-        .accessibilityHidden(true)
-    }
-
-    private func rawLevel(at now: TimeInterval) -> Float {
-        switch mode {
-        case .input: min(1, (levels?.input ?? 0.12) * 3)
-        case .output: min(1, (levels?.output(at: now) ?? 0.3) * 2.5)
-        case .thinking: 0.35
-        case .idle: 0.1
-        }
     }
 }

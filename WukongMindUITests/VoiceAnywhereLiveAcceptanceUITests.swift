@@ -511,8 +511,7 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         XCTAssertEqual(cancelSnap.summaryModel, Self.anthropicModel)
         log.append("final_invariants: PASS (sessionCount=\(cancelSnap.sessionCount), connections=\(cancelSnap.connectionSerial), endpoint=\(cancelSnap.endpoint), geminiModel=\(cancelSnap.geminiModel), agentModel=\(cancelSnap.agentModel), micFramesSent=\(cancelSnap.micFramesSent), textFramesSent=\(cancelSnap.textFramesSent), audioBytesPlayed=\(cancelSnap.audioBytesPlayed))")
 
-        let endButton = app.buttons["voiceEnd"]
-        if endButton.waitForExistence(timeout: 5) { endButton.tap() }
+        app.terminate()
     }
 
     // MARK: - Helpers

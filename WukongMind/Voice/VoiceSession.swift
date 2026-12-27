@@ -20,7 +20,11 @@ import Foundation
 // - Silent notes (`clientContent`, `turnComplete:false`) go out only while
 //   the user and the model are both quiet, and the whole context again after
 //   every reconnect: what was sent after the last resumption handle is lost.
-// - Mute sends nothing; when the capture gate closes, about 1 s of comfort
+// - Speech before the connection is up is kept (the last 3 s) and sent
+//   after the setup; it is dropped when the connection fails.
+// - Mute sends nothing and never ends the session: muted for a minute with
+//   nothing under way, the connection closes (`isParked`), and unmuting
+//   resumes the same conversation. When the capture gate closes, about 1 s of comfort
 //   noise at real-time pace, then `audioStreamEnd`.
 // - AI Studio allows one connection per session (close before resume) and
 //   ends sessions at 60 minutes, so a session is refreshed fresh at about
@@ -159,10 +163,21 @@ final class VoiceSession: ObservableObject {
         /// The wait before each reconnect attempt in a row; after the last the session fails.
         var reconnectDelays: [TimeInterval] = [0.5, 2, 5]
         var tickInterval: Duration = .milliseconds(100)
+        /// Muted this long with nothing under way, the connection closes.
+        var parkAfter: TimeInterval = 60
+        /// The voice says so once when this much of the allowance is left.
+        var runningOutAt: TimeInterval = 2 * 60
     }
+
+    /// Microphone audio kept while connecting: 3 s of 16 kHz PCM16.
+    static let earlySpeechLimit = 3 * 32_000
 
     @Published private(set) var state: State = .idle
     @Published private(set) var isMuted = false
+    /// Muted for long enough that the connection closed; the session goes on, and unmuting connects again.
+    @Published private(set) var isParked = false
+    /// Whole minutes left of the session's or today's allowance, once it runs out soon.
+    @Published private(set) var minutesLeft: Int?
     /// The live transcript lines (the voice bar shows the last one).
     @Published private(set) var lastUserText = ""
     @Published private(set) var lastModelText = ""
@@ -237,6 +252,8 @@ final class VoiceSession: ObservableObject {
     private var briefingQueue: [VoiceBriefing] = []
     private var briefingSequence = 0
     private var comfortNoise: (start: Date, sent: Int)?
+    private var earlySpeech: [Data] = []
+    private var mutedAt: Date?
     private var noiseSeed: UInt64 = 0x9E37_79B9_7F4A_7C15
 
     // Watchdogs.
@@ -284,6 +301,8 @@ final class VoiceSession: ObservableObject {
         case refresh
         case dropped
         case sessionGone
+        /// The microphone is on again after the connection closed while muted.
+        case unmuted
     }
 
     init(
@@ -382,6 +401,7 @@ final class VoiceSession: ObservableObject {
 
     private func finish(_ final: State) {
         commitTranscripts()
+        earlySpeech = []
         recordUsage()
         flushUsage()
         connectionSerial += 1
@@ -401,7 +421,17 @@ final class VoiceSession: ObservableObject {
         guard muted != isMuted else { return }
         isMuted = muted
         audio.setMuted(muted)
-        guard muted else { return }
+        guard muted else {
+            mutedAt = nil
+            lastActivityAt = clock.now
+            if isParked {
+                isParked = false
+                Task { await reconnect(.unmuted) }
+            }
+            return
+        }
+        mutedAt = clock.now
+        earlySpeech = []
         // Mute means send nothing; end the user's turn now if one is open.
         comfortNoise = nil
         if sentAudioThisTurn {
@@ -409,6 +439,21 @@ final class VoiceSession: ObservableObject {
             sentAudioThisTurn = false
             if heardThisTurn { awaitingReplySince = clock.now }
         }
+    }
+
+    /// Closes the connection of a session muted for a while; the handle stays for `reconnect(.unmuted)`.
+    private func park() {
+        recordUsage()
+        flushUsage()
+        connectionSerial += 1
+        transport?.close()
+        transport = nil
+        setupDone = false
+        pendingResponses = []
+        pendingReconnect = nil
+        resetTurn()
+        state = .listening
+        isParked = true
     }
 
     // MARK: Connection
@@ -548,7 +593,7 @@ final class VoiceSession: ObservableObject {
     func handleForReconnect(_ reason: ReconnectReason) -> String? {
         switch reason {
         case .refresh, .sessionGone: return nil
-        case .goAway, .stalled, .dropped: break
+        case .goAway, .stalled, .dropped, .unmuted: break
         }
         if !configuration.endpoint.isVertex, let freshAt, clock.now.timeIntervalSince(freshAt) >= timing.aiStudioMaxAge {
             return nil
@@ -614,6 +659,7 @@ final class VoiceSession: ObservableObject {
         if first, let page = navigator?.pageContext { pageChanged(page) }
         state = .listening
         flushBriefings()
+        sendEarlySpeech()
         flushNotes()
     }
 
@@ -999,13 +1045,34 @@ final class VoiceSession: ObservableObject {
     // MARK: Audio in
 
     func microphoneFrame(_ pcm: Data) {
-        guard !isMuted, gateOpen, setupDone, state.isActive else { return }
+        guard !isMuted, gateOpen, !state.isOver else { return }
+        guard setupDone, state.isActive else {
+            keepEarlySpeech(pcm)
+            return
+        }
         #if DEBUG
         debugMicFramesSent += 1
         #endif
         sentAudioThisTurn = true
         lastActivityAt = clock.now
         send(.audio(pcm))
+    }
+
+    private func keepEarlySpeech(_ pcm: Data) {
+        earlySpeech.append(pcm)
+        var bytes = earlySpeech.reduce(0) { $0 + $1.count }
+        while bytes > Self.earlySpeechLimit { bytes -= earlySpeech.removeFirst().count }
+    }
+
+    /// What was said while connecting, after the page's context, as the start of the user's turn.
+    private func sendEarlySpeech() {
+        guard !earlySpeech.isEmpty else { return }
+        flushNotesBeforeUserTurn()
+        earlySpeech.forEach { send(.audio($0)) }
+        earlySpeech = []
+        sentAudioThisTurn = true
+        lastActivityAt = clock.now
+        if !gateOpen { comfortNoise = (clock.now, 0) }
     }
 
     func captureGate(open: Bool) {
@@ -1124,6 +1191,8 @@ final class VoiceSession: ObservableObject {
 
         flushNotes()
 
+        warnBeforeTheLimit()
+
         // Cost guard: at a limit, end once the current answer is over.
         if limitReached == nil {
             if let limit = configuration.sessionLimit, connectedSeconds >= limit {
@@ -1144,13 +1213,31 @@ final class VoiceSession: ObservableObject {
         // Idle: nobody spoke for the timeout, counted from when it went quiet
         // (a reply plays out long after its last frame, about 4x faster than
         // real time; a tool or hand-off may run longer than the timeout).
-        if !isQuiet || navigator?.isHandingOff == true { lastActivityAt = now }
+        // Muted on purpose is not quiet: only the connection closes after a while.
+        if isMuted || !isQuiet || navigator?.isHandingOff == true { lastActivityAt = now }
+        if let mutedAt, now.timeIntervalSince(mutedAt) >= timing.parkAfter, isQuiet, navigator?.isHandingOff != true {
+            park()
+            return
+        }
         if let last = lastActivityAt, now.timeIntervalSince(last) >= configuration.settings.idleTimeout, isQuiet,
            navigator?.isHandingOff != true {
             end(.idle)
             return
         }
         updateState()
+    }
+
+    /// Says once, at a quiet moment, that the minutes run out soon.
+    private func warnBeforeTheLimit() {
+        let left = [
+            configuration.sessionLimit.map { $0 - connectedSeconds },
+            configuration.dailyLimit.map { $0 - todaySeconds },
+        ].compactMap(\.self).min()
+        guard let left, left <= timing.runningOutAt else { return }
+        let minutes = max(1, Int((left / 60).rounded(.up)))
+        let isNews = minutesLeft == nil
+        if minutesLeft != minutes { minutesLeft = minutes }
+        if isNews { queueNote("[WukongMind: about \(minutes) minutes of voice are left. Mention it in a few words with your next reply.]") }
     }
 
     private func updateState() {

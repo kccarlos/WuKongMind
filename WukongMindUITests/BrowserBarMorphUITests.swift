@@ -97,7 +97,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
     func testScrollingCollapsesToPillTapExpandsAndRestInsetsSwitch() throws {
         try skipUnlessPhone("B1 covers the iPhone morphing bar; iPad split bar collapse is B3.")
 
-        let app = launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic", "-dc-voice-fake"])
+        let app = launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic"])
         let webView = app.webViews.firstMatch
         XCTAssertTrue(webView.waitForExistence(timeout: Self.webKitLimit))
 
@@ -197,34 +197,67 @@ final class BrowserBarMorphUITests: DCUITestCase {
         XCTAssertTrue(openedAddress, "Tapping browserTitle after morph opens addressField.")
         app.buttons["addressCancel"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 5))
+    }
 
-        // 5. The Voice dock hides the bar and locks it expanded; closing Voice brings it back and unlocks scrolling.
-        XCTAssertTrue(waitForBarItem(aiButton, timeout: 10))
-        pressBarItem(aiButton, duration: 1.0)
-        let voiceBar = any(app, "voiceBar")
-        XCTAssertTrue(voiceBar.waitForExistence(timeout: 10), "The Voice Dock appeared.")
-        XCTAssertTrue(waitForGone(title, timeout: 3), "The bar hides while the Voice Dock is shown.")
-        let minimized = debugSnapshot(in: app)?.minimizeCount ?? 0
-        let offset = debugSnapshot(in: app)?.offsetY ?? 0
-        controlledDrag(on: webView, fromNormalizedY: 0.45, toNormalizedY: 0.15)
-        guard let underVoice = waitForDebug(in: app, timeout: 6, where: { $0.isAtRest && $0.offsetY > offset + 60 }) else {
-            attachTree(app)
-            XCTFail("The page did not scroll under the Voice Dock.")
-            return
-        }
-        XCTAssertEqual(underVoice.progress, 0, accuracy: 0.001, "Progress stays locked at 0 under the Voice Dock.")
-        XCTAssertEqual(underVoice.minimizeCount, minimized, "Scrolling under the Voice Dock must not minimize the bar.")
+    /// While voice runs the bar is the same bar: same frames, same morph, and every button does what it did.
+    func testVoiceLeavesTheBarAsItIs() throws {
+        try skipUnlessPhone("The iPhone bar; the split bar is covered by the panel's tests.")
+        let app = launch(["-dc-browse-debug", "-dc-bar-morph-fixture", "long", "-dc-bar", "automatic", "-dc-voice-fake"])
+        let webView = app.webViews.firstMatch
+        XCTAssertTrue(webView.waitForExistence(timeout: 15))
+        let title = app.buttons["browserTitle"], pill = app.buttons["browserChromeStrip"], ring = app.buttons["aiButton"]
+        let atTop: (BarDebugSnapshot) -> Bool = { $0.maxOffsetY > 1500 && $0.isAtRest && $0.progress <= 0.001 }
+        let collapsed: (BarDebugSnapshot) -> Bool = { $0.isAtRest && $0.progress >= 0.999 && $0.insetBottom == 0 }
+        XCTAssertNotNil(waitForDebug(in: app, timeout: 15, where: atTop))
+        XCTAssertTrue(waitForBarItem(ring))
+        controlledDrag(on: webView, fromNormalizedY: 0.6, toNormalizedY: 0.3)
+        XCTAssertNotNil(waitForDebug(in: app, timeout: 8, where: collapsed))
+        let pillFrame = pill.frame
+        pill.tap()
+        XCTAssertNotNil(waitForDebug(in: app, timeout: 8) { $0.isAtRest && $0.progress <= 0.001 })
+        // Read after the round trip: until its first morph the name's accessibility frame leaves out its neighbours.
+        let wholeFrame = any(app, "browserBar").frame, titleFrame = title.frame, ringFrame = ring.frame
+        XCTAssertFalse(any(app, "voiceBand").exists)
 
-        let voiceEnd = app.buttons["voiceEnd"]
-        XCTAssertTrue(waitForHittable(voiceEnd))
-        voiceEnd.tap()
-        let voiceClose = app.buttons["voiceBarClose"]
-        XCTAssertTrue(voiceClose.waitForExistence(timeout: 5))
-        voiceClose.tap()
-        XCTAssertTrue(waitForGone(voiceBar, timeout: 5))
-        XCTAssertTrue(title.waitForExistence(timeout: 5), "The bar returns when the Voice Dock closes.")
-        controlledDrag(on: webView, fromNormalizedY: 0.68, toNormalizedY: 0.32)
-        XCTAssertTrue(pill.waitForExistence(timeout: 5), "Closing Voice unlocks the bar.")
+        pressBarItem(ring, duration: 1)
+        let band = any(app, "voiceBand")
+        XCTAssertTrue(band.waitForExistence(timeout: 10), "No band around the bar.")
+        XCTAssertTrue(wait(timeout: 5) { band.label.hasPrefix("listening") || band.label.hasPrefix("speaking") }, band.label)
+        XCTAssertEqual(any(app, "browserBar").frame, wholeFrame)
+        XCTAssertEqual(title.frame, titleFrame)
+        XCTAssertEqual(ring.frame, ringFrame, "The chat button has the ring's place.")
+        // `browserBar`'s frame leaves out the capsule's padding: the band is around that too.
+        XCTAssertEqual(band.frame, wholeFrame.insetBy(dx: -6, dy: -6))
+        let words = any(app, "voiceWords")
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(words.frame.maxY, wholeFrame.minY, "The words are above the bar, not in it.")
+        XCTAssertFalse(any(app, "browserBar").descendants(matching: .any)["voiceLine"].exists)
+
+        // It scrolls into the pill and back, the band with it.
+        controlledDrag(on: webView, fromNormalizedY: 0.6, toNormalizedY: 0.3)
+        XCTAssertNotNil(waitForDebug(in: app, timeout: 8, where: collapsed), "The bar no longer morphs while talking.")
+        XCTAssertEqual(pill.frame, pillFrame)
+        XCTAssertEqual(band.frame.width, pillFrame.width, accuracy: 0.5, "\(band.frame) \(pillFrame)")
+        // `pill` reaches 10 pt above what is drawn, for the finger.
+        XCTAssertLessThanOrEqual(words.frame.maxY, band.frame.minY, "The words are above the pill.")
+        pill.tap()
+        XCTAssertNotNil(waitForDebug(in: app, timeout: 8) { $0.isAtRest && $0.progress <= 0.001 }, "A tap on the pill still opens the bar.")
+
+        // The address, with voice still on.
+        tapBarItem(title)
+        XCTAssertTrue(app.textFields["addressField"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["addressVoice"].exists, "Nothing says that voice is on while the address is edited.")
+        XCTAssertFalse(words.exists)
+        app.buttons["addressCancel"].tap()
+        XCTAssertTrue(band.waitForExistence(timeout: 5))
+
+        // Over a page's keyboard the pill floats with the band.
+        controlledDrag(on: webView, fromNormalizedY: 0.3, toNormalizedY: 0.7)
+        webView.textFields.firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(wait(timeout: 5) { pill.exists && pill.frame.maxY <= app.keyboards.firstMatch.frame.minY }, "The pill is not above the keyboard.")
+        XCTAssertTrue(band.exists)
+        XCTAssertTrue(wait(timeout: 5) { words.exists && words.frame.maxY <= band.frame.minY }, "The words are behind the keyboard.")
     }
 
     func testPageFormKeyboardFreezesProgressAndKeepsRestBottomInset() throws {
