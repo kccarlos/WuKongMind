@@ -169,27 +169,102 @@ enum YourStep {
     static func codeMaySendOffPage(_ code: String) -> Bool { matchesAny(code, sendAPIs) }
 
     /// `code` for a report, without comments, long numbers and the contents of its strings: they may be text it types. Kept
-    /// are those it looks something up by, a selector or a label. `typed` is what it puts into a field, when it does that.
+    /// are those it looks something up by, a selector or a label, without what they repeat of a typed text. `typed` is what
+    /// it may put into a field, when it fills one; numbers it assigns or passes go then too, short ones as well.
     /// No code when its quotes cannot be paired for sure.
     static func withoutTypedText(_ code: String) -> (code: String?, typed: [String]) {
         let fills = fillsField.test(code)
         var typed: [String] = []
         var isSure = true
+        var collecting = true
+        func collect(_ text: String, from use: String) {
+            for part in templateValue.replace(in: text, with: "\u{0}").split(separator: "\u{0}") {
+                let text = plain(String(part)).trimmingCharacters(in: .whitespaces)
+                guard text.contains(where: { $0.isLetter || $0.isNumber }), !fieldWords.contains(text) else { continue }
+                if !isShort(text) || use == "=" || use == "," || use.hasSuffix("(") { typed.append(text) }
+            }
+        }
         func shown(_ token: String) -> String {
-            guard let quote = token.firstIndex(where: { "\"'`".contains($0) }), !token.hasPrefix("/") else {
-                return token.hasPrefix("//") || token.hasPrefix("/*") ? " " : token.hasPrefix("/") ? token : "…"
+            if token.hasPrefix("//") || token.hasPrefix("/*") { return " " }
+            if token.hasPrefix("/"), let end = token.lastIndex(of: "/") {
+                let body = String(token[token.index(after: token.startIndex)..<end]).replacingOccurrences(of: #"\\[bBsSdDwW][+*]?"#, with: " ", options: .regularExpression)
+                return collecting ? token : withoutRepeats(body, of: typed, isText: true).map { "/\($0)\(token[end...])" } ?? token
+            }
+            guard let quote = token.firstIndex(where: { "\"'`".contains($0) }) else {
+                let start = token.firstIndex(where: \.isNumber) ?? token.startIndex
+                let head = token[..<start], number = String(token[start...])
+                guard fills || number.prefix(while: \.isNumber).count >= 4 else { return token }
+                if fills, collecting, head.hasPrefix(".") || number.count >= 3 { typed.append(number) }
+                return "\(head)…"
             }
             let head = token[..<quote], text = String(token[token.index(after: quote)...].dropLast())
             // A quote left over, or a template cut at a quote inside its own `${}`.
             if token.count == 1 || (token[quote] == "`" && text.filter { $0 == "{" }.count != text.filter { $0 == "}" }.count) { isSure = false }
             let use = head.trimmingCharacters(in: .whitespacesAndNewlines)
-            if fills, use == "=" || use == ",", text.count >= 4 { typed.append(text) }
-            let looksUp = !use.isEmpty && use != "=" && use != "," && !use.hasPrefix(".value")
-            return looksUp && !typed.contains(text) ? token : "\(head)…"
+            if use.isEmpty || use.hasPrefix(".value") { return "\(head)…" }
+            if ["=", ",", "+", "?", ":", "setRangeText(", "insertText("].contains(use) {
+                if fills, collecting { collect(text, from: use) }
+                return "\(head)…"
+            }
+            let isText = ["=", "!", "includes", "startsWith", "endsWith"].contains { use.hasPrefix($0) }
+            guard !collecting, let kept = withoutRepeats(text, of: typed, isText: isText) else { return token }
+            return kept == "…" ? "\(head)…" : "\(head)\(token[quote])\(kept)\(token[quote])"
         }
-        _ = reported.replace(in: code, with: shown) // Collects `typed` first.
+        _ = reported.replace(in: code, with: shown)
+        collecting = false
+        typed = Set(typed).sorted { $0.count > $1.count } // A longer text goes first: it may hold a shorter one.
         let result = reported.replace(in: code, with: shown)
         return (isSure ? result : nil, typed)
+    }
+
+    /// Whether a result has one of the typed texts, maybe cut short.
+    static func repeats(_ typed: [String], in result: String) -> Bool {
+        let result = plain(result)
+        return typed.contains { has(result, String($0.prefix(12))) }
+    }
+
+    /// `lookup` with "…" for each typed text in it, and for each value in it (all of it, when `isText`) that is a part of
+    /// one. Nil when it has nothing of them.
+    private static func withoutRepeats(_ lookup: String, of typed: [String], isText: Bool) -> String? {
+        let before = plain(lookup)
+        var text = before
+        for typed in typed {
+            text = isShort(typed)
+                ? text.replacingOccurrences(of: word(typed), with: "…", options: [.regularExpression, .caseInsensitive])
+                : text.replacingOccurrences(of: typed, with: "…", options: .caseInsensitive)
+        }
+        func isPart(_ value: String) -> Bool {
+            let value = value.trimmingCharacters(in: .alphanumerics.inverted)
+            return !value.isEmpty && typed.contains { has($0, value) }
+        }
+        if isText, isPart(text) { return "…" }
+        text = lookupValue.replace(in: text) { value in
+            guard !value.hasPrefix("["), isPart(value) else { return value }
+            let quote = value.first.flatMap { "\"'".contains($0) ? String($0) : nil } ?? ""
+            return "\(quote)…\(quote)"
+        }
+        return text == before ? nil : text
+    }
+
+    /// A few letters or digits are in many words: they count only as a word of their own.
+    private static func isShort(_ text: String) -> Bool { text.utf8.count < 4 }
+
+    private static func word(_ text: String) -> String {
+        #"(?<![\p{L}\p{N}_])"# + NSRegularExpression.escapedPattern(for: text) + #"(?![\p{L}\p{N}_])"#
+    }
+
+    private static func has(_ text: String, _ part: String) -> Bool {
+        text.range(of: isShort(part) ? word(part) : part, options: isShort(part) ? [.regularExpression, .caseInsensitive] : .caseInsensitive) != nil
+    }
+
+    /// The text a string literal stands for, also one inside another (a quoted value in a selector), on one line.
+    private static func plain(_ literal: String) -> String {
+        var text = literal
+        for _ in 0..<3 where text.contains("\\") {
+            text = decodeEscapes(text).replacingOccurrences(of: #"\\[nrt]"#, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: #"\\\n?"#, with: "", options: .regularExpression)
+        }
+        return text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
     }
 
     private static func codeWrites(_ code: String) -> Bool {
@@ -463,13 +538,22 @@ enum YourStep {
     private static let blanked = Pattern.exact(#"//[^\n]*|/\*[\s\S]*?\*/|(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1"#)
     // Comments, regex literals, strings with what they are used for, a quote left over, and long numbers.
     private static let reported = Pattern.exact(
-        #"//[^\n]*|/\*[\s\S]*?\*/|(?<=[(,=:!&|?;{]\s{0,8})/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[a-z]*"#
+        #"//[^\n]*|/\*[\s\S]*?\*/|(?<=[(,=:!&|?;{]\s{0,8}|return\s{1,8})/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[a-z]*"#
             + #"|(?:\.value[A-Za-z0-9_$.()?]*\s*(?:[!=]==?\s*)?"#
             + #"|(?:querySelector(?:All)?|getElementById|getElementsBy[A-Za-z]+|closest|matches|evaluate|includes|startsWith|endsWith)\(\s*"#
-            + #"|[!=]==?\s*|[=,]\s*)?"#
-            + #"(?:(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1|`(?:\\[\s\S]|[^`\\])*`)|["'`]|(?<![A-Za-z0-9_$.])[0-9]{4,}"#)
+            + #"|(?:setRangeText|insertText)\(\s*|[!=]==?\s*|[=,+?:]\s*)?"#
+            + #"(?:(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1|`(?:\\[\s\S]|[^`\\])*`)|["'`]"#
+            + #"|(?:\.(?:value|valueAsNumber|textContent|innerText|innerHTML)\s*\+?=\s*|[=,(:?+|]\s*)-?\s*\.?[0-9][A-Za-z0-9_.]*"#
+            + #"|(?<![A-Za-z0-9_$.])[0-9]{4,}"#)
     private static let fillsField = Pattern.exact(
-        #"\.(value|textContent|innerText|innerHTML)\s*\+?=(?!=)|\.call\s*\(|\b(insertText|setRangeText|execCommand)\b"#)
+        #"\.(value|valueAsNumber|textContent|innerText|innerHTML)\s*\+?=(?!=)|\[\s*["'`]value["'`]\s*\]\s*\+?=(?!=)|\.call\s*\("#
+            + #"|\bsetAttribute\s*\(\s*["'`]value["'`]|\b(insertText|setRangeText|execCommand)\b"#)
+    private static let templateValue = Pattern.exact(#"\$\{[^}]*\}"#)
+    /// Words of the page's own language that a script which fills a field passes around; not typed text.
+    private static let fieldWords: Set<String> = ["value", "input", "change", "text", "button", "insertText"]
+    // A value inside a selector or an XPath; with its "[" when it only names the kind of element.
+    private static let lookupValue = Pattern.exact(
+        #"(?:\[\s*@?(?:type|name|id|class|role|for)\s*[~|^$*]?=\s*)?(?:"[^"]*"|'[^']*'|(?<==)[^\]"'=\s][^\]"']*(?=\]))"#)
     private static let escapes = Pattern(#"\\u\{([0-9a-f]+)\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})"#)
     private static let timerCalls = Pattern.exact(
         #"\bset(?:Timeout|Interval)\s*\(\s*(?!function\b|async\s*(?:\(|[\w$]+\s*=>|function\b)|\([^()]*\)\s*=>|[\w$]+\s*=>)(?:([\w$]+)\s*[,)])?"#)

@@ -252,7 +252,7 @@ final class AgentHandOff {
             let shown = YourStep.withoutTypedText(code)
             target = shown.code ?? "(script not shown)"
             // The page's own answer may repeat it, cut short.
-            if shown.typed.contains(where: { result.contains($0.prefix(12)) }) { result = "…" }
+            if YourStep.repeats(shown.typed, in: result) { result = "…" }
         } else if ["navigate", "http_request", "tabs"].contains(step.toolName) {
             target = String(target.prefix { $0 != "?" && $0 != "#" }) // The address as the model wrote it, maybe with spaces.
         }

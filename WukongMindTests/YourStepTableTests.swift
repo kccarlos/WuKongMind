@@ -79,6 +79,22 @@ final class YourStepTableTests: XCTestCase {
             // Checks for the typed text are not lookups.
             ("a.value = 'my words'; return body.innerText.includes('my words')", "a.value = …; return body.innerText.includes(…)"),
             ("return a.value.trim() === 'my words'", "return a.value.trim() === …"),
+            // A lookup that repeats typed text, all or a part of it, typed before or after it, loses only that.
+            ("a.value = 'private words'; document.querySelector('input[value=\"private words\"]').click()",
+             "a.value = …; document.querySelector('input[value=\"…\"]').click()"),
+            ("if (document.querySelector('[data-text=\"Private Words!\"]')) return; a.value = 'private words'",
+             "if (document.querySelector('[data-text=\"…!\"]')) return; a.value = …"),
+            ("a.value = 'Dear Ada, private words'; return body.innerText.includes('private words') || document.querySelector('[title^=\"Dear\"]')",
+             "a.value = …; return body.innerText.includes(…) || document.querySelector('[title^=\"…\"]')"),
+            ("a.value = 'it\\'s me'; document.querySelector(\"[title=\\\"it's me\\\"]\")", "a.value = …; document.querySelector(\"[title=\"…\"]\")"),
+            ("a.value = 'NY'; document.querySelector('option[value=NY], #NYC').click()", "a.value = …; document.querySelector('option[value=…], #NYC').click()"),
+            ("a.value = 'private ' + 'words'; return /words$/.test(body.innerText)", "a.value = … + …; return /…$/.test(body.innerText)"),
+            ("a.value = 'private words'; document.querySelector('#form [type=\"submit\"]').click(); b.find(x => x.innerText === 'Save').click()",
+             "a.value = …; document.querySelector('#form [type=\"submit\"]').click(); b.find(x => x.innerText === 'Save').click()"),
+            // A short number goes when it may be put into a field; an index or a selector stays.
+            ("a.value = 123; document.querySelectorAll('tr:nth-child(3)')[2].click()", "a.value = …; document.querySelectorAll('tr:nth-child(3)')[2].click()"),
+            ("const code = 123; a.value = code; document.querySelector('[value=\"123\"]')", "const code = …; a.value = code; document.querySelector('[value=\"…\"]')"),
+            ("items[2].click(); wait(300)", "items[2].click(); wait(300)"),
             // Quotes that cannot be paired: the text could show.
             ("a.value = `x ${b ? `my words` : ''}`", nil),
             ("x = y /'/ 2; a.value = 'my words'", nil)

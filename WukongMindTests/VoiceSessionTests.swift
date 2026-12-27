@@ -368,6 +368,7 @@ final class VoiceSessionTests: XCTestCase {
         let page = try await newsletterPage()
         let (handOff, next) = heldHandOff(on: page, turns: [
             "const note = document.querySelector('#note'); note.value = 'Dear Ada, private words'; return note.value;",
+            "const code = document.querySelector('#note'); code.value = 123; return code.value;",
             "[...document.querySelectorAll('button')].find(b => b.textContent === 'Weekly').click(); return 'ok';",
             nil
         ])
@@ -377,9 +378,10 @@ final class VoiceSessionTests: XCTestCase {
         let clicked = try await page.runJS(code: "return document.querySelector('#out').textContent").valueJSON
         XCTAssertEqual(clicked, "\" weekly\"")
         let lines = report.split(separator: "\n")
-        XCTAssertEqual(lines.count, 4, report)
+        XCTAssertEqual(lines.count, 5, report)
         XCTAssertTrue(lines[2].contains("querySelector('#note'); note.value = …"), report)
-        XCTAssertTrue(lines[3].contains(#"b.textContent === 'Weekly').click()"#) && lines[3].hasSuffix(#": "ok""#), report)
+        XCTAssertTrue(lines[3].hasSuffix("code.value = …; return code.value;: …"), report)
+        XCTAssertTrue(lines[4].contains(#"b.textContent === 'Weekly').click()"#) && lines[4].hasSuffix(#": "ok""#), report)
         XCTAssertFalse(report.contains("private"), report)
         XCTAssertFalse(report.contains("Save"), report)
     }
