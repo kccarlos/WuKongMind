@@ -221,6 +221,8 @@ final class VoiceSession: ObservableObject {
     var chatRecord: (() -> String?)?
     /// The chat this conversation is about and what is saved in History now, for a session that goes on with it.
     var chatScope: (() -> VoiceChatScope)?
+    /// The user's saved keys: no text with one goes out.
+    var secrets: () -> [String] = { [] }
     /// Developer mode: told of every message as it goes out and comes in. It only listens.
     var developerLog: VoiceDeveloperLog?
 
@@ -609,19 +611,21 @@ final class VoiceSession: ObservableObject {
             ),
             // Declared once per fresh session; a resume sends the same list (the server keeps the old one anyway).
             functions: handle == nil || tools.declaredNames == nil ? tools.declare() : tools.declarations,
-            vocabulary: Self.vocabulary(page: page, title: navigator?.pageTitle),
+            vocabulary: Self.vocabulary(page: page, title: navigator?.pageTitle, secrets: secrets()),
             resumptionHandle: handle
         )
     }
 
     /// Custom vocabulary for transcription: the forum's and page's names.
-    static func vocabulary(page: PageContext?, title: String? = nil) -> [String] {
+    static func vocabulary(page: PageContext?, title: String? = nil, secrets: [String] = []) -> [String] {
         guard let page else { return [] }
         var words: [String] = []
         if !page.forumName.isEmpty { words.append(page.forumName) }
         let topicTitle = page.topic?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let pageTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let resolvedTitle = !topicTitle.isEmpty ? topicTitle : pageTitle
+        // Before it is split: the parts of a key would pass.
+        let resolvedTitle = UntrustedWebContent.redactSecrets(in: !topicTitle.isEmpty ? topicTitle : pageTitle, secrets: secrets)
+            .replacingOccurrences(of: "[REDACTED_API_KEY]", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         if !resolvedTitle.isEmpty {
             words.append(resolvedTitle)
             words += resolvedTitle.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
@@ -1591,7 +1595,7 @@ final class VoiceSession: ObservableObject {
     // MARK: Sending
 
     private func send(_ message: GeminiLive.ClientMessage) {
-        guard let transport, let text = try? GeminiLive.encode(message) else { return }
+        guard let transport, let text = try? GeminiLive.encode(message.without(secrets: secrets())) else { return }
         #if DEBUG
         switch message {
         case .audio: debugAudioFramesSent += 1

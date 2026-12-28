@@ -259,6 +259,35 @@ enum GeminiLive {
         /// context without a reply (a silent note); true asks for one.
         case content(String, turnComplete: Bool)
         case toolResponse([FunctionResponse])
+
+        /// The same message without the user's saved keys in its words. Names and fields of the protocol stay: a local
+        /// server's key can be a word like "function".
+        func without(secrets: [String]) -> ClientMessage {
+            func clean(_ text: String) -> String { UntrustedWebContent.redactSecrets(in: text, secrets: secrets) }
+            func clean(_ value: JSONValue) -> JSONValue {
+                switch value {
+                case .string(let text): .string(clean(text))
+                case .array(let items): .array(items.map { clean($0) })
+                case .object(let fields): .object(fields.mapValues { clean($0) })
+                case .null, .bool, .int, .double: value
+                }
+            }
+            switch self {
+            case .audio, .audioStreamEnd: return self
+            case .text(let text): return .text(clean(text))
+            case .content(let text, let turnComplete): return .content(clean(text), turnComplete: turnComplete)
+            case .setup(var setup):
+                // The rest of it is the app's own text.
+                setup.inputAudioTranscription.customVocabulary = setup.inputAudioTranscription.customVocabulary?.map { clean($0) }
+                return .setup(setup)
+            case .toolResponse(let responses):
+                return .toolResponse(responses.map { item in
+                    var item = item
+                    item.response = item.response.mapValues { clean($0) }
+                    return item
+                })
+            }
+        }
     }
 
     static func encode(_ message: ClientMessage) throws -> String {
