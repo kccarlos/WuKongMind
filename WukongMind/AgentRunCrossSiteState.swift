@@ -25,6 +25,8 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
     private var lastPageURL: String
     private var sources: Set<String> = []
     private var urls: [String] = []
+    /// The home pages of the bare hosts in the user's own words (`offerPrompt`).
+    private var homePages: Set<String> = []
     private var texts: [(site: String, text: String)] = []
     private var grants: Set<String> = []
 
@@ -33,7 +35,7 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
         if readEverything { sources.insert(Self.everyTab) }
         self.prompt = prompt
         self.lastPageURL = pageURL
-        offer(prompt)
+        offerPrompt(prompt)
     }
 
     // MARK: Reading
@@ -93,7 +95,7 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
     func add(prompt text: String) {
         lock.withLock {
             prompt += "\n" + text
-            offer(text)
+            offerPrompt(text)
         }
     }
 
@@ -105,7 +107,7 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
         lock.withLock {
             grants = []
             guard !keepingReads else { return }
-            sources = []; urls = []; texts = []; prompt = ""
+            sources = []; urls = []; homePages = []; texts = []; prompt = ""
         }
     }
 
@@ -118,6 +120,38 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
         for site in found["sites"]?.arrayValue ?? [] { offer(site.objectValue?["url"]?.stringValue ?? "") }
         let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
         if !words.isEmpty, prompt.localizedCaseInsensitiveContains(words), let search = found["search_url"]?.stringValue { offer(search) }
+    }
+
+    /// The user's own words. Chinese is written without spaces, so an address may stand right against it ("打开bbc.com看看"). A
+    /// bare host stands for its home page over https, with "www." or without: which one it is, the user cannot know.
+    private func offerPrompt(_ text: String) {
+        // An address with a scheme or a path runs on to the next space: a host further along in it is part of it, not a second address.
+        var plain = text
+        for span in Self.longAddress.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed().compactMap({ Range($0.range, in: text) }) {
+            let start = text[span].prefix { !Self.isChinese($0) }
+            guard start.endIndex < span.upperBound else { continue }
+            offer(String(text[span]))
+            plain.replaceSubrange(span, with: start + " ")
+        }
+        var rest = plain
+        let words = plain.split { $0.isWhitespace || "<>()[]{}\"'`“”‘’".contains($0) || Self.isChinese($0) }
+        for word in words.reversed() {
+            var host = word.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?")).lowercased()
+            if host.hasSuffix("/") { host.removeLast() }
+            // The whole word is the host: no scheme, path, query, port or user name.
+            guard CrossSiteJudge.matches("^\(Self.hostPattern)$", host) else { continue }
+            let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            homePages.formUnion(["https://\(bare)/", "https://www.\(bare)/"])
+            rest.replaceSubrange(word.startIndex..<word.endIndex, with: " ")
+        }
+        offer(rest)
+        if rest.contains(where: Self.isChinese) { offer(String(rest.map { Self.isChinese($0) ? " " : $0 })) }
+    }
+
+    /// Chinese characters and the punctuation written with them.
+    private static func isChinese(_ character: Character) -> Bool {
+        guard let code = character.unicodeScalars.first?.value else { return false }
+        return [0x3000...0x303F, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0xFF00...0xFFEF, 0x20000...0x323AF].contains { $0.contains(code) }
     }
 
     private func offer(_ text: String) {
@@ -133,7 +167,7 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
 
     private func isOffered(_ raw: String) -> Bool {
         guard let key = Self.normalized(raw) else { return false }
-        return urls.contains(key) || (key.hasPrefix("http://") && urls.contains("https://" + key.dropFirst("http://".count)))
+        return urls.contains(key) || homePages.contains(key) || (key.hasPrefix("http://") && urls.contains("https://" + key.dropFirst("http://".count)))
     }
 
     private func isOffered(token raw: String, onSite site: String) -> Bool {
@@ -146,8 +180,14 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
 
     // MARK: Addresses
 
+    private static let hostPattern = #"(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|ai|co|me|xyz|info|site|top|link|cn|ru)"#
+
+    private static let longAddress = try! NSRegularExpression(
+        pattern: #"(?:https?://|"# + hostPattern + #"(?::\d+)?[/?#])[^\s<>"'`)\]]*"#, options: .caseInsensitive
+    )
+
     static let urlPattern = try! NSRegularExpression(
-        pattern: #"\bhttps?://[^\s<>"'`)\]]+|\bwww\.[^\s<>"'`)\]]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|ai|co|me|xyz|info|site|top|link|cn|ru)\b(?:/[^\s<>"'`)\]]*)?"#,
+        pattern: #"\bhttps?://[^\s<>"'`)\]]+|\bwww\.[^\s<>"'`)\]]+|\b"# + hostPattern + #"\b(?:/[^\s<>"'`)\]]*)?"#,
         options: .caseInsensitive
     )
 

@@ -29,6 +29,8 @@ The rule is the extension's, unchanged: a call **leaves the page's site** when i
 | `script_save`, `script_update` | A `match_rules`, `connect` or `test_urls` host is not the page's site (`siteTargetsOfToolCall` adds them as targets), or the run has read beyond the page. | Today an approval card shows unless **Save scripts without asking** is on, and then nothing asks, so a script saved with `connect: ["evil.example"]` could send data later. The cross-site ask applies even with that switch on. Never grantable (a script outlives the run). |
 | Read tools (`read_page`, `tabs` list, forum reads) | Only after a read beyond the page **and** only when they send free text (a search query) or a URL/id not offered. | Same as `readSendsSomething`. |
 
+**An address the user said** (iOS). A bare host in the user's own words ("open bbc.com", also right against Chinese: "打开bbc.com看看") counts as offered for its home page over https, with "www." or without. No other subdomain, path or query is covered, and a host named on a page gets no such reading.
+
 **Same-site `run_js` that only reads.** A same-site `run_js` that passes the token accept-list plain-read check skips the cross-site ask, since it cannot write or send (decided for A5b3, 2026-12-08).
 
 **Read beyond the page.** The run flag `readBeyondPage` is set when a tool result brought in content from another site or another tab than the one the run started on. It makes every later send ask, wherever it goes, and makes the call **ungrantable** (what was read there could leave with it).

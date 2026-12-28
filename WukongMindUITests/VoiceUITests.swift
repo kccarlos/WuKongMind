@@ -252,7 +252,7 @@ final class VoiceUITests: DCUITestCase {
         captureIfRequested("6-editing")
         let input = app.textViews["agentPromptInput"]
         XCTAssertEqual(input.value as? String, "Order the toffee")
-        input.typeText(", no, coffee")
+        typeCorrection(into: input)
         app.buttons["agentSendButton"].tap()
 
         XCTAssertTrue(waitForGone(deny, timeout: 10), "The old request's card stayed.")
@@ -318,9 +318,17 @@ final class VoiceUITests: DCUITestCase {
         tapBarItem(correct)
         XCTAssertTrue(waitOrDump(any(app, "correctionBanner"), timeout: 5, in: app), "The box did not open.")
         let input = app.textViews["agentPromptInput"]
-        input.typeText(", no, coffee")
-        XCTAssertEqual(input.value as? String, "Order the toffee, no, coffee")
+        typeCorrection(into: input)
         captureIfRequested("correct-\(card)")
+    }
+
+    /// The keyboard's first letters can reach the box after `typeText` returns, so what follows waits for the whole sentence.
+    private func typeCorrection(into input: XCUIElement) {
+        input.typeText(", no, coffee")
+        XCTAssertTrue(
+            wait(timeout: 10) { input.value as? String == "Order the toffee, no, coffee" },
+            "The box holds \(String(describing: input.value))."
+        )
     }
 
     /// Split layout: with History open in the AI panel, the voice status row
