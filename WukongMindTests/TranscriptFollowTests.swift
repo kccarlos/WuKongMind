@@ -68,6 +68,8 @@ final class TranscriptFollowTests: XCTestCase {
         let run = UUID()
 
         let table: [(String, F, F.Event, F.Phase, Bool, Bool, F.Effect)] = [
+            // The way from a hand-off's developer row to its run: the end does not pull the view back.
+            ("show-run", F(), .showRun(run), .detached(scrolledUp: true), false, false, .scrollNow(.run(run))),
             // VStack.onGeometryChange (`contentGrew`)
             ("content-seed-from-zero", F(), .contentGrew(height: 600, isRunning: true), .following, false, true, .none),
             ("content-grew-following-running", F(contentHeight: 600), .contentGrew(height: 680, isRunning: true),

@@ -303,7 +303,7 @@ struct SettingsAgentPage: View {
                 Toggle(isOn: $app.settings.agentDeveloperMode) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Developer mode", comment: "Settings › Agent switch showing raw tool payloads")
-                        Text("Show raw requests, tokens per step and task export", comment: "Settings › Agent subtitle for Developer mode")
+                        Text("Show raw requests, tokens per step, what the voice model does, and task export", comment: "Settings › Agent subtitle for Developer mode")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

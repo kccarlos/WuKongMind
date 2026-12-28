@@ -102,6 +102,7 @@ struct AgentWaitingRow: View {
     let run: BrowserAgentRun
     let session: BrowserAgentSession
     let gate: AgentConfirmationGate
+    var developerMode = false
 
     static func text(run: BrowserAgentRun, confirmationWaiting: Bool, retry: ModelRetry?) -> String? {
         guard run.state.isRunning, !confirmationWaiting, !run.toolCalls.contains(where: \.isRunning) else { return nil }
@@ -113,17 +114,18 @@ struct AgentWaitingRow: View {
 
     var body: some View {
         if let text = Self.text(run: run, confirmationWaiting: !gate.pending.isEmpty, retry: session.retry) {
-            Delayed(label: text)
+            Delayed(label: text, owner: developerMode ? .agent : nil)
         }
     }
 
     /// Takes its place at once and shows after `delay`, so nothing below it moves later.
     private struct Delayed: View {
         let label: String
+        let owner: DevRowOwner?
         @State private var shown = false
 
         var body: some View {
-            DCToolRow(label: label, state: .running, rowIdentifier: "agentWaitingRow")
+            DCToolRow(label: label, state: .running, rowIdentifier: "agentWaitingRow", owner: owner)
                 .opacity(shown ? 1 : 0)
                 .accessibilityHidden(!shown)
                 .task {
@@ -134,15 +136,20 @@ struct AgentWaitingRow: View {
     }
 }
 
-/// One row of the Agent conversation: a run (by index and id), or a voice turn.
+/// One row of the Agent conversation: a run (by index and id), or a voice turn. In developer mode also the start of a
+/// voice conversation and each tool call of the voice model.
 enum ConversationItem: Identifiable, Equatable {
     case run(index: Int, id: UUID, startedAt: Date)
     case voice(BrowserAgentMessage)
+    case voiceStart(id: UUID, at: Date)
+    case voiceCall(VoiceDeveloperLog.Call)
 
     var id: UUID {
         switch self {
         case .run(_, let id, _): id
         case .voice(let message): message.id
+        case .voiceStart(let id, _): id
+        case .voiceCall(let call): call.id
         }
     }
 
@@ -150,6 +157,19 @@ enum ConversationItem: Identifiable, Equatable {
         switch self {
         case .run(_, _, let startedAt): startedAt
         case .voice(let message): message.createdAt
+        case .voiceStart(_, let at): at
+        case .voiceCall(let call): call.at
+        }
+    }
+}
+
+extension VoiceDeveloperLog {
+    /// The rows of one chat: where each voice conversation started, and its tool calls.
+    func rows(in chat: UUID?) -> [ConversationItem] {
+        guard let chat else { return [] }
+        return conversations.flatMap { conversation in
+            (conversation.chat == chat ? [.voiceStart(id: conversation.id, at: conversation.startedAt)] : [])
+                + conversation.calls.filter { $0.chat == chat }.map(ConversationItem.voiceCall)
         }
     }
 }
@@ -164,22 +184,24 @@ private final class TimelineCache {
     }
     private var stamps: [Stamp]?
     private var voices: [BrowserAgentMessage]?
+    private var voiceRows: [ConversationItem] = []
     private var lastSplitEager: Bool?
     private var items: [ConversationItem] = []
     private var lazyItems: [ConversationItem] = []
     private var eagerItems: [ConversationItem] = []
     private var lazyRuns: [BrowserAgentRun] = []
 
-    func split(runs: [BrowserAgentRun], messages: [BrowserAgentMessage], isRunning: Bool) -> Split {
+    func split(runs: [BrowserAgentRun], messages: [BrowserAgentMessage], voiceRows nextRows: [ConversationItem], isRunning: Bool) -> Split {
         let nextStamps = runs.map { Stamp(id: $0.id, startedAt: $0.startedAt) }
         let nextVoices = messages.filter(\.role.isVoice)
-        if nextStamps != stamps || nextVoices != voices {
+        if nextStamps != stamps || nextVoices != voices || nextRows != voiceRows {
             stamps = nextStamps
             voices = nextVoices
+            voiceRows = nextRows
             lastSplitEager = nil
             items = PerfProbe.time("BrowserAgentRunsView.timeline") {
                 let raw = nextStamps.enumerated().map { ConversationItem.run(index: $0.offset, id: $0.element.id, startedAt: $0.element.startedAt) }
-                    + nextVoices.map(ConversationItem.voice)
+                    + nextVoices.map(ConversationItem.voice) + nextRows
                 return raw.enumerated().sorted { lhs, rhs in
                     lhs.element.date == rhs.element.date ? lhs.offset < rhs.offset : lhs.element.date < rhs.element.date
                 }.map(\.element)
@@ -306,6 +328,7 @@ struct BrowserAgentRunsView: View {
     var onOpenURL: ((URL) -> Void)?
     @State private var manuallyExpandedRunIDs: Set<UUID> = []
     @State private var screenshotSheet: ScreenshotSheetItem?
+    @State private var voiceLogSheet: VoiceLogRequest?
     @State private var timelineCache = TimelineCache()
     @State private var sourcesCache = ForumSourcesCache()
     @State private var cardArrivals = CardArrivals()
@@ -334,14 +357,14 @@ struct BrowserAgentRunsView: View {
         }
     }
 
-    static func scrollID(for id: UUID) -> String { "agentItem-\(id.uuidString)" }
+    static func scrollID(for id: UUID) -> String { TranscriptFollow.Anchor.runScrollID(for: id) }
 
     private func runsBody(context: AgentRunsContext) -> some View {
         let runs = session.runs
         let latestRunID = runs.last?.id
         cardArrivals.observe(session, latest: runs.last, pending: app.agentConfirmations.pending.map(\.id))
         let resumed = BrowserAgentRun.resumed(in: runs)
-        let split = timelineCache.split(runs: runs, messages: session.messages, isRunning: session.isRunning)
+        let split = timelineCache.split(runs: runs, messages: session.messages, voiceRows: voiceRows(context), isRunning: session.isRunning)
         let hasEager = !split.eagerItems.isEmpty
         let latestToolRowIDs: Set<UUID> = (!hasEager || expandedToolRowIDs.isEmpty) ? [] : Set((runs.last?.toolCalls ?? []).map(\.id))
         let earlierModel = EarlierConversationItemsView.Model(
@@ -357,7 +380,7 @@ struct BrowserAgentRunsView: View {
                     model: earlierModel, app: app, session: session, sourcesCache: sourcesCache,
                     onToggleSteps: { toggleSet(&manuallyExpandedRunIDs, id: $0) },
                     onToggleToolRow: { toggleSet(&expandedToolRowIDs, id: $0) },
-                    onShowScreenshot: { screenshotSheet = $0 }, onOpenURL: onOpenURL
+                    onShowScreenshot: { screenshotSheet = $0 }, onShowVoiceLog: { voiceLogSheet = $0 }, onOpenURL: onOpenURL
                 )
                 .equatable()
                 .accessibilityElement(children: .contain)
@@ -373,7 +396,7 @@ struct BrowserAgentRunsView: View {
                             app: app, session: session, sourcesCache: sourcesCache,
                             onToggleSteps: { toggleSet(&manuallyExpandedRunIDs, id: $0) },
                             onToggleToolRow: { toggleSet(&expandedToolRowIDs, id: $0) },
-                            onShowScreenshot: { screenshotSheet = $0 }, onOpenURL: onOpenURL
+                            onShowScreenshot: { screenshotSheet = $0 }, onShowVoiceLog: { voiceLogSheet = $0 }, onOpenURL: onOpenURL
                         )
                         .id(Self.scrollID(for: item.id))
                         .accessibilitySortPriority(Double(1_000 - offset))
@@ -389,6 +412,13 @@ struct BrowserAgentRunsView: View {
         .sheet(item: $screenshotSheet) { item in
             DCScreenshotSheet(item: item)
         }
+        .sheet(item: $voiceLogSheet) { VoiceModelSheet(log: app.voiceLog, request: $0) }
+    }
+
+    /// Developer mode's rows; without it the log is not looked at, so the chat does not follow it.
+    private func voiceRows(_ context: AgentRunsContext) -> [ConversationItem] {
+        guard context.developerMode, let tab = app.tabs.tabs.first(where: { $0.agentSession === session }) else { return [] }
+        return app.voiceLog.rows(in: tab.conversationID)
     }
 
     @MainActor
@@ -398,7 +428,7 @@ struct BrowserAgentRunsView: View {
         manuallyExpandedRunIDs: Set<UUID>, expandedToolRowIDs: Set<UUID>,
         app: AppModel, session: BrowserAgentSession, sourcesCache: ForumSourcesCache,
         onToggleSteps: @escaping (UUID) -> Void, onToggleToolRow: @escaping (UUID) -> Void,
-        onShowScreenshot: @escaping (ScreenshotSheetItem) -> Void, onOpenURL: ((URL) -> Void)?
+        onShowScreenshot: @escaping (ScreenshotSheetItem) -> Void, onShowVoiceLog: @escaping (VoiceLogRequest) -> Void, onOpenURL: ((URL) -> Void)?
     ) -> some View {
         switch item {
         case .run(let index, let runID, _):
@@ -455,12 +485,36 @@ struct BrowserAgentRunsView: View {
                 text: message.text, isUser: message.role == .voiceUser, isEdited: message.originalText != nil,
                 onCorrect: message.id == spokenMessageID ? { app.drafts.perform(.correct(message)) } : nil
             )
+        case .voiceStart(let id, _):
+            VoiceKnowsRow { onShowVoiceLog(VoiceLogRequest(conversation: id)) }
+        case .voiceCall(let call):
+            VoiceCallItem(
+                call: call, isExpanded: expandedToolRowIDs.contains(call.id), session: session,
+                onToggle: { onToggleToolRow(call.id) },
+                onShowLog: { onShowVoiceLog(VoiceLogRequest(conversation: call.conversation, call: call.id)) }
+            )
         }
     }
 
     private func toggleSet(_ set: inout Set<UUID>, id: UUID) {
         withAnimation(DCMotion.respecting(reduceMotion, DCMotion.quick)) {
             if set.contains(id) { set.remove(id) } else { set.insert(id) }
+        }
+    }
+}
+
+/// The row of a voice tool call, with the way to the run it started.
+private struct VoiceCallItem: View {
+    let call: VoiceDeveloperLog.Call
+    let isExpanded: Bool
+    let session: BrowserAgentSession
+    let onToggle: () -> Void
+    let onShowLog: () -> Void
+    @Environment(\.showAgentRun) private var showAgentRun
+
+    var body: some View {
+        VoiceCallRow(call: call, isExpanded: isExpanded, onToggle: onToggle, onShowLog: onShowLog) {
+            if let run = call.run(in: session.runs) { showAgentRun?(run.id) }
         }
     }
 }
@@ -483,6 +537,7 @@ private struct EarlierConversationItemsView: View, Equatable {
     let onToggleSteps: (UUID) -> Void
     let onToggleToolRow: (UUID) -> Void
     let onShowScreenshot: (ScreenshotSheetItem) -> Void
+    let onShowVoiceLog: (VoiceLogRequest) -> Void
     let onOpenURL: ((URL) -> Void)?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -497,7 +552,7 @@ private struct EarlierConversationItemsView: View, Equatable {
                     manuallyExpandedRunIDs: model.manuallyExpandedRunIDs, expandedToolRowIDs: model.expandedToolRowIDs,
                     app: app, session: session, sourcesCache: sourcesCache,
                     onToggleSteps: onToggleSteps, onToggleToolRow: onToggleToolRow,
-                    onShowScreenshot: onShowScreenshot, onOpenURL: onOpenURL
+                    onShowScreenshot: onShowScreenshot, onShowVoiceLog: onShowVoiceLog, onOpenURL: onOpenURL
                 )
                 .id(BrowserAgentRunsView.scrollID(for: item.id))
                 .accessibilitySortPriority(Double(100_000 - offset))
@@ -755,7 +810,7 @@ private struct AgentRunSectionView: View, Equatable {
             VStack(alignment: .leading, spacing: 8) {
                 toolRowList(run.toolCalls, inlineCapabilityCards: true)
                 if model.isLatest {
-                    AgentWaitingRow(run: run, session: session, gate: app.agentConfirmations)
+                    AgentWaitingRow(run: run, session: session, gate: app.agentConfirmations, developerMode: model.developerMode)
                 }
             }
             .transition(.opacity)
@@ -766,6 +821,7 @@ private struct AgentRunSectionView: View, Equatable {
                     count: run.toolCalls.count,
                     errorCount: run.errorCount,
                     isExpanded: stepsExpanded,
+                    owner: model.developerMode ? .agent : nil,
                     onToggle: {
                         DCHaptics.tap()
                         onToggleSteps()
@@ -838,7 +894,8 @@ private struct AgentRunSectionView: View, Equatable {
                                 }
                                 _ = app.tabs.switchToTab(id: tabID)
                             }
-                        }
+                        },
+                        owner: developerMode ? .agent : nil
                     ) {
                         toolRowDetail(row, developerMode: developerMode)
                     }
@@ -902,12 +959,7 @@ private struct AgentRunSectionView: View, Equatable {
 
     private func codeBlock(_ text: String, id: String, warning: Bool = false, images: BrowserAgentToolCallRow? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: text)
-                .font(.caption.monospaced())
-                .foregroundStyle(warning ? DCTheme.warning : DCTheme.ink)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier(id)
+            DevCodeBlock(text: text, id: id, isWarning: warning).content
             if let images {
                 DCScreenshotStrip(row: images, onOpen: onShowScreenshot)
             }

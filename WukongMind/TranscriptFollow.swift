@@ -69,15 +69,18 @@ struct TranscriptFollow: Equatable, Sendable {
         case bottom
         /// The first line of a run's answer.
         case answer(UUID)
+        case run(UUID)
 
         var scrollID: String {
             switch self {
             case .top: "chatTop"
             case .bottom: "chatBottom"
             case .answer(let run): Self.answerScrollID(for: run)
+            case .run(let run): Self.runScrollID(for: run)
             }
         }
 
+        static func runScrollID(for run: UUID) -> String { "agentItem-\(run.uuidString)" }
         static func answerScrollID(for run: UUID) -> String { "agentAnswer-\(run.uuidString)" }
     }
 
@@ -96,6 +99,8 @@ struct TranscriptFollow: Equatable, Sendable {
         /// A run completed; `answerHeight` is its reply as laid out (0 when there is none).
         case runFinished(run: UUID, answerHeight: Int)
         case voiceTurnAdded
+        /// The person asked for a run (developer mode).
+        case showRun(UUID)
         case jumpTapped
         case topicChanged(hasRuns: Bool)
         case followUp(FollowUp)
@@ -224,6 +229,11 @@ struct TranscriptFollow: Equatable, Sendable {
 
         case .voiceTurnAdded:
             return (!isUserScrolling && !phase.isScrolledUp) ? .scrollNow(.bottom) : .none
+
+        case .showRun(let run):
+            isUserScrolling = false
+            phase = .detached(scrolledUp: true)
+            return .scrollNow(.run(run))
 
         case .jumpTapped:
             isUserScrolling = false

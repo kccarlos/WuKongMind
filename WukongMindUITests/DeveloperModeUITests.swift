@@ -75,4 +75,90 @@ final class DeveloperModeUITests: DCUITestCase {
         alert.buttons["Export"].tap()
         XCTAssertTrue(app.buttons["exportTaskShareLink"].firstMatch.waitForExistence(timeout: 10))
     }
+
+    /// Voice hears "Order the toffee" and hands it off; the Agent reads the page and answers.
+    private func launchVoice(developer: Bool) throws -> XCUIApplication {
+        let server = FixtureWordPressServer()
+        try server.start()
+        addTeardownBlock { server.stop() }
+        server.toolChatHandler = { messages in
+            if messages.contains(where: { $0["role"] as? String == "tool" }) {
+                return ["message": ["role": "assistant", "content": "The toffee is ordered."], "done": true, "done_reason": "stop"]
+            }
+            let call: [String: Any] = ["id": "call_read", "function": ["name": "read_page", "arguments": [String: Any]()]]
+            return ["message": ["role": "assistant", "content": "", "tool_calls": [call]], "done": true, "done_reason": "stop"]
+        }
+        let app = launch([
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-dc-open", server.postURL, "-dc-fixture-model", server.baseURL,
+            "-dc-browse-debug", "-dc-voice-fake", "-dc-voice-fake-hears", "Order the toffee"
+        ] + (developer ? ["-dc-developer-mode"] : []), orientation: isPhone ? .portrait : .landscapeLeft)
+        let mic = app.buttons["voiceButton"].firstMatch
+        tapBarItem(waitForBarItem(mic, timeout: 5) ? mic : app.buttons["aiButton"])
+        XCTAssertTrue(waitOrDump(any(app, "voiceBand"), timeout: 10, in: app) || mic.exists, "Voice did not start.")
+        showAssistant(in: app)
+        XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 30, in: app), "The spoken request did not run.")
+        // The page's own summary stands above the conversation and moves the rows while it comes.
+        XCTAssertTrue(any(app, "summaryContent").waitForExistence(timeout: Self.webKitLimit), "The page was not summarized.")
+        if usesDrawerLayout(app) {
+            dragDrawer(in: app, to: 0.08, settle: 0)
+            XCTAssertTrue(wait(timeout: 5) { drawerState(in: app).label == "detent=large" }, "The drawer did not go up.")
+        }
+        return app
+    }
+
+    func testDeveloperModeShowsWhatTheVoiceModelDid() throws {
+        let app = try launchVoice(developer: true)
+        let knows = any(app, "voiceDevKnows"), call = any(app, "voiceDevCall"), step = any(app, "agentToolRow")
+        XCTAssertTrue(waitForHittable(call, timeout: 10), "No row for the voice model's tool call.")
+        XCTAssertTrue(wait(timeout: 5) { call.label == "Voice model called hand_off_to_agent, request: Order the toffee · started" }, call.label)
+        XCTAssertTrue(step.label.hasPrefix("Agent called read_page"), step.label)
+        // The words, what voice made of them, and the run it started.
+        let order = [knows, any(app, "agentVoiceUser"), call, step].map(\.frame.minY)
+        XCTAssertEqual(order, order.sorted())
+        captureIfRequested("dev-rows")
+
+        call.tap()
+        let arguments = any(app, "voiceDevArguments")
+        XCTAssertTrue(arguments.waitForExistence(timeout: 5), "The row did not open.")
+        XCTAssertEqual(arguments.label, "request: Order the toffee")
+        XCTAssertTrue(any(app, "voiceDevResult").label.hasPrefix("status: started"), any(app, "voiceDevResult").label)
+        XCTAssertTrue(any(app, "voiceDevNotes").label.hasPrefix("Result sent to the model at"), any(app, "voiceDevNotes").label)
+        captureIfRequested("dev-call-open")
+        let run = app.buttons["voiceDevShowRun"]
+        XCTAssertTrue(reveal(run, in: app))
+        run.tap()
+        XCTAssertTrue(wait(timeout: 5) { any(app, "agentScroll").frame.contains(step.frame) }, "The Agent's run is not in view.")
+
+        let openLog = app.buttons["voiceDevOpenLog"]
+        XCTAssertTrue(reveal(openLog, in: app))
+        openLog.tap()
+        let log = any(app, "voiceDevLog"), entry = any(app, "voiceDevEntry-toolCall")
+        let opened = waitForHittable(entry, timeout: 10)
+        captureIfRequested("dev-log-at-call")
+        if !opened { print(app.debugDescription) }
+        XCTAssertTrue(opened, "The log did not open at the call.")
+        XCTAssertTrue(entry.label.contains("request: Order the toffee"), entry.label)
+        app.buttons["voiceDevDone"].tap()
+        XCTAssertTrue(waitForGone(log, timeout: 5))
+
+        for _ in 0..<8 where !knows.isHittable { any(app, "agentScroll").swipeDown() }
+        XCTAssertTrue(knows.isHittable, "The way to the set-up is not at the start of the conversation.")
+        knows.tap()
+        XCTAssertTrue(waitForHittable(any(app, "voiceDevSetUp-model"), timeout: 10), "The set-up is not at the top.")
+        XCTAssertTrue(any(app, "voiceDevSetUp-instructions").exists)
+        captureIfRequested("dev-set-up")
+        let heard = any(app, "voiceDevEntry-heard")
+        for _ in 0..<8 where !heard.isHittable { log.swipeUp() }
+        XCTAssertTrue(heard.label.contains("Order the toffee"), heard.label)
+        captureIfRequested("dev-log")
+    }
+
+    func testWithoutDeveloperModeNothingOfTheVoiceModelShows() throws {
+        let app = try launchVoice(developer: false)
+        let step = any(app, "agentToolRow")
+        XCTAssertTrue(step.waitForExistence(timeout: 5))
+        XCTAssertFalse(step.label.contains("Agent called"), step.label)
+        XCTAssertFalse(any(app, "voiceDevCall").exists)
+        XCTAssertFalse(any(app, "voiceDevKnows").exists)
+    }
 }
