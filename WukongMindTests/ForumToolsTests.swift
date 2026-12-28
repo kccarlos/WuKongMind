@@ -30,6 +30,32 @@ final class ForumToolsTests: XCTestCase {
         return registry
     }
 
+    /// Gemini answers HTTP 400 to the whole request when a tool's schema has `additionalProperties` at any depth
+    /// (`click` has a nested object), so every tool the Agent declares goes without it.
+    func testGeminiGetsNoAdditionalPropertiesAtAnyDepth() throws {
+        let tools = try makeRegistry(forum: nil).definitions + ToolRegistry.pageActionTools().map(\.definition)
+        let click = try XCTUnwrap(tools.first { $0.name == "click" })
+        guard case .object(let fields)? = click.inputSchema["properties"] else { return XCTFail("click has no fields") }
+        XCTAssertTrue(JSONValue.encodeCompactJSON(fields).contains("additionalProperties"), "the registry's own schema has it")
+        for provider in [AIProvider.gemini, .vertexAI] {
+            let request = try AIService().makeToolRequest(
+                system: "s", messages: [.user("q")], tools: tools,
+                configuration: ProviderConfiguration(model: "gemini-3.8-flash", baseURL: provider.defaultBaseURL, apiKey: "k"),
+                provider: provider, maxTokens: 4_096
+            )
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+            let declarations = try XCTUnwrap((body["tools"] as? [[String: Any]])?.first?["functionDeclarations"] as? [[String: Any]])
+            XCTAssertEqual(declarations.count, tools.count)
+            for declaration in declarations {
+                let text = String(decoding: try JSONSerialization.data(withJSONObject: declaration), as: UTF8.self)
+                XCTAssertFalse(text.contains("additionalProperties"), "\(provider): \(declaration["name"] ?? "")")
+            }
+            let sent = try XCTUnwrap(declarations.first { $0["name"] as? String == "click" }?["parameters"] as? [String: Any])
+            let expect = try XCTUnwrap((sent["properties"] as? [String: Any])?["expect"] as? [String: Any])
+            XCTAssertEqual((expect["properties"] as? [String: Any])?.count, 3, "the nested fields stay")
+        }
+    }
+
     /// Settings › Agent's "Topics to read" and "Read size" are the limits the forum tools run with.
     func testForumToolLimitsComeFromTheAgentSettings() throws {
         let dir = try makeTempFolder()

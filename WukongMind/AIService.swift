@@ -1445,9 +1445,23 @@ class AIService: @unchecked Sendable {
     }
 
     private static func geminiParameters(from schema: [String: JSONValue]) -> Any {
+        JSONValue.object(withoutAdditionalProperties(schema)).toFoundation()
+    }
+
+    /// Gemini refuses the whole request (HTTP 400) when `additionalProperties` stands at any depth, so it goes from
+    /// nested objects and array items too. A parameter that happens to have that name stays.
+    private static func withoutAdditionalProperties(_ schema: [String: JSONValue]) -> [String: JSONValue] {
         var copy = schema
         copy.removeValue(forKey: "additionalProperties")
-        return JSONValue.object(copy).toFoundation()
+        if case .object(let fields)? = copy["properties"] {
+            copy["properties"] = .object(fields.mapValues { field in
+                if case .object(let inner) = field { .object(withoutAdditionalProperties(inner)) } else { field }
+            })
+        }
+        if case .object(let items)? = copy["items"] {
+            copy["items"] = .object(withoutAdditionalProperties(items))
+        }
+        return copy
     }
 
     private static func geminiContents(from turns: [AgentModelTurn]) -> [[String: Any]] {
