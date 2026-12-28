@@ -29,7 +29,7 @@ final class VoiceLiveCostTests: XCTestCase {
             endpoint = .aiStudio
             key = studioKey
         }
-        print("[LIVE-COST] model=\(GeminiLive.model) endpoint=\(endpoint.isVertex ? "vertex" : "aiStudio (GEMINI_LIVE_KEY)")")
+        print("[LIVE-COST] model=\(endpoint.defaultModel) endpoint=\(endpoint.isVertex ? "vertex" : "aiStudio (GEMINI_LIVE_KEY)")")
 
         let app = LiveReplaySupport.makeApp(self)
         let navigator = LiveReplaySupport.fakePage("ordinary", app: app)
@@ -73,7 +73,7 @@ final class VoiceLiveCostTests: XCTestCase {
             name: "ordinary: " + Self.script.joined(separator: " / "),
             source: "recorded live \(ISO8601DateFormatter().string(from: Date()).prefix(10)), "
                 + (endpoint.isVertex ? "Vertex" : "AI Studio") + ", VoiceLiveCostTests",
-            model: GeminiLive.model, page: "ordinary"
+            model: endpoint.defaultModel, page: "ordinary"
         )
         let usage = recording.steps.flatMap(\.frames).compactMap { GeminiLive.decode(Data($0.utf8))?.usage }
         let prompt = usage.reduce(0) { $0 + $1.promptTokens }
@@ -101,7 +101,7 @@ final class VoiceLiveCostTests: XCTestCase {
     /// earlier turns. Two live connections, through the budget.
     func testLiveRoutingAfterTrimAndResumeAfterIdle() async throws {
         let (endpoint, key) = try Self.liveEndpoint()
-        print("[LIVE-ROUTING] model=\(GeminiLive.model) endpoint=\(endpoint.isVertex ? "vertex" : "aiStudio (GEMINI_LIVE_KEY)")")
+        print("[LIVE-ROUTING] model=\(endpoint.defaultModel) endpoint=\(endpoint.isVertex ? "vertex" : "aiStudio (GEMINI_LIVE_KEY)")")
         let app = LiveReplaySupport.makeApp(self)
         let navigator = LiveReplaySupport.fakePage("forum", app: app)
         var settings = VoiceSettings()

@@ -42,7 +42,7 @@ final class VoiceDeveloperLogTests: XCTestCase {
         XCTAssertNotNil(call.sentAt)
         XCTAssertNil(call.heldBack)
         let setup = try XCTUnwrap(conversation.setup)
-        XCTAssertEqual(setup.model, "gemini-3.8-live")
+        XCTAssertEqual(setup.model, "gemini-live-1")
         XCTAssertTrue(setup.tools.contains { $0.name == "hand_off_to_agent" && !$0.description.isEmpty })
         XCTAssertEqual(setup.shortensAt, GeminiLive.Setup.triggerTokens)
         XCTAssertTrue(VoiceLogText.all(conversation).contains(setup.instructions))

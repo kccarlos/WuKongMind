@@ -15,7 +15,7 @@ final class VoiceProtocolTests: XCTestCase {
         )
         let object = try json(GeminiLive.encode(.setup(setup)))
         let body = try XCTUnwrap(object["setup"] as? [String: Any])
-        XCTAssertEqual(body["model"] as? String, "models/gemini-3.8-live")
+        XCTAssertEqual(body["model"] as? String, "models/gemini-live-1")
         let generation = try XCTUnwrap(body["generationConfig"] as? [String: Any])
         XCTAssertEqual(generation["responseModalities"] as? [String], ["AUDIO"])
         let voice = ((generation["speechConfig"] as? [String: Any])?["voiceConfig"] as? [String: Any])?["prebuiltVoiceConfig"] as? [String: Any]

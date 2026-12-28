@@ -127,8 +127,16 @@ final class VoiceSession: ObservableObject {
     struct Configuration {
         var endpoint: GeminiLive.Endpoint
         var apiKey: String
-        var model = GeminiLive.model
-        var settings = VoiceSettings()
+        var model: String
+        var settings: VoiceSettings
+
+        /// Without a `model`, the app's own for the endpoint.
+        init(endpoint: GeminiLive.Endpoint, apiKey: String, model: String? = nil, settings: VoiceSettings = VoiceSettings()) {
+            self.endpoint = endpoint
+            self.apiKey = apiKey
+            self.model = model ?? endpoint.defaultModel
+            self.settings = settings
+        }
 
         /// The cost guard's limits in seconds (nil: no limit).
         var sessionLimit: TimeInterval? { VoiceSettings.limit(settings.sessionLimitMinutes) }

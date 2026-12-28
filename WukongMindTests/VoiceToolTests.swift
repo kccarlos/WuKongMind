@@ -332,18 +332,19 @@ final class VoiceToolTests: XCTestCase {
             configuration.apiKey = "test-key"
             app.settings.setConfiguration(configuration, for: provider)
         }
-        XCTAssertEqual(try app.voiceConfiguration().get().model, GeminiLive.model, "No choice: the app's default")
+        XCTAssertEqual(try app.voiceConfiguration().get().model, "gemini-live-1", "No choice: the app's default")
         let handle = VoiceSession.Resumption(handle: "h", endedAt: Date(), endpoint: .aiStudio, apiKey: "test-key")
         XCTAssertTrue(handle.usable(by: try app.voiceConfiguration().get(), at: handle.endedAt))
 
-        app.settings.voiceModel = "gemini-live-1"
+        app.settings.voiceModel = "gemini-3.8-live"
         app.settings = try SyncSchema.applying(settingsUnits: SyncSchema.settingsUnits(app.settings), to: app.settings)
-        XCTAssertEqual(try app.voiceConfiguration().get().model, "gemini-live-1", "The choice is saved and synced")
+        XCTAssertEqual(try app.voiceConfiguration().get().model, "gemini-3.8-live", "The choice is saved and synced")
         XCTAssertEqual(try SyncSchema.settingsUnits(AppSettings())["voiceModel"], .string(""), "Going back to the default syncs too")
         XCTAssertNil(try SyncSchema.settingsUnits(app.settings)["voice"]?.objectValue?["voiceModel"], "Its own unit: an older build rewrites `voice` without fields it doesn't know")
         XCTAssertFalse(handle.usable(by: try app.voiceConfiguration().get(), at: handle.endedAt), "Another model can't resume the old session")
+        app.settings.voiceModel = "gemini-live-1"
         app.settings.voice.provider = .vertex
-        XCTAssertEqual(try app.voiceConfiguration().get().model, GeminiLive.model)
+        XCTAssertEqual(try app.voiceConfiguration().get().model, "gemini-3.8-live", "Vertex AI doesn't serve Gemini Live 1")
     }
 
     /// Settings › Voice offers a model because Google accepts the app's setup and a silent note for it, whatever it is

@@ -8,8 +8,8 @@ import Foundation
 // 2026-10-20) and from field notes of a voice app that ran this protocol
 // for weeks:
 //
-// - `gemini-3.8-live` accepts only the AUDIO response modality (TEXT closes
-//   the socket with 1007); the text side comes from the transcriptions.
+// - The live models get only the AUDIO response modality (on `gemini-3.8-live`
+//   TEXT closes the socket with 1007); the text side comes from the transcriptions.
 // - Native-audio models pick the language themselves: no language code.
 // - A function response's `scheduling` is documented inside `response`; the
 //   API's FunctionResponse also has it as a sibling field. Both were seen to
@@ -61,7 +61,10 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral, Ex
 }
 
 enum GeminiLive {
-    static let model = "gemini-3.8-live"
+    /// The app's own model on AI Studio.
+    static let model = "gemini-live-1"
+    /// The app's own model on Vertex AI, which doesn't serve `gemini-live-1` (docs checked 2026-12-28).
+    static let vertexModel = "gemini-3.8-live"
     static let inputSampleRate = Int(VoiceAudioFormat.captureRate)
     static let outputSampleRate = Int(VoiceAudioFormat.playbackRate)
     static let inputMimeType = "audio/pcm;rate=16000"
@@ -102,6 +105,9 @@ enum GeminiLive {
                     : "projects/\(project)/locations/\(location)/publishers/google/models/\(bare)"
             }
         }
+
+        /// The model a session uses when the user picked none.
+        var defaultModel: String { isVertex ? GeminiLive.vertexModel : GeminiLive.model }
 
         var isVertex: Bool {
             if case .vertex = self { return true }
@@ -209,14 +215,14 @@ enum GeminiLive {
 
         init(
             endpoint: Endpoint,
-            model: String = GeminiLive.model,
+            model: String? = nil,
             voice: String?,
             instructions: String,
             functions: [FunctionDeclaration],
             vocabulary: [String] = [],
             resumptionHandle: String?
         ) {
-            self.model = endpoint.modelName(model)
+            self.model = endpoint.modelName(model ?? endpoint.defaultModel)
             let voice = voice?.trimmingCharacters(in: .whitespaces) ?? ""
             generationConfig = GenerationConfig(
                 speechConfig: voice.isEmpty ? nil : SpeechConfig(voiceConfig: .init(prebuiltVoiceConfig: .init(voiceName: voice)))

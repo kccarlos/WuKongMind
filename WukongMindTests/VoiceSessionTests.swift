@@ -41,7 +41,7 @@ final class VoiceSessionTests: XCTestCase {
         let session = try await started()
         XCTAssertEqual(transports.count, 1)
         XCTAssertEqual(transports[0].requests.first?.value(forHTTPHeaderField: "x-goog-api-key"), "test-key")
-        XCTAssertEqual(transports[0].messages.first, .setup(model: "models/gemini-3.8-live", handle: nil))
+        XCTAssertEqual(transports[0].messages.first, .setup(model: "models/gemini-live-1", handle: nil))
         XCTAssertEqual(session.state, .listening)
         await settle()
         let notes = transports[0].messages.compactMap(\.noteText).joined(separator: "\n")
@@ -891,7 +891,7 @@ final class VoiceSessionTests: XCTestCase {
         try await waitForTransports(2)
         XCTAssertEqual(transports.count, 2)
         XCTAssertTrue(transports[0].closed, "Close before resume: AI Studio allows one connection")
-        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-3.8-live", handle: "h-1"))
+        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-live-1", handle: "h-1"))
         session.receive(frame(#"{"setupComplete":{}}"#))
         let notes = transports[1].messages.compactMap(\.noteText)
         XCTAssertTrue(notes.first?.contains("opened the topic") ?? false, "The whole context again: \(notes)")
@@ -907,7 +907,7 @@ final class VoiceSessionTests: XCTestCase {
         session.tick()
         try await waitForTransports(2)
         XCTAssertEqual(transports.count, 2)
-        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-3.8-live", handle: nil), "A fresh session")
+        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-live-1", handle: nil), "A fresh session")
         XCTAssertTrue(transports[0].closed)
         session.receive(frame(#"{"setupComplete":{}}"#))
         XCTAssertNil(session.handleForReconnect(.goAway))
@@ -948,7 +948,7 @@ final class VoiceSessionTests: XCTestCase {
         session.receive(frame(#"{"sessionResumptionUpdate":{"newHandle":"h-1","resumable":true}}"#))
         transports[0].drop(LiveClose(code: 1008, reason: "Requested entity was not found."))
         try await waitForTransports(2)
-        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-3.8-live", handle: nil))
+        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-live-1", handle: nil))
         session.receive(frame(#"{"setupComplete":{}}"#))
 
         let refused = makeSession()
@@ -976,7 +976,7 @@ final class VoiceSessionTests: XCTestCase {
         session.tick()
         try await waitForTransports(2)
         XCTAssertEqual(transports.count, 2)
-        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-3.8-live", handle: "h-1"))
+        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-live-1", handle: "h-1"))
     }
 
     func testNoiseWithoutWordsIsNoStall() async throws {
@@ -1047,7 +1047,7 @@ final class VoiceSessionTests: XCTestCase {
         clock.advance(60)
         let second = makeSession()
         await second.start(resuming: resumption)
-        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-3.8-live", handle: "h-1"))
+        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-live-1", handle: "h-1"))
         second.receive(frame(#"{"setupComplete":{}}"#))
         await settle()
         let notes = transports[1].messages.compactMap(\.noteText).joined(separator: "\n")
@@ -1059,23 +1059,23 @@ final class VoiceSessionTests: XCTestCase {
         clock.advance(VoiceSession.Resumption.window)
         let third = makeSession()
         await third.start(resuming: resumption)
-        XCTAssertEqual(transports[2].messages.first, .setup(model: "models/gemini-3.8-live", handle: nil))
+        XCTAssertEqual(transports[2].messages.first, .setup(model: "models/gemini-live-1", handle: nil))
         // Another key or endpoint never takes the handle either.
         XCTAssertFalse(resumption.usable(by: .init(endpoint: .aiStudio, apiKey: "other"), at: resumption.endedAt))
     }
 
     /// The handle an idle close leaves belongs to the model of that session.
     func testIdleCloseHandleIsOnlyForTheSameModel() async throws {
-        let session = makeSession(model: "gemini-live-1")
+        let session = makeSession(model: "gemini-3.8-live")
         await session.start()
-        XCTAssertEqual(transports[0].messages.first, .setup(model: "models/gemini-live-1", handle: nil))
+        XCTAssertEqual(transports[0].messages.first, .setup(model: "models/gemini-3.8-live", handle: nil))
         session.receive(frame(#"{"setupComplete":{}}"#))
         session.receive(frame(#"{"sessionResumptionUpdate":{"newHandle":"h-1","resumable":true}}"#))
         clock.advance(VoiceSettings.defaultIdleTimeout + 1)
         session.tick()
         let resumption = try XCTUnwrap(session.resumption)
         let key = "test-key"
-        XCTAssertTrue(resumption.usable(by: .init(endpoint: .aiStudio, apiKey: key, model: "gemini-live-1"), at: resumption.endedAt))
+        XCTAssertTrue(resumption.usable(by: .init(endpoint: .aiStudio, apiKey: key, model: "gemini-3.8-live"), at: resumption.endedAt))
         XCTAssertFalse(resumption.usable(by: .init(endpoint: .aiStudio, apiKey: key), at: resumption.endedAt))
     }
 
@@ -1323,7 +1323,7 @@ final class VoiceSessionTests: XCTestCase {
         try await waitForTransports(2)
         XCTAssertFalse(session.isParked)
         await settle()
-        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-3.8-live", handle: "h-1"))
+        XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-live-1", handle: "h-1"))
         session.receive(frame(#"{"setupComplete":{}}"#))
         XCTAssertEqual(session.state, .listening)
         session.tick()
@@ -1462,7 +1462,7 @@ final class VoiceSessionTests: XCTestCase {
         session.setPausedForTyping(false)
         try await waitForTransports(2)
         try await waitUntil { !self.sent().isEmpty }
-        XCTAssertEqual(sent().first, .setup(model: "models/gemini-3.8-live", handle: "h-1"))
+        XCTAssertEqual(sent().first, .setup(model: "models/gemini-live-1", handle: "h-1"))
         session.receive(frame(#"{"setupComplete":{}}"#))
         XCTAssertEqual(briefing(kinds: ["agent answer"])?["answer"] as? String, "Two boxes.")
         session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
@@ -1949,7 +1949,7 @@ final class VoiceSessionTests: XCTestCase {
             chosenEndpoint = .aiStudio; chosenKey = studioKey; endpointNote += "aiStudio (GEMINI_LIVE_KEY)"
         }
         let endpoint = try XCTUnwrap(chosenEndpoint)
-        print("[LIVE-VOICE] model=\(GeminiLive.model) endpoint=\(endpointNote)")
+        print("[LIVE-VOICE] model=\(endpoint.defaultModel) endpoint=\(endpointNote)")
 
         let app = makeStubbedApp()
         app.recordVisit(siteURL: "https://forum.example", kind: .discourse, name: "Home Lab Talk", iconURL: nil)
@@ -2209,7 +2209,7 @@ final class VoiceSessionTests: XCTestCase {
     private func makeSession(
         endpoint: GeminiLive.Endpoint = .aiStudio,
         key: String = "test-key",
-        model: String = GeminiLive.model,
+        model: String? = nil,
         settings: VoiceSettings = VoiceSettings(),
         usage: VoiceUsageStore? = nil
     ) -> VoiceSession {
