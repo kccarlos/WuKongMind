@@ -112,6 +112,8 @@ final class VoiceDeveloperLog {
         /// The entry that the next words of the user, or of the model, belong to.
         @ObservationIgnored fileprivate var growing: [Entry.Kind: UUID] = [:]
         @ObservationIgnored fileprivate(set) var turns: [Turn] = []
+        /// The picture tokens in the model's context when Google last said.
+        @ObservationIgnored fileprivate var pictureTokens = 0
 
         fileprivate init(chat: UUID?) { self.chat = chat }
     }
@@ -134,6 +136,7 @@ final class VoiceDeveloperLog {
             case heard, said, toolCall
             /// The app, not the voice model, gave the user's words to the Agent.
             case handedOver
+            case picture, pictureHeldBack
         }
         let id = UUID()
         let at = Date()
@@ -141,6 +144,12 @@ final class VoiceDeveloperLog {
         fileprivate(set) var text: String
         /// The tool call it belongs to.
         var call: UUID?
+        /// The picture of the page that was sent.
+        fileprivate(set) var picture: VoicePicture?
+        /// What Google counted for it.
+        fileprivate(set) var pictureTokens: Int?
+        /// Why none was sent.
+        fileprivate(set) var heldBack: VoicePictureHeldBack?
     }
 
     struct Field: Equatable {
@@ -247,7 +256,15 @@ final class VoiceDeveloperLog {
             conversation.growing = [:]
             subject = nil
             opening = .nothing
+            if setup.sessionResumption.handle == nil { conversation.pictureTokens = 0 }
             add(setup.sessionResumption.handle != nil ? .resumed : isFirst ? .connected : .restarted, "")
+        case .picture(let picture):
+            add(.picture, "")
+            let entries = conversation().entries
+            var kept = picture
+            // It names the page's address, which may hold a key. The row shows only the size.
+            kept.look = VoicePicture.Look()
+            conversation().entries[entries.count - 1].picture = kept
         case .text(let text):
             opening = nil
             add(.typed, text)
@@ -284,8 +301,26 @@ final class VoiceDeveloperLog {
         }
         if let heard = message.inputTranscription { append(heard.text, to: .heard) }
         if let said = message.outputTranscription { append(said.text, to: .said) }
+        if let tokens = message.usage?.pictureTokens { counted(tokens) }
         for id in message.cancelledCalls { lose(.cancelled) { $0.callID == id } }
         if message.turnComplete { current?.growing = [:] }
+    }
+
+    /// No picture went out at the start of this spoken turn.
+    func heldPictureBack(_ reason: VoicePictureHeldBack) {
+        guard isRecording else { return }
+        add(.pictureHeldBack, "")
+        let entries = conversation().entries
+        conversation().entries[entries.count - 1].heldBack = reason
+    }
+
+    /// Google counts all pictures in the context together: what is new belongs to the last one.
+    private func counted(_ tokens: Int) {
+        guard let current else { return }
+        let new = tokens - current.pictureTokens
+        current.pictureTokens = tokens
+        guard new > 0, let index = current.entries.lastIndex(where: { $0.kind == .picture }), current.entries[index].pictureTokens == nil else { return }
+        current.entries[index].pictureTokens = new
     }
 
     func called(_ call: GeminiLive.FunctionCall, heldBack: Call.HeldBack?) {

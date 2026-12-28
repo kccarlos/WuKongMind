@@ -147,6 +147,8 @@ enum SyncSettings {
         // Voice spends credits on this device.
         "voiceEnabled",
         "voiceConsent",
+        "voiceShowsPage",
+        "voicePictureConsent",
         // Spotlight and Siri suggestions live on this device: its own index
         // and its own donated activities.
         "spotlightEnabled",

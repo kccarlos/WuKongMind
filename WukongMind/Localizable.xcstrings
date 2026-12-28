@@ -2343,6 +2343,23 @@
         }
       }
     },
+    "A part of the page can’t be checked, such as a frame from another site." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页有一部分无法检查，例如来自其他网站的内嵌框架。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網頁有一部分無法檢查，例如來自其他網站的內嵌框架。"
+          }
+        }
+      }
+    },
     "A regular-expression @include can’t be used." : {
       "comment" : "Explanation in Not supported here when a script uses a regex @include rule",
       "localizations" : {
@@ -2356,6 +2373,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不支援正規表示式形式的 @include。"
+          }
+        }
+      }
+    },
+    "A screen of WukongMind was in front of the page." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页前面有WukongMind自己的页面。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網頁前面有WukongMind自己的頁面。"
           }
         }
       }
@@ -30462,6 +30496,23 @@
         }
       }
     },
+    "Home was on screen." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当时显示的是首页。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當時顯示的是首頁。"
+          }
+        }
+      }
+    },
     "https://*.example.org/*" : {
       "shouldTranslate" : false
     },
@@ -30832,6 +30883,23 @@
         }
       }
     },
+    "One of your saved keys is on the page." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页上有你保存的密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網頁上有你儲存的金鑰。"
+          }
+        }
+      }
+    },
     "Page prompt" : {
       "comment" : "Tool row second line under Handed to you: a question the page asked in a prompt dialog",
       "localizations" : {
@@ -30913,6 +30981,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "權限"
+          }
+        }
+      }
+    },
+    "Picture of the page" : {
+      "comment" : "Voice model log: kind of entry, a picture sent to the model when the user began to speak",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網頁圖片"
+          }
+        }
+      }
+    },
+    "Pictures were switched off." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图片功能已关闭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圖片功能已關閉。"
           }
         }
       }
@@ -31019,6 +31121,23 @@
         }
       }
     },
+    "Used from the next conversation. In developer mode, the voice model’s log shows each picture, or why there was none." : {
+      "comment" : "Settings › Voice: below the trial toggle that shows voice the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从下一次对话开始生效。在开发者模式下，语音模型的记录会显示每张图片，或没有图片的原因。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從下一次對話開始生效。在開發者模式下，語音模型的記錄會顯示每張圖片，或沒有圖片的原因。"
+          }
+        }
+      }
+    },
     "Verification code" : {
       "comment" : "Tool row second line under Handed to you: a verification code step",
       "localizations" : {
@@ -31053,6 +31172,23 @@
         }
       }
     },
+    "Voice was connecting." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音当时正在连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語音當時正在連線。"
+          }
+        }
+      }
+    },
     "Waiting for you" : {
       "comment" : "Agent status line while a step is handed to the person (Your step)",
       "localizations" : {
@@ -31066,6 +31202,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等你操作"
+          }
+        }
+      }
+    },
+    "When you start to speak, a picture of the part of the page you see goes to Google.\n\nNever sent: a page with a password, code or card field, payment and sign-in pages, Home, Settings and permission screens. If WukongMind can’t be sure, it sends none." : {
+      "comment" : "Settings › Voice: the question before pictures of the page are sent to Google",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你开始说话时，你看到的那部分网页会以图片发给 Google。\n\n绝不发送：有密码、验证码或银行卡输入框的网页，付款页和登录页，首页、设置和授权页面。WukongMind不能确定时，就不发送。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你開始說話時，你看到的那部分網頁會以圖片傳給 Google。\n\n絕不傳送：有密碼、驗證碼或信用卡輸入框的網頁，付款頁和登入頁，首頁、設定和授權頁面。WukongMind不能確定時，就不傳送。"
           }
         }
       }
@@ -31240,6 +31393,40 @@
         }
       }
     },
+    "You had finished speaking before the picture was ready." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图片准备好之前你已经说完了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圖片準備好之前你已經說完了。"
+          }
+        }
+      }
+    },
+    "You were typing." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你当时在打字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你當時在打字。"
+          }
+        }
+      }
+    },
     "%@ is a different site and will receive:" : {
       "comment" : "Cross-site card line above the preview; the argument is the receiving host",
       "localizations" : {
@@ -31253,6 +31440,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 是另一個網站,將收到:"
+          }
+        }
+      }
+    },
+    "%lld tokens, counted by Google" : {
+      "comment" : "Voice model log: what a picture of the page cost; the placeholder is a number",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个 token（Google 统计）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個 token（Google 統計）"
           }
         }
       }
@@ -31287,6 +31491,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本次任務中允許傳送到 %@"
+          }
+        }
+      }
+    },
+    "Allow pictures" : {
+      "comment" : "Settings › Voice: agrees that pictures of the page are sent to Google",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许发送图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許傳送圖片"
           }
         }
       }
@@ -31509,6 +31730,23 @@
         }
       }
     },
+    "No picture sent" : {
+      "comment" : "Voice model log: kind of entry; the reason follows",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有发送图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有傳送圖片"
+          }
+        }
+      }
+    },
     "No scripts are on." : {
       "comment" : "Scripts page: the On filter has no scripts",
       "localizations" : {
@@ -31577,6 +31815,23 @@
         }
       }
     },
+    "Show voice the page?" : {
+      "comment" : "Settings › Voice: title of the question before pictures of the page are sent to Google",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让语音看到网页？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓語音看到網頁？"
+          }
+        }
+      }
+    },
     "Last %lld" : {
       "comment" : "Keep old versions option; the placeholder is 50, 20 or 10",
       "localizations" : {
@@ -31624,6 +31879,193 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前版本和你匯入時的原版一律保留。此設定僅用於這部裝置。"
+          }
+        }
+      }
+    },
+    "The last picture was less than 5 seconds ago." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "距离上一张图片不到 5 秒。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "距離上一張圖片不到 5 秒。"
+          }
+        }
+      }
+    },
+    "The microphone was off." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麦克风当时关着。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麥克風當時關著。"
+          }
+        }
+      }
+    },
+    "The page changed while the picture was taken." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截图时网页发生了变化。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截圖時網頁發生了變化。"
+          }
+        }
+      }
+    },
+    "The page couldn’t be checked or pictured." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法检查网页或截图。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法檢查網頁或截圖。"
+          }
+        }
+      }
+    },
+    "The page has a field for a password, code, card or other secret." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页上有密码、验证码、银行卡或其他机密内容的输入框。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網頁上有密碼、驗證碼、信用卡或其他機密內容的輸入框。"
+          }
+        }
+      }
+    },
+    "The page looks the same as in the last picture." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页看起来和上一张图片一样。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網頁看起來和上一張圖片一樣。"
+          }
+        }
+      }
+    },
+    "This conversation began before pictures were switched on." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这次对话在打开图片功能之前就开始了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這次對話在開啟圖片功能之前就開始了。"
+          }
+        }
+      }
+    },
+    "This is a payment page." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是付款页。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是付款頁。"
+          }
+        }
+      }
+    },
+    "This is a sign-in or permission page." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是登录页或授权页。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是登入頁或授權頁。"
+          }
+        }
+      }
+    },
+    "This is not a web page." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这不是网页。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這不是網頁。"
+          }
+        }
+      }
+    },
+    "Trial: show voice the page" : {
+      "comment" : "Settings › Voice toggle: the voice model gets a picture of the web page when the user starts to speak",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "试验：让语音看到网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試驗：讓語音看到網頁"
           }
         }
       }
@@ -31760,6 +32202,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有允許使用麥克風。"
+          }
+        }
+      }
+    },
+    "WukongMind was asking you to confirm something." : {
+      "comment" : "Voice model log: why no picture of the page was sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WukongMind当时在请你确认一件事。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WukongMind當時在請你確認一件事。"
           }
         }
       }

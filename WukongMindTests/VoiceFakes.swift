@@ -72,6 +72,7 @@ enum VoiceSent: Equatable {
     case setup(model: String, handle: String?)
     case audio(Int)
     case audioStreamEnd
+    case picture(Int)
     case note(String)
     case turn(String)
     case toolResponse(id: String, name: String, scheduling: String?)
@@ -87,6 +88,8 @@ enum VoiceSent: Equatable {
         } else if let input = object["realtimeInput"] as? [String: Any] {
             if let audio = input["audio"] as? [String: Any], let data = audio["data"] as? String {
                 self = .audio(Data(base64Encoded: data)?.count ?? 0)
+            } else if let video = input["video"] as? [String: Any], let data = video["data"] as? String {
+                self = .picture(Data(base64Encoded: data)?.count ?? 0)
             } else {
                 self = .audioStreamEnd
             }

@@ -225,6 +225,16 @@ final class VoiceSession: ObservableObject {
     var secrets: () -> [String] = { [] }
     /// Developer mode: told of every message as it goes out and comes in. It only listens.
     var developerLog: VoiceDeveloperLog?
+    /// Trial: one picture of the page when the user starts to speak.
+    private(set) lazy var pictures = VoicePictures(
+        now: { [clock] in clock.now },
+        // No `??` here: "no reason" (nil) would become one.
+        rule: { [weak self] in
+            guard let self else { return .turnOver }
+            return self.pictureRule
+        },
+        send: { [weak self] in self?.send(.picture($0)) }, log: { [weak self] in self?.developerLog }
+    )
 
     let configuration: Configuration
     var timing = Timing()
@@ -470,6 +480,7 @@ final class VoiceSession: ObservableObject {
 
     private func finish(_ final: State) {
         confirmation?.handle(.hearingLost)
+        pictures.endTurn()
         commitTranscripts()
         earlySpeech = []
         recordUsage()
@@ -505,6 +516,7 @@ final class VoiceSession: ObservableObject {
         earlySpeech = []
         unanswered = UnansweredSpeech()
         // Mute means send nothing; end the user's turn now if one is open.
+        pictures.endTurn(.muted)
         comfortNoise = nil
         if sentAudioThisTurn {
             send(.audioStreamEnd)
@@ -586,6 +598,7 @@ final class VoiceSession: ObservableObject {
             resumptionHandle = nil
             (chatLines, chatLinesKept, goesOnAfterRest) = ([], [], false)
         }
+        pictures.connects(resuming: handle != nil)
         send(.setup(setup(handle: handle)))
         let frames = transport.frames
         Task { @MainActor [weak self] in
@@ -607,12 +620,14 @@ final class VoiceSession: ObservableObject {
             voice: configuration.settings.voiceName,
             instructions: VoiceInstructions.system(
                 answerLength: configuration.settings.answerLength,
-                eyesFree: eyesFree
+                eyesFree: eyesFree,
+                showsPage: pictures.isPrepared
             ),
             // Declared once per fresh session; a resume sends the same list (the server keeps the old one anyway).
             functions: handle == nil || tools.declaredNames == nil ? tools.declare() : tools.declarations,
             vocabulary: Self.vocabulary(page: page, title: navigator?.pageTitle, secrets: secrets()),
-            resumptionHandle: handle
+            resumptionHandle: handle,
+            showsPage: pictures.isPrepared
         )
     }
 
@@ -715,6 +730,7 @@ final class VoiceSession: ObservableObject {
 
     private func resetTurn() {
         developerLog?.microphone(isOpen: false)
+        pictures.endTurn(.connecting)
         commitTranscripts()
         developerLog?.forgetSpeech()
         modelSpeaking = false
@@ -793,7 +809,10 @@ final class VoiceSession: ObservableObject {
         if first, let page = navigator?.pageContext { pageChanged(page) }
         state = .listening
         flushBriefings()
+        let spokeBefore = !earlySpeech.isEmpty
         sendEarlySpeech()
+        // They began to speak while it connected.
+        if gateOpen { pictures.speechBegan() } else if spokeBefore { pictures.holdBack(.connecting) }
         if let turn = pendingTurn {
             pendingTurn = nil
             flushNotesBeforeUserTurn()
@@ -819,6 +838,7 @@ final class VoiceSession: ObservableObject {
         resumptionHandle = handle
         // One from before a finished turn may be older than the chat note; then the note goes out again after a rest.
         if turnCompleteCount > turnsBeforeChat { chatLinesKept = chatLines }
+        pictures.handleArrived()
     }
 
     private func goAwayReceived(timeLeft: TimeInterval) {
@@ -857,6 +877,7 @@ final class VoiceSession: ObservableObject {
     }
 
     private func modelOutput(at now: Date) {
+        if !gateOpen, heardThisTurn { pictures.endTurn() }
         if modelTurnAt == nil {
             modelTurnAt = Date()
             turnIsBriefing = isBriefed(at: now)
@@ -902,6 +923,7 @@ final class VoiceSession: ObservableObject {
     private func turnCompleted() {
         commitTranscripts()
         turnCompleteCount += 1
+        pictures.answered()
         heardThisTurn = false
         modelSpeaking = false
         suppressingModelTurn = false
@@ -924,6 +946,7 @@ final class VoiceSession: ObservableObject {
         // The user's words come before the tool's effect (a hand-off run); the
         // model's speech is one reply, committed at the turn's end.
         commitUser()
+        if !gateOpen, heardThisTurn { pictures.endTurn() }
         if turnCallAt == nil { turnCallAt = Date() }
         let now = clock.now
         lastActivityAt = now
@@ -1432,8 +1455,19 @@ final class VoiceSession: ObservableObject {
             }
         } else if sentAudioThisTurn, !isMuted {
             comfortNoise = (now, 0)
+        } else {
+            pictures.endTurn()
         }
         updateState()
+        if open { pictures.speechBegan() }
+    }
+
+    /// Why no picture may go out now.
+    private var pictureRule: VoicePictureHeldBack? {
+        if isPausedForTyping { return .typing }
+        if isMuted { return .muted }
+        if isConfirming { return .confirming }
+        return isParked || !setupDone || isReconnecting || !state.isActive ? .connecting : nil
     }
 
     /// Comfort-noise frames due by now, then `audioStreamEnd`.
@@ -1450,6 +1484,7 @@ final class VoiceSession: ObservableObject {
             comfortNoise = nil
             send(.audioStreamEnd)
             sentAudioThisTurn = false
+            pictures.endTurn()
             if heardThisTurn { awaitingReplySince = now }
         } else {
             comfortNoise = (noise.start, sent)

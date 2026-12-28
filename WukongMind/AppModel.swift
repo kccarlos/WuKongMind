@@ -1203,6 +1203,8 @@ final class AppModel: ObservableObject {
             } else {
                 settings.voiceConsent[VoiceConsent.key(.aiStudio)] = Date()
             }
+            settings.voiceShowsPage = VoiceDebug.showsPage
+            settings.voicePictureConsent = VoiceDebug.showsPage ? Date() : nil
         }
         #endif
         // Launch: what grew while the app ran last (and data from before

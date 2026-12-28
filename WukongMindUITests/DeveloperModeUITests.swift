@@ -236,4 +236,53 @@ final class DeveloperModeUITests: DCUITestCase {
         XCTAssertTrue(any(app, "agentVoiceUser").exists)
         XCTAssertFalse(app.buttons["agentVoiceWrong"].exists)
     }
+
+    /// Trial: the switch asks once, and the log shows the picture that went out when the user began to speak.
+    func testTheTrialAsksBeforeItShowsVoiceThePage() throws {
+        let app = launch([
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-dc-sample", "-dc-voice-fake", "-dc-show-settings", "voice"
+        ], orientation: isPhone ? .portrait : .landscapeLeft)
+        let toggle = app.switches["voiceShowsPage"].firstMatch
+        XCTAssertTrue(reveal(toggle, in: app), "The trial switch is missing.")
+        XCTAssertEqual(toggle.value as? String, "0", "It is off by default.")
+        let question = app.alerts["Show voice the page?"]
+        func flip() { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+        captureIfRequested("picture-switch-off")
+        flip()
+        XCTAssertTrue(question.waitForExistence(timeout: 5), "It did not ask.")
+        captureIfRequested("picture-question")
+        question.buttons["Cancel"].tap()
+        XCTAssertTrue(waitForGone(question, timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0", "Without a yes it stays off.")
+        flip()
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        question.buttons["Allow pictures"].tap()
+        XCTAssertTrue(wait(timeout: 5) { toggle.value as? String == "1" })
+        captureIfRequested("picture-switch-on")
+    }
+
+    func testTheVoiceModelsLogShowsThePictureOfThePage() throws {
+        let app = try launchVoice(developer: true, extra: ["-dc-voice-fake-speaks", "-dc-voice-shows-page"])
+        let knows = any(app, "voiceDevKnows")
+        for _ in 0..<8 where !knows.isHittable { any(app, "agentScroll").swipeDown() }
+        XCTAssertTrue(waitForHittable(knows, timeout: 5))
+        knows.tap()
+        let log = any(app, "voiceDevLog"), picture = any(app, "voiceDevEntry-picture")
+        XCTAssertTrue(log.waitForExistence(timeout: 10))
+        let heldBack = any(app, "voiceDevEntry-pictureHeldBack")
+        var reason = "no row of either kind"
+        for _ in 0..<8 where !picture.isHittable {
+            if heldBack.exists { reason = heldBack.label }
+            log.swipeUp()
+        }
+        XCTAssertTrue(picture.isHittable, "No picture in the log: \(reason)")
+        XCTAssertTrue(picture.label.contains("Picture of the page"), picture.label)
+        log.swipeUp()
+        XCTAssertTrue(waitForHittable(picture, timeout: 5))
+        captureIfRequested("picture-log")
+        let height = picture.frame.height
+        picture.tap()
+        XCTAssertTrue(wait(timeout: 5) { picture.frame.height > height * 1.5 }, "A tap did not open it large.")
+        captureIfRequested("picture-log-open")
+    }
 }

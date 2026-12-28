@@ -178,6 +178,9 @@ struct AppSettings: Codable, Equatable {
     var aiConsent: [String: AIConsentDecision] = [:]
     /// Live voice consent dates by `VoiceConsent.key`. Kept on this device.
     var voiceConsent: [String: Date] = [:]
+    /// Trial: the voice model gets a picture of the page when the person starts to speak, and when they agreed to that.
+    var voiceShowsPage = false
+    var voicePictureConsent: Date?
     /// Read aloud speech settings (WukongMind/Podcast).
     var podcast = PodcastSettings()
     /// The language summaries and posts are translated into
@@ -241,6 +244,8 @@ struct AppSettings: Codable, Equatable {
         case voiceModel
         case aiConsent
         case voiceConsent
+        case voiceShowsPage
+        case voicePictureConsent
         case podcast
         case readingLanguage
         case suggestions
@@ -352,6 +357,8 @@ struct AppSettings: Codable, Equatable {
         voiceModel = try container.decodeIfPresent(String.self, forKey: .voiceModel) ?? ""
         aiConsent = try container.decodeIfPresent([String: AIConsentDecision].self, forKey: .aiConsent) ?? [:]
         voiceConsent = try container.decodeIfPresent([String: Date].self, forKey: .voiceConsent) ?? [:]
+        voiceShowsPage = try container.decodeIfPresent(Bool.self, forKey: .voiceShowsPage) ?? false
+        voicePictureConsent = try container.decodeIfPresent(Date.self, forKey: .voicePictureConsent)
         podcast = try container.decodeIfPresent(PodcastSettings.self, forKey: .podcast) ?? PodcastSettings()
         readingLanguage = try container.decodeIfPresent(String.self, forKey: .readingLanguage) ?? ""
         // An unreadable list loses only the list, not every setting.

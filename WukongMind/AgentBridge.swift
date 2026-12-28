@@ -591,7 +591,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         return webView.scrollView.contentOffset.y
     }
 
-    private func takeViewportSnapshot(of webView: WKWebView, timeout: TimeInterval) async throws -> UIImage {
+    func takeViewportSnapshot(of webView: WKWebView, timeout: TimeInterval) async throws -> UIImage {
         try Task.checkCancellation()
         let config = WKSnapshotConfiguration()
         config.afterScreenUpdates = true
@@ -664,17 +664,23 @@ final class AgentBridge: NSObject, AgentPageDriving {
     }
 
     private nonisolated static func encodeJPEG(_ image: UIImage) throws -> AgentImage {
+        let jpeg = try Self.jpeg(image, maxWidth: maxScreenshotPixelWidth, maxHeight: maxScreenshotPixelHeight).data
+        return AgentImage(mediaType: "image/jpeg", data: jpeg.base64EncodedString())
+    }
+
+    /// The image, made smaller where it is larger than the limits. Runs off the main thread.
+    nonisolated static func jpeg(_ image: UIImage, maxWidth: Int, maxHeight: Int) throws -> (data: Data, width: Int, height: Int) {
         dispatchPrecondition(condition: .notOnQueue(.main))
         let pixelWidth = image.cgImage?.width ?? max(1, Int((image.size.width * image.scale).rounded()))
         let pixelHeight = image.cgImage?.height ?? max(1, Int((image.size.height * image.scale).rounded()))
         let targetImage: UIImage
-        if pixelWidth > maxScreenshotPixelWidth || pixelHeight > maxScreenshotPixelHeight {
+        if pixelWidth > maxWidth || pixelHeight > maxHeight {
             let scale = min(
-                CGFloat(maxScreenshotPixelWidth) / CGFloat(max(1, pixelWidth)),
-                CGFloat(maxScreenshotPixelHeight) / CGFloat(max(1, pixelHeight))
+                CGFloat(maxWidth) / CGFloat(max(1, pixelWidth)),
+                CGFloat(maxHeight) / CGFloat(max(1, pixelHeight))
             )
-            let outWidth = min(CGFloat(maxScreenshotPixelWidth), max(1, (CGFloat(pixelWidth) * scale).rounded()))
-            let outHeight = min(CGFloat(maxScreenshotPixelHeight), max(1, (CGFloat(pixelHeight) * scale).rounded()))
+            let outWidth = min(CGFloat(maxWidth), max(1, (CGFloat(pixelWidth) * scale).rounded()))
+            let outHeight = min(CGFloat(maxHeight), max(1, (CGFloat(pixelHeight) * scale).rounded()))
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1.0
             format.opaque = true
@@ -690,7 +696,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
         guard let jpeg = targetImage.jpegData(compressionQuality: screenshotJPEGQuality) else {
             throw AgentBridgeError.screenshotFailed("Failed to encode screenshot as JPEG.")
         }
-        return AgentImage(mediaType: "image/jpeg", data: jpeg.base64EncodedString())
+        let size = targetImage.cgImage.map { ($0.width, $0.height) } ?? (pixelWidth, pixelHeight)
+        return (jpeg, size.0, size.1)
     }
 
     // MARK: - Page feedback and navigation

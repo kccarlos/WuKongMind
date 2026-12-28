@@ -83,6 +83,8 @@ extension AppModel {
         if voiceProvider == provider || voice.isActive {
             voice.end()
         }
+        settings.voiceShowsPage = false
+        settings.voicePictureConsent = nil
         // Allowed again later, voice starts a new conversation.
         voice.endRest()
         save()

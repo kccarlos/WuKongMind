@@ -133,6 +133,11 @@ enum YourStep {
         paymentURL.test(text) ? .payment : consentURL.test(text) ? .permission : nil
     }
 
+    /// The page at `address` is a checkout, consent or sign-in page.
+    static func pageStep(at address: String) -> YourStepKind? {
+        urlStep(address) ?? (loginURL.test(address) ? .password : nil)
+    }
+
     /// What a button, link or form in `target` would do: pay, consent, or lead to a checkout, consent or sign-in page.
     private static func triggerStep(_ target: String) -> YourStepKind? {
         let consent = consentWords.test(target) || agreeWords.test(target)

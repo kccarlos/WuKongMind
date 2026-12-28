@@ -324,6 +324,7 @@ extension AppModel: VoiceNavigator {
             followTurns(clock: clock, voiceModel: configuration.model)
             session.developerLog = voiceLog
             session.secrets = voiceLog.secrets
+            session.pictures.eyes = AppPageEyes(app: self)
             session.tools.registryBuilder = { [weak self] browse in
                 self?.voiceToolRegistry(browse: browse) ?? ToolRegistry(tools: ToolRegistry.browseTools(browse: browse))
             }

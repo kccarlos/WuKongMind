@@ -161,6 +161,8 @@ enum GeminiLive {
         struct GenerationConfig: Encodable, Equatable {
             var responseModalities = ["AUDIO"]
             var speechConfig: SpeechConfig?
+            /// Only with pictures of the page: at the default a picture is too coarse to read.
+            var mediaResolution: String?
         }
         struct SpeechConfig: Encodable, Equatable {
             struct VoiceConfig: Encodable, Equatable {
@@ -220,12 +222,14 @@ enum GeminiLive {
             instructions: String,
             functions: [FunctionDeclaration],
             vocabulary: [String] = [],
-            resumptionHandle: String?
+            resumptionHandle: String?,
+            showsPage: Bool = false
         ) {
             self.model = endpoint.modelName(model ?? endpoint.defaultModel)
             let voice = voice?.trimmingCharacters(in: .whitespaces) ?? ""
             generationConfig = GenerationConfig(
-                speechConfig: voice.isEmpty ? nil : SpeechConfig(voiceConfig: .init(prebuiltVoiceConfig: .init(voiceName: voice)))
+                speechConfig: voice.isEmpty ? nil : SpeechConfig(voiceConfig: .init(prebuiltVoiceConfig: .init(voiceName: voice))),
+                mediaResolution: showsPage ? "MEDIA_RESOLUTION_HIGH" : nil
             )
             systemInstruction = Content(parts: [.init(text: instructions)])
             tools = [Tool(functionDeclarations: functions)]
@@ -252,6 +256,8 @@ enum GeminiLive {
         case audio(Data)
         /// The user's audio stream paused: the server flushes its turn.
         case audioStreamEnd
+        /// The page the user sees, as a JPEG (`VoicePagePicture`). Google takes at most one a second.
+        case picture(VoicePicture)
         /// Typed user input (`realtimeInput.text`), answered like speech.
         /// It gets no input transcription back.
         case text(String)
@@ -273,7 +279,7 @@ enum GeminiLive {
                 }
             }
             switch self {
-            case .audio, .audioStreamEnd: return self
+            case .audio, .audioStreamEnd, .picture: return self
             case .text(let text): return .text(clean(text))
             case .content(let text, let turnComplete): return .content(clean(text), turnComplete: turnComplete)
             case .setup(var setup):
@@ -302,6 +308,9 @@ enum GeminiLive {
             data = try encoder.encode(["realtimeInput": ["audio": audio] as JSONValue])
         case .audioStreamEnd:
             data = try encoder.encode(["realtimeInput": ["audioStreamEnd": true] as JSONValue])
+        case .picture(let picture):
+            let video: JSONValue = ["mimeType": "image/jpeg", "data": .string(picture.jpeg.base64EncodedString())]
+            data = try encoder.encode(["realtimeInput": ["video": video] as JSONValue])
         case .text(let text):
             data = try encoder.encode(["realtimeInput": ["text": .string(text)] as JSONValue])
         case .content(let text, let turnComplete):
@@ -343,6 +352,8 @@ enum GeminiLive {
         var promptTokens: Int
         var responseTokens: Int
         var totalTokens: Int
+        /// Of the prompt: the pictures the model still has. Nil when the server does not say.
+        var pictureTokens: Int?
     }
 
     /// One server frame. A frame can carry several parts at once (audio, a
@@ -420,11 +431,15 @@ enum GeminiLive {
             message.resumption = (handle, update["resumable"] == .bool(true))
         }
         if let usage = root["usageMetadata"]?.objectValue {
+            let pictures = (usage["promptTokensDetails"]?.arrayValue ?? []).compactMap(\.objectValue)
+                .filter { ["IMAGE", "VIDEO"].contains($0["modality"]?.stringValue) }
+                .compactMap { $0["tokenCount"]?.intValue }
             message.usage = Usage(
                 promptTokens: usage["promptTokenCount"]?.intValue ?? 0,
                 // Vertex names it `candidatesTokenCount` (seen live 2026-11-15).
                 responseTokens: (usage["responseTokenCount"] ?? usage["candidatesTokenCount"])?.intValue ?? 0,
-                totalTokens: usage["totalTokenCount"]?.intValue ?? 0
+                totalTokens: usage["totalTokenCount"]?.intValue ?? 0,
+                pictureTokens: pictures.isEmpty ? nil : pictures.reduce(0, +)
             )
         }
         return message

@@ -37,6 +37,25 @@ enum VoiceDebug {
         #endif
     }
 
+    /// `-dc-voice-fake-speaks`: with `-dc-voice-fake-hears`, the fake microphone's gate opens for the sentence, as it
+    /// does for real speech.
+    static var speaks: Bool {
+        #if DEBUG
+        AssistantDebug.has("-dc-voice-fake-speaks")
+        #else
+        false
+        #endif
+    }
+
+    /// `-dc-voice-shows-page`: the fake session starts with pictures of the page allowed; without it they are off.
+    static var showsPage: Bool {
+        #if DEBUG
+        AssistantDebug.has("-dc-voice-shows-page")
+        #else
+        false
+        #endif
+    }
+
     /// `-dc-voice-clock`: voice's clock stands still until a UI test moves it on (`SteppedVoiceClock`).
     static var stepsClock: Bool {
         #if DEBUG
@@ -129,7 +148,12 @@ final class ScriptedLiveTransport: LiveTransport {
             reply(resumes ? "Where were we? I'm listening." : "Hi. I'm listening.", after: .milliseconds(700))
             if !Self.hasHeard, let sentence = AssistantDebug.value("-dc-voice-fake-hears") {
                 Self.hasHeard = true
-                hear(sentence, after: .milliseconds(1_200))
+                guard VoiceDebug.speaks else { return hear(sentence, after: .milliseconds(1_200)) }
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(1_200))
+                    await SilentVoiceAudio.speak()
+                    self?.hear(sentence, after: .zero)
+                }
             }
         } else if let typed = (object["realtimeInput"] as? [String: Any])?["text"] as? String {
             reply("You typed: \(typed)", after: .milliseconds(300))
@@ -182,7 +206,22 @@ final class ScriptedLiveTransport: LiveTransport {
 final class SilentVoiceAudio: VoiceAudioIO {
     var isPlaying: Bool { false }
     var headphonesConnected: Bool { false }
-    func start(frame: @escaping @MainActor (Data) -> Void, gate: @escaping @MainActor (Bool) -> Void) async throws {}
+    func start(frame: @escaping @MainActor (Data) -> Void, gate: @escaping @MainActor (Bool) -> Void) async throws {
+        Self.microphone = (frame, gate)
+    }
+
+    private static var microphone: (frame: @MainActor (Data) -> Void, gate: @MainActor (Bool) -> Void)?
+
+    /// Three seconds of silence spoken into the session.
+    static func speak() async {
+        microphone?.gate(true)
+        for _ in 0..<30 {
+            microphone?.frame(Data(count: 3_200))
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        microphone?.gate(false)
+    }
+
     func stop() {}
     func play(_ pcm: Data) {}
     func flushPlayback() {}

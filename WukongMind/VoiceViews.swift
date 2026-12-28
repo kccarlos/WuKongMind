@@ -159,6 +159,7 @@ struct SettingsVoicePage: View {
     /// Loads under way: a changed key starts one while the last still ends.
     @State private var modelLoads = 0
     @State private var modelsError: String?
+    @State private var asksToShowPage = false
 
     private var providers: [VoiceProvider] { app.availableVoiceProviders }
 
@@ -257,6 +258,8 @@ struct SettingsVoicePage: View {
                 Text("He stands on the address bar while you talk and shows what is happening. The words stay without him.", comment: "Settings › Voice: below the Show Wukong toggle")
             }
 
+            showPageSection
+
             Section {
                 Picker("Per session", selection: $app.settings.voice.sessionLimitMinutes) {
                     ForEach(VoiceSettings.sessionLimitChoices, id: \.self) { minutes in
@@ -282,6 +285,43 @@ struct SettingsVoicePage: View {
         .task(id: app.voiceProvider == .aiStudio ? app.settings.configuration(for: .gemini) : nil) {
             if app.voiceProvider == .aiStudio { await loadModels(again: false) }
         }
+    }
+
+    /// Trial, only in the owner's build.
+    private var showPageSection: some View {
+        Section {
+            Toggle(isOn: Binding(
+                get: { app.showsVoiceThePage },
+                set: { on in
+                    if on, app.settings.voicePictureConsent == nil {
+                        asksToShowPage = true
+                    } else {
+                        app.settings.voiceShowsPage = on
+                    }
+                }
+            )) {
+                Text("Trial: show voice the page", comment: "Settings › Voice toggle: the voice model gets a picture of the web page when the user starts to speak")
+            }
+            .tint(DCTheme.goldInk)
+            .accessibilityIdentifier("voiceShowsPage")
+            .alert(
+                Text("Show voice the page?", comment: "Settings › Voice: title of the question before pictures of the page are sent to Google"),
+                isPresented: $asksToShowPage
+            ) {
+                Button {
+                    app.settings.voicePictureConsent = Date()
+                    app.settings.voiceShowsPage = true
+                } label: {
+                    Text("Allow pictures", comment: "Settings › Voice: agrees that pictures of the page are sent to Google")
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("When you start to speak, a picture of the part of the page you see goes to Google.\n\nNever sent: a page with a password, code or card field, payment and sign-in pages, Home, Settings and permission screens. If WukongMind can’t be sure, it sends none.", comment: "Settings › Voice: the question before pictures of the page are sent to Google")
+            }
+        } footer: {
+            Text("Used from the next conversation. In developer mode, the voice model’s log shows each picture, or why there was none.", comment: "Settings › Voice: below the trial toggle that shows voice the page")
+        }
+        .disabled(app.voiceProvider.map { !VoiceConsent.isGranted($0, in: app.settings) } ?? true)
     }
 
     @ViewBuilder private var modelSection: some View {

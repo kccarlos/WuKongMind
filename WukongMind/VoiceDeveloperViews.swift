@@ -284,6 +284,41 @@ enum VoiceLogText {
         case .toolCall: String(localized: "Tool call", comment: "Voice model log: kind of entry")
         case .toolResult: String(localized: "Tool result", comment: "Voice model log: kind of entry")
         case .handedOver: String(localized: "Handed over by the app: the voice model did nothing", comment: "Voice model log: kind of entry, the app gave the user's words to the Agent itself")
+        case .picture: String(localized: "Picture of the page", comment: "Voice model log: kind of entry, a picture sent to the model when the user began to speak")
+        case .pictureHeldBack: String(localized: "No picture sent", comment: "Voice model log: kind of entry; the reason follows")
+        }
+    }
+
+    /// The entry's text; for a picture its size and what Google counted, or why there is none.
+    static func text(_ entry: VoiceDeveloperLog.Entry) -> String {
+        if let reason = entry.heldBack { return why(reason) }
+        guard let picture = entry.picture else { return entry.text }
+        let size = "\(picture.width) × \(picture.height) · \(picture.jpeg.count.formatted(.byteCount(style: .file)))"
+        guard let tokens = entry.pictureTokens else { return size }
+        return size + " · " + String(localized: "\(tokens) tokens, counted by Google", comment: "Voice model log: what a picture of the page cost; the placeholder is a number")
+    }
+
+    static func why(_ reason: VoicePictureHeldBack) -> String {
+        switch reason {
+        case .secretField: String(localized: "The page has a field for a password, code, card or other secret.", comment: "Voice model log: why no picture of the page was sent")
+        case .savedKey: String(localized: "One of your saved keys is on the page.", comment: "Voice model log: why no picture of the page was sent")
+        case .payment: String(localized: "This is a payment page.", comment: "Voice model log: why no picture of the page was sent")
+        case .signIn: String(localized: "This is a sign-in or permission page.", comment: "Voice model log: why no picture of the page was sent")
+        case .notAWebPage: String(localized: "This is not a web page.", comment: "Voice model log: why no picture of the page was sent")
+        case .hiddenPart: String(localized: "A part of the page can’t be checked, such as a frame from another site.", comment: "Voice model log: why no picture of the page was sent")
+        case .unreadable: String(localized: "The page couldn’t be checked or pictured.", comment: "Voice model log: why no picture of the page was sent")
+        case .pageChanged: String(localized: "The page changed while the picture was taken.", comment: "Voice model log: why no picture of the page was sent")
+        case .home: String(localized: "Home was on screen.", comment: "Voice model log: why no picture of the page was sent")
+        case .appScreen: String(localized: "A screen of WukongMind was in front of the page.", comment: "Voice model log: why no picture of the page was sent")
+        case .typing: String(localized: "You were typing.", comment: "Voice model log: why no picture of the page was sent")
+        case .muted: String(localized: "The microphone was off.", comment: "Voice model log: why no picture of the page was sent")
+        case .confirming: String(localized: "WukongMind was asking you to confirm something.", comment: "Voice model log: why no picture of the page was sent")
+        case .connecting: String(localized: "Voice was connecting.", comment: "Voice model log: why no picture of the page was sent")
+        case .notPrepared: String(localized: "This conversation began before pictures were switched on.", comment: "Voice model log: why no picture of the page was sent")
+        case .switchedOff: String(localized: "Pictures were switched off.", comment: "Voice model log: why no picture of the page was sent")
+        case .tooSoon: String(localized: "The last picture was less than 5 seconds ago.", comment: "Voice model log: why no picture of the page was sent")
+        case .unchanged: String(localized: "The page looks the same as in the last picture.", comment: "Voice model log: why no picture of the page was sent")
+        case .turnOver: String(localized: "You had finished speaking before the picture was ready.", comment: "Voice model log: why no picture of the page was sent")
         }
     }
 
@@ -291,6 +326,8 @@ enum VoiceLogText {
         switch kind {
         case .connected, .resumed, .restarted: "link"
         case .chatNote, .pageNote, .focusedPost, .appNote, .briefing, .watchdog, .typed, .toolResult: "arrow.up"
+        case .picture: "photo"
+        case .pictureHeldBack: "eye.slash"
         case .heard: "mic.fill"
         case .said: "waveform"
         case .toolCall: "wrench.and.screwdriver"
@@ -318,7 +355,7 @@ enum VoiceLogText {
     }
 
     static func entry(_ entry: VoiceDeveloperLog.Entry) -> String {
-        ["\(time(entry.at)) \(title(entry.kind))", entry.text].filter { !$0.isEmpty }.joined(separator: "\n")
+        ["\(time(entry.at)) \(title(entry.kind))", text(entry)].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     static let setUpTitle = String(localized: "Set-up", comment: "Voice model log: section with the instructions and tools the model was given")
@@ -429,9 +466,9 @@ struct VoiceModelSheet: View {
                     ForEach(conversation.entries) { entry in
                         block(
                             entry.id.uuidString, title: VoiceLogText.title(entry.kind), symbol: VoiceLogText.symbol(entry.kind),
-                            time: VoiceLogText.time(entry.at), text: entry.text, copies: VoiceLogText.entry(entry),
+                            time: VoiceLogText.time(entry.at), text: VoiceLogText.text(entry), copies: VoiceLogText.entry(entry),
                             isMarked: entry.kind == .toolCall && entry.call == request.call && request.call != nil,
-                            identifier: "voiceDevEntry-\(entry.kind)"
+                            picture: entry.picture?.jpeg, identifier: "voiceDevEntry-\(entry.kind)"
                         )
                     }
                 }
@@ -459,10 +496,10 @@ struct VoiceModelSheet: View {
 
     private func block(
         _ id: String, title: String, symbol: String?, time: String?, text: String, copies: String, isMarked: Bool = false,
-        identifier: String
+        picture: Data? = nil, identifier: String
     ) -> some View {
         VoiceLogBlock(
-            title: title, symbol: symbol, time: time, text: text, copies: copies, isMarked: isMarked, identifier: identifier, isOpen: opened.contains(id),
+            title: title, symbol: symbol, time: time, text: text, copies: copies, isMarked: isMarked, picture: picture, identifier: identifier, isOpen: opened.contains(id),
             onToggle: { if opened.contains(id) { opened.remove(id) } else { opened.insert(id) } }
         )
     }
@@ -476,13 +513,15 @@ private struct VoiceLogBlock: View {
     let text: String
     let copies: String
     let isMarked: Bool
+    let picture: Data?
     let identifier: String
     let isOpen: Bool
     let onToggle: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    /// Small, and as wide as the sheet after a tap.
     private var isLong: Bool {
-        text.count > (dynamicTypeSize.isAccessibilitySize ? 40 : 140) || text.filter(\.isNewline).count > 3
+        picture != nil || text.count > (dynamicTypeSize.isAccessibilitySize ? 40 : 140) || text.filter(\.isNewline).count > 3
     }
 
     var body: some View {
@@ -509,6 +548,13 @@ private struct VoiceLogBlock: View {
                             .foregroundStyle(DCTheme.ink)
                             .lineLimit(isOpen || !isLong ? nil : 4)
                             .multilineTextAlignment(.leading)
+                    }
+                    if let picture, let image = UIImage(data: picture) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: isOpen ? .infinity : 120, maxHeight: isOpen ? .infinity : 120, alignment: .leading)
+                            .accessibilityHidden(true)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
