@@ -323,7 +323,7 @@ private struct ContentWorkspaceStage: View {
                 addressFocusRequest: addressFocusRequest,
                 onOpenURL: { _ in onShowBrowser() }
             )
-            .scaleEffect(overviewShown && usesZoom ? zoom.scale : 1.0, anchor: zoom.anchor)
+            .modifier(TabOverviewPageZoom(scale: overviewShown && usesZoom ? zoom.scale : 1, anchor: zoom.anchor).ignoredByLayout())
             .opacity(overviewShown ? 0 : 1)
             .allowsHitTesting(!overviewShown)
             .environment(\.agentRingsCovered, overviewShown)

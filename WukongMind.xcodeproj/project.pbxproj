@@ -712,6 +712,7 @@
 		BFEE1EBDDC3CBC0DB5A049B699777086 /* ForumShapesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E72B816BA75C7E137029122D3F1017D /* ForumShapesTests.swift */; };
 		C020450DD0F07C035F8BC5D6742DC36B /* VoiceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22082467FB689389C215B12C255146F5 /* VoiceSession.swift */; };
 		C03F608358699FF98E8C36E71C469918 /* SystemEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46B2BF9CDB6ADC11AFF8417AE52432E4 /* SystemEntryTests.swift */; };
+		DA186BDB5AF9B6E4237874B6269CC211 /* TabOverviewZoomTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87DC0D6B9873C75B88C2DDA0DF204F9B /* TabOverviewZoomTests.swift */; };
 		C063605DC8ECB0D89F63FE4D47D4090D /* GMBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D83AD552802594136E0191D5C7021ACB /* GMBridgeTests.swift */; };
 		C06EFD997B54AFD5FBBAC5D3D37D2FC7 /* ThinkingRoomTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 941C22A0459BC4152BF944B4ADE35FCE /* ThinkingRoomTests.swift */; };
 		C0735B7A8FE56ECE809F1A6AE229131D /* HistoryListModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C19B4FEA2FAA2FE02802AE0969B2819B /* HistoryListModel.swift */; };
@@ -1263,6 +1264,7 @@
 		99D32BD3E3026B747A0EFEE423E355A4 /* AgentActCard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentActCard.swift; sourceTree = "<group>"; };
 		469ED267780156C8C50B10C753545179 /* discourse-meta-appinn-net-search-json-ab4dd6eb3e27.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-ab4dd6eb3e27.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-ab4dd6eb3e27.json"; sourceTree = "<group>"; };
 		46B2BF9CDB6ADC11AFF8417AE52432E4 /* SystemEntryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SystemEntryTests.swift; sourceTree = "<group>"; };
+		87DC0D6B9873C75B88C2DDA0DF204F9B /* TabOverviewZoomTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TabOverviewZoomTests.swift; sourceTree = "<group>"; };
 		46F19077FE79CF712E0F992BEBB2BF0F /* PodcastController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PodcastController.swift; path = Podcast/PodcastController.swift; sourceTree = "<group>"; };
 		479B2314F5F8AEC909581B2AB149A423 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-5f1e68a9de1f.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-5f1e68a9de1f.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-5f1e68a9de1f.json"; sourceTree = "<group>"; };
 		479C700D68ED1D64EABF400DA709B450 /* ToolRegistry+Navigation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolRegistry+Navigation.swift"; sourceTree = "<group>"; };
@@ -2561,6 +2563,7 @@
 				8F4C46F8663159759D69BB2BA6E2F6DD /* ReplayToolDispatcher.swift */,
 				ED3DE0D22AA6D0DCF96AC91A36267029 /* WebViewTeardown.swift */,
 				46B2BF9CDB6ADC11AFF8417AE52432E4 /* SystemEntryTests.swift */,
+				87DC0D6B9873C75B88C2DDA0DF204F9B /* TabOverviewZoomTests.swift */,
 				133231728E35DC1F6AD7F86803E359BF /* TabsToolTests.swift */,
 				E7A358AE3BD2AAECCA882EFA6A09A718 /* TaskExportTests.swift */,
 				EB70C4ED3D493CBDA7520B54ACF8711C /* TermsAndReportingTests.swift */,
@@ -3756,6 +3759,7 @@
 				6FB212E9E646E3A769E43E46FAF73A4B /* ReplayToolDispatcher.swift in Sources */,
 				ADA683246C1F048DA750CC97489CEF28 /* WebViewTeardown.swift in Sources */,
 				C03F608358699FF98E8C36E71C469918 /* SystemEntryTests.swift in Sources */,
+				DA186BDB5AF9B6E4237874B6269CC211 /* TabOverviewZoomTests.swift in Sources */,
 				19263959532A88897B228309C3A16E3F /* TabsToolTests.swift in Sources */,
 				BB81D2BA62573EC4BB0D655129745732 /* TaskExportTests.swift in Sources */,
 				4F13A85B5CA8FA42AD5AABBFA7424B77 /* TermsAndReportingTests.swift in Sources */,
