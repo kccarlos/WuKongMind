@@ -47,7 +47,7 @@ enum AIProvider: String, Codable, CaseIterable, Identifiable, Sendable {
         case .openAI: "gpt-4o-mini"
         case .anthropic: "claude-3-haiku-20240307"
         case .groq: "llama-3.1-8b-instant"
-        case .gemini: "gemini-1.5-flash"
+        case .gemini: "gemini-2.5-flash"
         case .vertexAI: "gemini-2.5-flash"
         case .ollama: "llama3.2"
         case .xAI: "grok-3"
