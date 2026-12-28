@@ -246,6 +246,21 @@ final class AgentRunCrossSiteStateTests: XCTestCase {
         }
     }
 
+    /// A host inside a longer address, also after Chinese characters in it, is not a second address; the address itself is offered.
+    func testAHostInsideALongerAddressGetsNoHomePage() {
+        for prompt in [
+            "打开https://example.org/跳转bbc.com", "open https://example.org/跳转bbc.com", "打开example.org/跳转bbc.com看看", "打开https://example.org/?q=去bbc.com",
+            "打开https://中文bbc.com/", "打开https://example.org:8443/跳转www.bbc.com"
+        ] {
+            let offered = AgentRunCrossSiteState(prompt: prompt, pageURL: Self.page).context(pageURL: Self.page).offeredURL
+            for url in ["https://bbc.com/", "https://www.bbc.com/"] { XCTAssertFalse(offered(url), "\(prompt): \(url)") }
+        }
+        let own = AgentRunCrossSiteState(prompt: "打开https://example.org/跳转bbc.com", pageURL: Self.page).context(pageURL: Self.page)
+        XCTAssertTrue(own.offeredURL("https://example.org/跳转bbc.com"))
+        let two = AgentRunCrossSiteState(prompt: "打开https://example.org/news 再打开bbc.com", pageURL: Self.page).context(pageURL: Self.page)
+        for url in ["https://example.org/news", "https://www.bbc.com/"] { XCTAssertTrue(two.offeredURL(url), url) }
+    }
+
     /// Only the user's words: a page that names a host offers that text as it is, no "www." form and nothing cut out of Chinese.
     func testAHostInPageTextGetsNoHomePage() {
         let state = AgentRunCrossSiteState(prompt: "看看这个页面", pageURL: Self.page)

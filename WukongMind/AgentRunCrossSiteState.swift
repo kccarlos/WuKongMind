@@ -125,8 +125,16 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
     /// The user's own words. Chinese is written without spaces, so an address may stand right against it ("打开bbc.com看看"). A
     /// bare host stands for its home page over https, with "www." or without: which one it is, the user cannot know.
     private func offerPrompt(_ text: String) {
-        var rest = text
-        let words = text.split { $0.isWhitespace || "<>()[]{}\"'`“”‘’".contains($0) || Self.isChinese($0) }
+        // An address with a scheme or a path runs on to the next space: a host further along in it is part of it, not a second address.
+        var plain = text
+        for span in Self.longAddress.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed().compactMap({ Range($0.range, in: text) }) {
+            let start = text[span].prefix { !Self.isChinese($0) }
+            guard start.endIndex < span.upperBound else { continue }
+            offer(String(text[span]))
+            plain.replaceSubrange(span, with: start + " ")
+        }
+        var rest = plain
+        let words = plain.split { $0.isWhitespace || "<>()[]{}\"'`“”‘’".contains($0) || Self.isChinese($0) }
         for word in words.reversed() {
             var host = word.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?")).lowercased()
             if host.hasSuffix("/") { host.removeLast() }
@@ -173,6 +181,10 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
     // MARK: Addresses
 
     private static let hostPattern = #"(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|ai|co|me|xyz|info|site|top|link|cn|ru)"#
+
+    private static let longAddress = try! NSRegularExpression(
+        pattern: #"(?:https?://|"# + hostPattern + #"(?::\d+)?[/?#])[^\s<>"'`)\]]*"#, options: .caseInsensitive
+    )
 
     static let urlPattern = try! NSRegularExpression(
         pattern: #"\bhttps?://[^\s<>"'`)\]]+|\bwww\.[^\s<>"'`)\]]+|\b"# + hostPattern + #"\b(?:/[^\s<>"'`)\]]*)?"#,
