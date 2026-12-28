@@ -154,7 +154,10 @@ struct VoiceSettings: Codable, Equatable {
 extension AppSettings {
     /// The Live model a session with `provider` uses. Vertex AI has the app's own.
     func voiceModel(for provider: VoiceProvider) -> String {
-        provider == .aiStudio && !voiceModel.isEmpty ? voiceModel : GeminiLive.model
+        switch provider {
+        case .aiStudio: voiceModel.isEmpty ? GeminiLive.model : voiceModel
+        case .vertex: GeminiLive.vertexModel
+        }
     }
 }
 

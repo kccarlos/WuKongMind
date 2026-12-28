@@ -450,8 +450,8 @@ follow them. Search keeps its own UI.
 | `AppModel+Voice.swift` | AppModel as the navigator and the session's configuration. |
 
 The voice agent talks to Gemini Live directly from the device with the user's
-own key. The model is `gemini-3.8-live` unless the user picks another one in
-Settings › Voice (AI Studio only). That list has no model names in it:
+own key. The model is `gemini-live-1` on AI Studio, unless the user picks another one in
+Settings › Voice, and `gemini-3.8-live` on Vertex AI, which doesn't serve the other. That list has no model names in it:
 candidates come from Google's `models` endpoint (`DiscoveredModel.mayBeLive`),
 and `VoiceModelCheck` opens a connection to each new one, sends the app's setup
 and a silent note, and offers it if Google refuses neither. No answer is

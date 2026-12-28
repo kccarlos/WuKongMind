@@ -22,7 +22,7 @@ final class LearnOnAskVoiceLiveTests: XCTestCase {
         } else {
             endpoint = .aiStudio; key = studioKey
         }
-        print("[LEARN-VOICE] model=\(GeminiLive.model) endpoint=\(endpoint.isVertex ? "vertex" : "aiStudio (GEMINI_LIVE_KEY)")")
+        print("[LEARN-VOICE] model=\(endpoint.defaultModel) endpoint=\(endpoint.isVertex ? "vertex" : "aiStudio (GEMINI_LIVE_KEY)")")
 
         let app = LiveReplaySupport.makeApp(self)
         let navigator = FakeVoiceNavigator()
