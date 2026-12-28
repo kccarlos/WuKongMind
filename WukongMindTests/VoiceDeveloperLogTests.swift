@@ -89,6 +89,22 @@ final class VoiceDeveloperLogTests: XCTestCase {
         for secret in [Self.key, "handle-7f3a", "hunter2"] { XCTAssertFalse(kept.contains(secret), secret) }
     }
 
+    /// The set-up's vocabulary holds the page's title, whole and as single words.
+    func testAKeyInAPageTitleIsNotKept() throws {
+        let log = recordingLog()
+        let title = "Notes on \(Self.key) and fudge"
+        log.sent(.setup(GeminiLive.Setup(
+            endpoint: .aiStudio, voice: nil, instructions: "", functions: [],
+            vocabulary: [title, "Notes", "Zq4v"], resumptionHandle: nil
+        )))
+        let conversation = try XCTUnwrap(log.conversations.first)
+        let words = try XCTUnwrap(conversation.setup).vocabulary
+        XCTAssertEqual(words.count, 2, "\(words)")
+        XCTAssertTrue(words[0].hasPrefix("Notes on ") && words[0].hasSuffix(" and fudge"), words[0])
+        XCTAssertEqual(words.last, "Notes")
+        XCTAssertFalse(VoiceLogText.all(conversation).contains("Zq4v"))
+    }
+
     func testTheOldestEntriesMakeRoom() throws {
         let log = recordingLog()
         log.sent(.text("first"))

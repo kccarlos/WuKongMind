@@ -126,7 +126,9 @@ final class VoiceDeveloperLog {
         case .setup(let setup):
             let conversation = conversation()
             let isFirst = conversation.setup == nil && conversation.entries.isEmpty
-            conversation.setup = Setup(setup)
+            var kept = Setup(setup)
+            kept.vocabulary = cleaned(vocabulary: kept.vocabulary)
+            conversation.setup = kept
             conversation.growing = [:]
             add(setup.sessionResumption.handle != nil ? .resumed : isFirst ? .connected : .restarted, "")
         case .text(let text):
@@ -241,6 +243,12 @@ final class VoiceDeveloperLog {
     /// The notes are filtered before they are sent; this is for a key that got into a page's text or was said aloud.
     private func clean(_ text: String) -> String {
         UntrustedWebContent.redactSecrets(in: text, secrets: secrets())
+    }
+
+    /// It holds the page's title, whole and as single words: a key in a title goes, and so do its parts.
+    private func cleaned(vocabulary: [String]) -> [String] {
+        let known = secrets()
+        return vocabulary.filter { word in !known.contains { $0.contains(word) } }.map(clean)
     }
 
     /// Arguments and results also lose what looks like a password, a key or a code.
