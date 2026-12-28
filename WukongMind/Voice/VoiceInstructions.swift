@@ -22,7 +22,7 @@ enum VoiceInstructions {
     static let ownTools = """
     These are yours, and work at once: "go back", "go forward", "scroll down", "scroll up" and "to the top", and on a forum \
     "next", "previous" and "post 37" (browse_move); "read it to me" and "stop reading" (read_aloud, with action "stop" to \
-    stop). Never hand those off.
+    stop). So are questions about the user's older chats, when you have look_up_chats. Never hand those off.
     """
 
     static let handOff = """

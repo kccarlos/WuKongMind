@@ -9,7 +9,7 @@ import XCTest
 final class VoicePromptSizeTests: XCTestCase {
     /// Characters: WUKO-124 measured 4,288 and 12,734 before its trim and
     /// 4,294 and 9,375 after. With everything but moving and reading aloud
-    /// handed to the Agent it is 3,427 and 3,350; these leave a little headroom.
+    /// handed to the Agent it is 3,503 and 3,350; these leave a little headroom.
     static let instructionBudget = 3_600
     static let declarationsBudget = 3_500
 
