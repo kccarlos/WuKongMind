@@ -39,6 +39,8 @@ import Foundation
 // - Watchdogs: a hand-off call the model didn't acknowledge within 1.5 s
 //   gets a nudge; a result unspoken for 6 s is re-sent as a turn; tool-call
 //   markup spoken as text is cut off and corrected.
+// - What the user said and the model left without a tool call or a word of its
+//   own for 4 s, the app hands to the Agent (`handOverUnanswered`).
 
 @MainActor
 final class VoiceSession: ObservableObject {
@@ -171,6 +173,10 @@ final class VoiceSession: ObservableObject {
         var toolResponseHold: TimeInterval = 1.5
         var acknowledgementGrace: TimeInterval = 1.5
         var unspokenGrace: TimeInterval = 6
+        /// The model acts within about a second; this long after the user's last word the app does it.
+        var unansweredAfter: TimeInterval = 4
+        /// Words transcribed this long after a spoken confirmation may still belong to it.
+        var confirmationTail: TimeInterval = 2
         /// The last words of "read it to me", transcribed late, don't pause the reading they started.
         var readAloudGrace: TimeInterval = 1.5
         var stallAfter: TimeInterval = 10
@@ -306,6 +312,16 @@ final class VoiceSession: ObservableObject {
     private var unspokenWatch: (since: Date, text: String)?
     private var suppressingModelTurn = false
     private var markupCorrectionDue = false
+    /// The last answer sent, until the model speaks.
+    private var unspokenBriefing: VoiceBriefing?
+    private var unanswered = UnansweredSpeech()
+    /// What the app handed over itself, and whether the user said something new since.
+    private var handedOver: (words: String, at: Date, hasMoreSince: Bool)?
+    /// The app, or a card of the Agent, was asking the user something: what they say is for it alone.
+    private var ticketHeardAt: Date?
+    /// Asked to tell the user something; the model's next turn does, and answers nothing they said.
+    private var briefedAt: Date?
+    private var turnIsBriefing = false
     private var endRequestedAt: Date?
     private var readAloudStartedAt: Date?
     /// A cost-guard limit was reached: end at the next quiet moment.
@@ -485,6 +501,7 @@ final class VoiceSession: ObservableObject {
         // Words still on their way approve nothing, and "wait" would not be heard.
         confirmation?.handle(.hearingLost)
         earlySpeech = []
+        unanswered = UnansweredSpeech()
         // Mute means send nothing; end the user's turn now if one is open.
         comfortNoise = nil
         if sentAudioThisTurn {
@@ -653,6 +670,10 @@ final class VoiceSession: ObservableObject {
         }
         // Calls of the old connection can't be answered on the new one.
         pendingResponses = []
+        if let briefing = unspokenBriefing, reason == .stalled || reason == .dropped {
+            unspokenWatch = nil
+            briefingQueue.insert(briefing, at: 0)
+        }
         developerLog?.connectionClosed()
         resetTurn()
         while !state.isOver {
@@ -697,6 +718,7 @@ final class VoiceSession: ObservableObject {
         awaitingReplySince = nil
         suppressingModelTurn = false
         modelTurnText = ""
+        unanswered.nextSentence()
         audio.flushPlayback()
     }
 
@@ -715,6 +737,8 @@ final class VoiceSession: ObservableObject {
             // What was said before the cut is a finished reply.
             commitTranscripts()
             modelTurnText = ""
+            briefedAt = nil
+            unanswered.nextSentence()
             // While a ticket is read out the sound is the app's, not the model's.
             if !isConfirming { audio.flushPlayback() }
             navigator?.pauseReadAloud()
@@ -724,6 +748,10 @@ final class VoiceSession: ObservableObject {
         if let input = message.inputTranscription { userTranscribed(input.text) }
         if !message.audio.isEmpty, !suppressingModelTurn, !isConfirming {
             modelOutput(at: now)
+            if !turnIsBriefing {
+                let bytes = message.audio.reduce(0) { $0 + $1.count }
+                unanswered.modelSpoke(seconds: Double(bytes / 2) / VoiceAudioFormat.playbackRate)
+            }
             message.audio.forEach(audio.play)
         }
         if let output = message.outputTranscription { modelTranscribed(output.text, at: now) }
@@ -804,16 +832,25 @@ final class VoiceSession: ObservableObject {
             lastUserText = text
         }
         heardThisTurn = true
-        if uncommittedUser.isEmpty { userTurnAt = Date() }
+        let startsSentence = uncommittedUser.isEmpty
+        if startsSentence { userTurnAt = Date() }
         uncommittedUser += text
+        noteTicket(orCard: true)
         confirmation?.handle(.heard(text))
+        if !isMuted, ticketHeardAt == nil { unanswered.heard(text, at: now, startsSentence: startsSentence) }
+        if !SpokenWords.isFiller(text) { handedOver?.hasMoreSince = true }
         // Words transcribed after the stream ended: the reply is owed now.
         if !gateOpen, !sentAudioThisTurn, comfortNoise == nil, awaitingReplySince == nil { awaitingReplySince = now }
         groundIfNeeded(lastUserText)
     }
 
     private func modelOutput(at now: Date) {
-        if modelTurnAt == nil { modelTurnAt = Date() }
+        if modelTurnAt == nil {
+            modelTurnAt = Date()
+            turnIsBriefing = briefedAt.map { now.timeIntervalSince($0) <= timing.unspokenGrace } ?? false
+            briefedAt = nil
+        }
+        unspokenBriefing = nil
         modelSpeaking = true
         lastModelOutputAt = now
         lastActivityAt = now
@@ -823,6 +860,7 @@ final class VoiceSession: ObservableObject {
     private func modelTranscribed(_ text: String, at now: Date) {
         guard !suppressingModelTurn, !isConfirming else { return }
         modelOutput(at: now)
+        if !turnIsBriefing { unanswered.modelSaid(text) }
         modelTurnText += text
         lastModelText = modelTurnText
         if VoiceWatchdog.markupStart(in: modelTurnText) != nil {
@@ -845,6 +883,9 @@ final class VoiceSession: ObservableObject {
         suppressingModelTurn = false
         awaitingReplySince = nil
         modelTurnText = ""
+        unanswered.nextSentence()
+        // A briefing waits for the end of the turn before it.
+        if briefedAt != nil { briefedAt = clock.now }
         if markupCorrectionDue {
             markupCorrectionDue = false
             send(.content(VoiceWatchdog.markupCorrection, turnComplete: true))
@@ -874,12 +915,18 @@ final class VoiceSession: ObservableObject {
         // The person's words are an answer to the app now, not a request to the model. Stopping stays possible.
         let mayRun = !isConfirming || call.name == VoiceTool.end.rawValue
             || (call.name == VoiceTool.handOffToAgent.rawValue && call.args["action"] == "cancel")
+        let isLate = isForHandedOverWords(call)
+        if !isLate, !isUnasked { unanswered.modelCalledTool() }
         // After `turnCallAt`: its row in the chat stands under the words that announced it and above the run it starts.
-        developerLog?.called(call, heldBack: !mayRun ? .confirming : isUnasked ? .unasked : nil)
+        developerLog?.called(call, heldBack: !mayRun ? .confirming : isUnasked ? .unasked : isLate ? .handedOver : nil)
         Task { @MainActor [weak self] in
             guard let self else { return }
             var outcome = Self.confirmingOutcome
-            if mayRun { outcome = isUnasked ? VoiceToolBridge.unaskedOutcome : await self.tools.handle(call, eyesFree: eyesFree) }
+            if mayRun, isUnasked || isLate {
+                outcome = isUnasked ? VoiceToolBridge.unaskedOutcome : Self.handedOverOutcome
+            } else if mayRun {
+                outcome = await self.tools.handle(call, eyesFree: eyesFree)
+            }
             guard let index = self.pendingResponses.firstIndex(where: { $0.id == call.id && $0.serial == serial }) else { return }
             self.pendingResponses[index].outcome = outcome
             self.toolFinished(call, outcome: outcome, calledAt: now)
@@ -893,6 +940,83 @@ final class VoiceSession: ObservableObject {
         response: ["status": "refused", "message": "WukongMind is asking the user itself right now. Do nothing and say nothing about it."],
         scheduling: .silent
     )
+
+    /// Written for the model.
+    private static let handedOverOutcome = VoiceToolOutcome(
+        response: [
+            "status": "already started", "shown": "Nothing more was done.",
+            "message": "You were late, so WukongMind has already acted on these words itself. Do nothing more for them and say nothing now. If the Agent has them, its answer arrives as a briefing."
+        ],
+        scheduling: .silent
+    )
+
+    // MARK: Unanswered words
+
+    /// The voice model neither spoke nor called a tool: the app hands the user's own words to the Agent, as
+    /// `hand_off_to_agent` would. Works without a connection too.
+    private func handOverUnanswered(at now: Date) {
+        noteTicket()
+        guard let last = unanswered.lastWordAt, now.timeIntervalSince(last) >= timing.unansweredAfter,
+              !unanswered.isAnswered, !gateOpen, comfortNoise == nil, endRequestedAt == nil else { return }
+        let words = SpokenWords.cleaned(unanswered.words)
+        unanswered = UnansweredSpeech()
+        if SpokenWords.isGoodbye(words) {
+            endRequestedAt = now
+            return
+        }
+        // At a card they are most likely an answer to it, which only the screen takes; a new request would stop its run.
+        guard !SpokenWords.isFiller(words), navigator?.handOffWaitingCard == nil else { return }
+        // They come before the run in the conversation.
+        commitUser()
+        lastActivityAt = now
+        handedOver = (words, now, false)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let outcome = await self.tools.handOver(words, eyesFree: self.eyesFree)
+            self.developerLog?.handedOver(words, waited: now.timeIntervalSince(last), status: outcome.response["status"]?.stringValue ?? "")
+            guard !self.state.isOver else { return }
+            let shown = outcome.response["shown"]?.stringValue ?? ""
+            let hasStarted = outcome.effect == .handOffStarted
+            guard hasStarted || outcome.response["routed"] != nil else {
+                self.handedOver = nil
+                self.brief(VoiceToolBridge.handOffBriefing(.failed(shown), request: words))
+                return
+            }
+            let note = "[WukongMind: you did not react when the user said \"\(words)\", so the app "
+                + (hasStarted ? "handed it to the Agent itself. The answer arrives as a briefing. " : "did it itself: \(shown) ")
+                + "Don't do it or hand it off again unless they ask again\(hasStarted ? ", and say nothing now" : "").]"
+            // Goes with every later connection too.
+            self.context.noteCorrection(note)
+            if self.setupDone {
+                // Not waiting for quiet: the reply that is owed may never come.
+                if self.isSpeaking { self.queueNote(note) } else { self.send(.content(note, turnComplete: false)) }
+            }
+            // Nothing watches a browser action: how it went is told now.
+            if !hasStarted {
+                self.brief(VoiceBriefing(kind: .context, facts: outcome.response, scheduling: outcome.scheduling, spokenText: nil))
+            }
+            self.updateState()
+        }
+    }
+
+    /// A call without new words of the user can only be a late one for what the app handed over. Ending and stopping stay
+    /// possible.
+    private func isForHandedOverWords(_ call: GeminiLive.FunctionCall) -> Bool {
+        guard let handedOver, call.name != VoiceTool.end.rawValue,
+              call.args["action"] != "cancel", call.args["action"] != "stop" else { return false }
+        guard handedOver.hasMoreSince else { return true }
+        let request = call.args["request"]?.textValue ?? ""
+        return call.name == VoiceTool.handOffToAgent.rawValue && SpokenWords.areSame(request, handedOver.words)
+            && !SpokenWords.areSame(request, unanswered.words)
+    }
+
+    /// While the app asks the user to confirm something, or the Agent waits at a card, their words are for that and never
+    /// a new request, also when they have answered it on the screen since.
+    private func noteTicket(orCard: Bool = false) {
+        guard isConfirming || (orCard && navigator?.handOffWaitingCard != nil) else { return }
+        ticketHeardAt = clock.now
+        unanswered = UnansweredSpeech()
+    }
 
     private func toolFinished(_ call: GeminiLive.FunctionCall, outcome: VoiceToolOutcome, calledAt: Date) {
         developerLog?.finished(call, outcome: outcome)
@@ -975,8 +1099,13 @@ final class VoiceSession: ObservableObject {
             id: "b-\(briefingSequence)", name: VoiceBriefing.name, response: facts, scheduling: scheduling
         )]))
         if scheduling != .silent {
-            awaitingReplySince = clock.now
-            if let text = briefing.spokenText, !text.isEmpty { unspokenWatch = (clock.now, text) }
+            // A reply owed for longer keeps its time, or a dead connection would be noticed later.
+            if awaitingReplySince == nil { awaitingReplySince = clock.now }
+            briefedAt = clock.now
+            if let text = briefing.spokenText, !text.isEmpty {
+                unspokenWatch = (clock.now, text)
+                unspokenBriefing = briefing
+            }
         }
         if briefing.kind == .handOffAnswer || briefing.kind == .handOffEnded { acknowledgementWatch = nil }
     }
@@ -1160,6 +1289,8 @@ final class VoiceSession: ObservableObject {
         lastUserSpeechAt = now
         lastActivityAt = now
         heardThisTurn = true
+        unanswered = UnansweredSpeech()
+        handedOver?.hasMoreSince = true
         groundIfNeeded(text)
         userTookATurn = true
         send(.text(text))
@@ -1184,6 +1315,9 @@ final class VoiceSession: ObservableObject {
         // What was still to be said answers the old words.
         briefingQueue = []
         unspokenWatch = nil
+        unspokenBriefing = nil
+        unanswered = UnansweredSpeech()
+        handedOver = nil
         acknowledgementWatch = nil
         if isSpeaking {
             audio.flushPlayback()
@@ -1247,9 +1381,12 @@ final class VoiceSession: ObservableObject {
         guard open != gateOpen else { return }
         if open { flushNotesBeforeUserTurn() }
         gateOpen = open
+        noteTicket(orCard: true)
         confirmation?.handle(open ? .speechBegan : .speechEnded)
         let now = clock.now
         if open {
+            unanswered.nextSentence()
+            if !isConfirming, let at = ticketHeardAt, now.timeIntervalSince(at) >= timing.confirmationTail { ticketHeardAt = nil }
             comfortNoise = nil
             lastActivityAt = now
             lastUserSpeechAt = now
@@ -1292,6 +1429,7 @@ final class VoiceSession: ObservableObject {
         recordUsage()
         sendComfortNoise(now: now)
         releaseResponses()
+        handOverUnanswered(at: now)
         guard setupDone, !isReconnecting else { return }
 
         if eyesFree != lastEyesFree {
@@ -1319,6 +1457,7 @@ final class VoiceSession: ObservableObject {
                 acknowledgementWatch = nil
                 send(.content(VoiceWatchdog.acknowledgementPrompt, turnComplete: true))
                 awaitingReplySince = now
+                briefedAt = now
             }
         }
         // Watchdog: a result the model hasn't voiced.
@@ -1328,7 +1467,8 @@ final class VoiceSession: ObservableObject {
             } else if now.timeIntervalSince(watch.since) >= timing.unspokenGrace, !isSpeaking, !gateOpen {
                 unspokenWatch = nil
                 send(.content(VoiceWatchdog.unspokenPrompt(watch.text), turnComplete: true))
-                awaitingReplySince = now
+                if awaitingReplySince == nil { awaitingReplySince = now }
+                briefedAt = now
             }
         }
 
@@ -1412,9 +1552,11 @@ final class VoiceSession: ObservableObject {
 
     private func updateState() {
         guard setupDone, !state.isOver, !isReconnecting else { return }
+        // What the app handed over is the Agent's: voice listens, as after any hand-off.
+        let owesReply = awaitingReplySince.map { $0 > handedOver?.at ?? .distantPast } ?? false
         if isSpeaking {
             state = .speaking
-        } else if awaitingReplySince != nil || pendingResponses.contains(where: { $0.outcome == nil }) {
+        } else if owesReply || pendingResponses.contains(where: { $0.outcome == nil }) {
             state = .thinking
         } else {
             state = .listening

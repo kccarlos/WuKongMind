@@ -423,7 +423,8 @@ follow them. Search keeps its own UI.
 | --- | --- |
 | `Voice/LiveProtocol.swift` | The Gemini Live wire format (setup, client frames, server messages) and the AI Studio and Vertex AI endpoints. |
 | `Voice/LiveTransport.swift` | `LiveTransport`, and its WebSocket implementation (ordered sends, receive loop, ping, close codes). |
-| `Voice/VoiceSession.swift` | The session: states, tool-response hold, scheduling, briefings, silent notes, resumption and refresh, stalls, watchdogs, idle close, minutes used. |
+| `Voice/VoiceSession.swift` | The session: states, tool-response hold, scheduling, briefings, silent notes, resumption and refresh, stalls, watchdogs, the hand-over of unanswered words, idle close, minutes used. |
+| `Voice/UnansweredSpeech.swift` | The user's words the voice model has not taken up yet, and the few utterances the app judges itself (fillers, a goodbye). |
 | `Voice/VoiceTools.swift` | `end` and `hand_off_to_agent`, and the converter from the registry to Gemini Live. A session declares `browse_move`, `read_aloud`, `end`, `hand_off_to_agent` and `look_up_chats`; everything else is the Agent's, whose reader tools (`find_site`, `browse_open`, `browse_focus`, `show_cards`, `open_chat`) are in `ToolRegistry+Browse.swift`. |
 | `Voice/VoiceSite.swift` | `VoiceSiteProfile` (the language hint for the Agent's page context, the adapter's `voice`) and `VoiceSite` (the platform's name for the forum screen note). `SiteRegistry.voiceSite(for:)` resolves it for the page's site, else a fallback. |
 | `Voice/VoiceToolBridge.swift` | `VoiceNavigator`, the tools run on the navigation layer, the hand-off and its briefings, and routing in code. |
@@ -485,7 +486,14 @@ gets one connection per session (close before resume) and a fresh,
 re-seeded session at about 54 minutes. Vertex never resumes a resumed
 session. A turn with no server message for 10 s recycles the connection.
 Watchdogs nudge an unacknowledged research after 1.5 s, re-send a
-result unspoken for 6 s, and cut off tool markup spoken as text. The session
+result unspoken for 6 s, and cut off tool markup spoken as text. When the
+model neither calls a tool nor says anything that can be heard for 4 s after
+the user's last word, `handOverUnanswered` hands the recorded words to the
+Agent on the same path as `hand_off_to_agent` (`UnansweredSpeech`: what counts
+as an answer). The model gets a silent note, and a late call for the same
+words runs nothing. Words for a spoken confirmation, fillers and words said
+while a hand-off waits at a card are not handed over; a bare goodbye ends the
+session. The session
 closes after the idle timeout (60 s by default), and counts connected
 minutes per session and per day on the device.
 

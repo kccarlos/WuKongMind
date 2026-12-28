@@ -12,6 +12,8 @@
 | `search_forum` | `search_forum`, then `show_cards` for cards that "next" moves along |
 | `read_page`, `read_post`, `read_topic`, `summarize_topic`, `watch_topic` | `read_page`, `read_topic`, `summarize_topic`, `watch_topic` |
 
+**Also since 2026-12-28 (owner decision): silence goes to the Agent.** When the voice model neither speaks nor calls a tool for 4 s after the user's last word, the app hands the words it recorded to the Agent itself, as Sheepdog does ([ARCHITECTURE.md](../ARCHITECTURE.md), "Session").
+
 It costs time: an Agent run instead of one call (the timing rows in [section 6](#6-task-1-results-routing-and-cost-spike-2026-11-15)). The tool set, the instructions and the busy refusal below describe the earlier design.
 
 The owner tried voice on 1.3.0 (TestFlight 113) and said: "We should re-examine the voice model's positioning; the current design still feels forum-oriented." This page checks that against the code, picks a position, and proposes a redesign.

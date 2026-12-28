@@ -54,7 +54,7 @@ struct VoiceContext {
     /// Posts (`topicKey#n`) whose full text the model has.
     private(set) var fullTextSent: Set<String> = []
 
-    /// Sentences the user corrected.
+    /// Sentences the user corrected, or that the app handed to the Agent itself.
     private var corrections: [String] = []
 
     var hasSentPage: Bool { briefedTopic != nil || pageNote != nil }
@@ -242,7 +242,7 @@ struct VoiceContext {
         fullTextSent.remove(Self.postKey(topicKey: topicKey, number: number))
     }
 
-    /// A sentence the user corrected; only the newest few matter.
+    /// What became of a sentence; only the newest few matter.
     mutating func noteCorrection(_ note: String) {
         corrections = Array((corrections + [note]).suffix(3))
     }

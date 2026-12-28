@@ -269,6 +269,34 @@ final class VoiceUITests: DCUITestCase {
         captureIfRequested("6-listening-again")
     }
 
+    /// The voice model hears a request and does nothing: the Agent works on it, and it looks as after any hand-off.
+    func testWordsTheVoiceModelLeavesGoToTheAgent() throws {
+        let server = FixtureWordPressServer()
+        try server.start()
+        defer { server.stop() }
+        let answerNow = DispatchSemaphore(value: 0)
+        defer { answerNow.signal() }
+        server.toolChatHandler = { _ in
+            answerNow.wait()
+            answerNow.signal()
+            return ["message": ["role": "assistant", "content": "The toffee is ordered."], "done": true, "done_reason": "stop"]
+        }
+        let app = launch([
+            "-dc-open", server.postURL, "-dc-fixture-model", server.baseURL, "-dc-browse-debug",
+            "-dc-voice-fake", "-dc-voice-fake-hears", "Order the toffee", "-dc-voice-fake-silent"
+        ], orientation: isPhone ? .portrait : .landscapeLeft)
+        startVoice(in: app)
+        let band = any(app, "voiceBand")
+        XCTAssertTrue(waitOrDump(band, timeout: 10, in: app), "Voice did not start.")
+        XCTAssertTrue(wait(timeout: 15) { band.label.hasPrefix("working") }, "The Agent did not get the words: \(band.label)")
+        capture("fallback-working")
+        answerNow.signal()
+        showAssistant(in: app)
+        XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 20, in: app), "No answer.")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "agentVoiceUser").count, 1)
+        capture("fallback-answer")
+    }
+
     func testAMisheardSentenceOpensTheBoxOverTheOrdinaryCard() throws {
         try editSpokenSentence(over: "agentConfirmDeny", tool: "http_request") { ["method": "POST", "url": $0 + "/wp-json/"] }
     }
