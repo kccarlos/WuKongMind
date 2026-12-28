@@ -174,6 +174,87 @@ enum HomeSites {
     }
 }
 
+/// Well-known sites `find_site` opens by name when the user has none of that name. The addresses are constants of the app: they
+/// carry nothing from a page, so the Agent may open them unasked, unlike an address it wrote itself.
+struct WellKnownSite: Equatable {
+    let name: String
+    let url: String
+    /// Lower case; a name matches one exactly.
+    let aliases: [String]
+
+    /// The site with this name, once words like "open" and "网站" are off its ends.
+    static func named(_ words: String, chinese: Bool = AppModel.appLanguageIsChinese) -> WellKnownSite? {
+        let name = bareName(words)
+        return ([wikipedia(chinese: chinese)] + all).first { $0.aliases.contains(name) }
+    }
+
+    static func wikipedia(chinese: Bool) -> WellKnownSite {
+        .init(
+            name: "Wikipedia", url: chinese ? "https://zh.wikipedia.org/" : "https://en.wikipedia.org/",
+            aliases: ["wikipedia", "维基百科", "維基百科", "维基", "維基"]
+        )
+    }
+
+    private static func bareName(_ words: String) -> String {
+        let ends = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+        var name = words.lowercased().trimmingCharacters(in: ends)
+        var isTrimmed = true
+        while isTrimmed {
+            isTrimmed = false
+            for word in ["open up ", "open ", "go to ", "visit ", "show me ", "the ", "打开", "打開", "开启", "開啟"] where name.hasPrefix(word) {
+                name = String(name.dropFirst(word.count)).trimmingCharacters(in: ends)
+                isTrimmed = true
+            }
+            for word in [" official website", " official site", " homepage", " home page", " website", " site", "官方网站", "官方網站", "网站", "網站", "官网", "官網", "首页", "首頁"] where name.hasSuffix(word) {
+                name = String(name.dropLast(word.count)).trimmingCharacters(in: ends)
+                isTrimmed = true
+            }
+        }
+        return name
+    }
+
+    static let all: [WellKnownSite] = [
+        .init(name: "Google", url: "https://www.google.com/", aliases: ["google", "谷歌"]),
+        .init(name: "YouTube", url: "https://www.youtube.com/", aliases: ["youtube", "油管"]),
+        .init(name: "Gmail", url: "https://mail.google.com/", aliases: ["gmail", "google mail", "谷歌邮箱"]),
+        .init(name: "Google Maps", url: "https://www.google.com/maps", aliases: ["google maps", "google map", "谷歌地图", "google 地图", "google 地圖"]),
+        .init(name: "GitHub", url: "https://github.com/", aliases: ["github"]),
+        .init(name: "Reddit", url: "https://www.reddit.com/", aliases: ["reddit"]),
+        .init(name: "Hacker News", url: "https://news.ycombinator.com/", aliases: ["hacker news", "hackernews", "hn", "黑客新闻", "駭客新聞"]),
+        .init(name: "Stack Overflow", url: "https://stackoverflow.com/", aliases: ["stack overflow", "stackoverflow"]),
+        .init(name: "BBC", url: "https://www.bbc.com/", aliases: ["bbc", "bbc news", "英国广播公司", "英國廣播公司"]),
+        .init(name: "CNN", url: "https://www.cnn.com/", aliases: ["cnn"]),
+        .init(name: "The New York Times", url: "https://www.nytimes.com/", aliases: ["new york times", "nyt", "ny times", "纽约时报", "紐約時報"]),
+        .init(name: "X", url: "https://x.com/", aliases: ["x", "twitter", "推特"]),
+        .init(name: "Facebook", url: "https://www.facebook.com/", aliases: ["facebook", "脸书", "臉書"]),
+        .init(name: "Instagram", url: "https://www.instagram.com/", aliases: ["instagram"]),
+        .init(name: "TikTok", url: "https://www.tiktok.com/", aliases: ["tiktok", "tik tok"]),
+        .init(name: "LinkedIn", url: "https://www.linkedin.com/", aliases: ["linkedin", "领英", "領英"]),
+        .init(name: "Amazon", url: "https://www.amazon.com/", aliases: ["amazon", "亚马逊", "亞馬遜"]),
+        .init(name: "eBay", url: "https://www.ebay.com/", aliases: ["ebay"]),
+        .init(name: "IMDb", url: "https://www.imdb.com/", aliases: ["imdb"]),
+        .init(name: "Netflix", url: "https://www.netflix.com/", aliases: ["netflix", "奈飞", "網飛"]),
+        .init(name: "Spotify", url: "https://open.spotify.com/", aliases: ["spotify"]),
+        .init(name: "Apple", url: "https://www.apple.com/", aliases: ["apple", "苹果", "蘋果"]),
+        .init(name: "Microsoft", url: "https://www.microsoft.com/", aliases: ["microsoft", "微软", "微軟"]),
+        .init(name: "ChatGPT", url: "https://chatgpt.com/", aliases: ["chatgpt", "chat gpt"]),
+        .init(name: "Claude", url: "https://claude.ai/", aliases: ["claude"]),
+        .init(name: "The Weather Channel", url: "https://weather.com/", aliases: ["weather", "weather channel", "天气", "天氣"]),
+        .init(name: "Bing", url: "https://www.bing.com/", aliases: ["bing", "必应", "必應"]),
+        .init(name: "DuckDuckGo", url: "https://duckduckgo.com/", aliases: ["duckduckgo", "duck duck go"]),
+        .init(name: "Bilibili", url: "https://www.bilibili.com/", aliases: ["bilibili", "b站", "b 站", "哔哩哔哩", "嗶哩嗶哩"]),
+        .init(name: "知乎", url: "https://www.zhihu.com/", aliases: ["知乎", "zhihu"]),
+        .init(name: "微博", url: "https://weibo.com/", aliases: ["微博", "weibo", "新浪微博"]),
+        .init(name: "百度", url: "https://www.baidu.com/", aliases: ["百度", "baidu"]),
+        .init(name: "豆瓣", url: "https://www.douban.com/", aliases: ["豆瓣", "douban"]),
+        .init(name: "淘宝", url: "https://www.taobao.com/", aliases: ["淘宝", "淘寶", "taobao"]),
+        .init(name: "京东", url: "https://www.jd.com/", aliases: ["京东", "京東", "jd", "jingdong"]),
+        .init(name: "小红书", url: "https://www.xiaohongshu.com/", aliases: ["小红书", "小紅書", "xiaohongshu", "rednote", "red note"]),
+        .init(name: "V2EX", url: "https://www.v2ex.com/", aliases: ["v2ex"]),
+        .init(name: "抖音", url: "https://www.douyin.com/", aliases: ["抖音", "douyin"]),
+    ]
+}
+
 /// The visits behind Home's Sites grid. Local to the device.
 @MainActor
 final class SiteVisitStore: ObservableObject {

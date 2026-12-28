@@ -111,7 +111,7 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
 
     // MARK: Offered (called with the lock held)
 
-    /// `find_site` gives addresses of the user's own sites. Its search address carries the call's words, so it counts only
+    /// `find_site` gives addresses of the user's own sites and of the app's list of well-known ones. Its search address carries the call's words, so it counts only
     /// when the user's request has those words: what was read on a page must not leave as a search.
     private func offerSites(_ result: String, words: String) {
         guard let found = try? JSONValue.parseObjectJSON(result) else { return }

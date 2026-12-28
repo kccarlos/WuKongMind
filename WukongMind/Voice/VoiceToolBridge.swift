@@ -126,7 +126,9 @@ final class AgentHandOff {
 
     /// Opening is the point of many spoken requests, and voice says a page is open only when this run's answer does.
     static let openRule = """
-    To open something for the user (a site, a story, a link, its comments), open it in this tab, not in the background. For \
+    To open something for the user (a site, a story, a link, its comments), open it in this tab, not in the background. For a \
+    site by name, always call `find_site` first and never write an address from memory; when no site matches, open its \
+    `search_url`, read that page and open the right result. An address the user gave ("bbc.com") goes straight to `navigate`. For \
     something on the page, find it with `read_page`; a number counts the page's own items (its stories or results, by their \
     printed numbers when it has them), not every link, so not its menus. Open a plain link with `navigate` and the address \
     `read_page` gave. Look at the page that opened before you answer about it, and say that it is open only if it is.

@@ -81,7 +81,7 @@ struct ReaderToolContext: Sendable {
 
     /// The run's tab is the one on screen. The reader tools move what the user looks at, so elsewhere they refuse.
     var isInFront: @MainActor @Sendable () -> Bool
-    /// The user's own sites whose name or host has these words, and their search engine's address for them.
+    /// The user's own sites whose name or host has these words, the well-known site of that name, and their search engine's address for them.
     var findSite: @MainActor @Sendable (_ words: String) -> (sites: [Site], searchURL: String?)
     var openTopic: @MainActor @Sendable (_ topicID: String?, BrowseLanding) async -> BrowseResult
     var focus: @MainActor @Sendable (BrowseFocus) async -> BrowseResult
@@ -141,12 +141,14 @@ extension ToolRegistry {
             definition: AgentToolDefinition(
                 name: BrowseToolName.findSite,
                 description: """
-                Look up a site by the name the user said ("my forum", "BBC") among the sites they keep or visited, and get their \
-                search engine's address for the same words. It opens nothing: open the result with `navigate`. Use `search_url` \
-                when they asked to search the web, or when no site matches and you don't know the address. If several sites \
-                match, ask which one.
+                Look up a site by the name the user said ("my forum", "BBC") among the sites they keep or visited and the \
+                well-known ones, and get their search engine's address for the same words. Always call it before you open a site \
+                by name; never write its address from memory. It opens nothing: open the result with `navigate`. When they asked \
+                to search the web, or no site matches, open `search_url`, read that page and open the right result from it. If \
+                several sites match, take the one with exactly the name they said, else ask which one. An address the user gave \
+                ("bbc.com") needs no lookup.
                 """,
-                parameters: [ToolParameterSchema(name: "words", type: .string, description: "The name or the search words, as the user said them.", minLength: 1)],
+                parameters: [ToolParameterSchema(name: "words", type: .string, description: "The site's name alone, or the search words, as the user said them.", minLength: 1)],
                 required: ["words"]
             ),
             summarizeArguments: { ToolExecutionOutput.defaultSummary(for: $0["words"]?.stringValue ?? "", maxChars: 48) },

@@ -728,16 +728,23 @@ extension AppModel {
         return BrowseResult(status: .found, shown: "\(items.count) of \(urls.count) are on screen as numbered cards.")
     }
 
-    /// The user's own sites whose name or host has `words`, and their search engine's address for them (`find_site`).
+    /// The user's own sites whose name or host has `words`, then the well-known site of that name, and their search engine's
+    /// address for them (`find_site`).
     func sitesNamed(_ words: String) -> (sites: [ReaderToolContext.Site], searchURL: String?) {
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sites = HomeSites.matches(HomeSites.tiles(forums: forums, visits: siteVisits.shownVisits, limit: .max), for: text, limit: 5)
+        var sites = HomeSites.matches(HomeSites.tiles(forums: forums, visits: siteVisits.shownVisits, limit: .max), for: text, limit: 5)
             .map { site -> ReaderToolContext.Site in
                 let home = site.forum.flatMap { forum in
                     forum.hasReader ? self.sites.adapter(for: forum.kind)?.links.homeURL(siteURL: forum.siteURL) : nil
                 }
                 return .init(name: site.name, url: (home ?? site.url)?.absoluteString ?? site.siteURL)
             }
+        if let known = WellKnownSite.named(text) {
+            func host(_ url: String) -> String { AgentSite.registrableDomain(of: URL(string: url)?.host() ?? "") ?? url }
+            // Their own site of that name stands for it (their Wikipedia may be another language's).
+            let isTheirs = sites.contains { $0.url == known.url || (host($0.url) == host(known.url) && WellKnownSite.named($0.name) == known) }
+            if !isTheirs { sites.append(.init(name: known.name, url: known.url)) }
+        }
         return (sites, text.isEmpty ? nil : webSearchURL(query: text)?.absoluteString)
     }
 

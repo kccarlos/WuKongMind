@@ -993,6 +993,141 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertEqual(app.browser.currentURL, before)
     }
 
+    /// A well-known site by its exact name, after the user's own; no near match.
+    func testFindSiteKnowsWellKnownSitesByExactName() async throws {
+        XCTAssertEqual(WellKnownSite.named("维基百科", chinese: true)?.url, "https://zh.wikipedia.org/")
+        XCTAssertEqual(WellKnownSite.named("Open Wikipedia", chinese: false)?.url, "https://en.wikipedia.org/")
+        for (words, url) in [
+            ("打开B站", "https://www.bilibili.com/"), ("哔哩哔哩网站", "https://www.bilibili.com/"), ("open the New York Times website", "https://www.nytimes.com/"),
+            ("苹果官网", "https://www.apple.com/"), ("亞馬遜", "https://www.amazon.com/"), ("X", "https://x.com/"), ("“GitHub”.", "https://github.com/")
+        ] {
+            XCTAssertEqual(WellKnownSite.named(words)?.url, url, words)
+        }
+        for words in ["", "open", "wikipedia.evil.example", "git hub pages", "苹果派", "googel", "best x"] { XCTAssertNil(WellKnownSite.named(words), words) }
+        let all = [WellKnownSite.wikipedia(chinese: true)] + WellKnownSite.all
+        let aliases = all.flatMap(\.aliases)
+        XCTAssertEqual(Set(aliases).count, aliases.count, "A name stands for one site")
+        for site in all {
+            XCTAssertEqual(URL(string: site.url)?.scheme, "https", site.name)
+            XCTAssertNil(URL(string: site.url)?.query(), site.name)
+            for alias in site.aliases { XCTAssertEqual(WellKnownSite.named(alias, chinese: true), site, alias) }
+        }
+
+        let app = makeApp()
+        XCTAssertEqual(app.sitesNamed("github").sites.map(\.url), ["https://github.com/"])
+        app.pin(Forum(siteURL: "https://forum.example", kind: .discourse, name: "GitHub fans"))
+        XCTAssertEqual(app.sitesNamed("github").sites.map(\.name), ["GitHub fans", "GitHub"], "The user's own come first")
+    }
+
+    /// "打开维基百科" on another site: the name is looked up and its address opened, with no card (docs/wukongmind/design-cross-site-ask.md).
+    func testASiteOpenedByNameNeedsNoCrossSiteCard() async throws {
+        let home = WellKnownSite.wikipedia(chinese: AppModel.appLanguageIsChinese).url
+        let opened = try await handOff("打开维基百科", steps: [("read_page", [:]), ("find_site", ["words": "维基百科"]), ("navigate", ["url": .string(home)])])
+        XCTAssertEqual(opened.cards, [])
+        XCTAssertEqual(opened.visited, [home])
+        XCTAssertTrue(opened.turn.contains("always call `find_site` first"), opened.turn)
+    }
+
+    func testAnAddressTheAgentWroteItselfStillAsks() async throws {
+        let guessed = try await handOff("打开维基百科", steps: [("navigate", ["url": "https://zh.wikipedia.org/"])])
+        XCTAssertEqual(guessed.cards.count, 1)
+        XCTAssertEqual(guessed.visited, [], "Declined")
+        // The list offers the address it gave, not others of that site.
+        let deeper = try await handOff("open GitHub", steps: [("find_site", ["words": "GitHub"]), ("navigate", ["url": "https://github.com/search?q=secret"])])
+        XCTAssertEqual(deeper.cards.count, 1)
+    }
+
+    /// No site of that name: the search page, then a result it lists, though the run has read the page it began on.
+    func testASearchResultOpensWithoutACrossSiteCard() async throws {
+        let app = makeApp()
+        app.settings.searchEngine = .duckDuckGo
+        let search = try XCTUnwrap(app.sitesNamed("Quiet Fan Shop").searchURL)
+        let result = "https://quietfans.example.com/shop"
+        let opened = try await handOff("open Quiet Fan Shop", app: app, pages: [search: "Quiet Fan Shop (\(result))"], steps: [
+            ("read_page", [:]), ("find_site", ["words": "Quiet Fan Shop"]), ("navigate", ["url": .string(search)]),
+            ("read_page", [:]), ("navigate", ["url": .string(result)])
+        ])
+        XCTAssertEqual(opened.cards, [])
+        XCTAssertEqual(opened.visited, [search, result])
+    }
+
+    private final class MovingPage: AgentPageDriving, @unchecked Sendable {
+        private let lock = NSLock()
+        private var history = ["https://news.ycombinator.com/"]
+        let pages: [String: String]
+        init(pages: [String: String]) { self.pages = pages }
+        var url: String { lock.withLock { history.last! } }
+        var visited: [String] { lock.withLock { Array(history.dropFirst()) } }
+        func open(_ url: String) { lock.withLock { history.append(url) } }
+        func currentPageMetadata() async -> AgentPageMetadata { AgentPageMetadata(url: url, title: "Page") }
+        func readPage(mode: PageReadMode, selector: String?, maxLength: Int?) async throws -> String { pages[url] ?? "1. A story" }
+        func runJS(code: String, environment: AgentExecutionEnvironment, timeout: TimeInterval) async throws -> JSExecutionResult {
+            JSExecutionResult(valueJSON: nil, consoleOutput: [], error: nil)
+        }
+        func injectCSS(css: String, id: String?) async throws -> CSSInjectionResult { CSSInjectionResult(sheetID: "s", appliedRootCount: 1) }
+        func waitFor(selector: String?, milliseconds: Int?) async throws -> WaitForResult {
+            WaitForResult(mode: .delay, matched: true, elapsedMs: 0, selector: nil)
+        }
+    }
+
+    private final class SessionBox: @unchecked Sendable { weak var session: BrowserAgentSession? }
+
+    /// A spoken request on Hacker News, its steps scripted, through the real `find_site` and the real cross-site gate; the page
+    /// is a stand-in. Every card is declined.
+    private func handOff(
+        _ words: String, app: AppModel? = nil, pages: [String: String] = [:], steps: [(String, [String: JSONValue])]
+    ) async throws -> (cards: [String], visited: [String], turn: String) {
+        let app = app ?? makeApp()
+        let page = MovingPage(pages: pages), box = SessionBox(), gate = AgentConfirmationGate()
+        let client = RecordedModelClient(steps.enumerated().map { index, step in
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: "c\(index)", name: step.0, arguments: step.1)]))
+        } + [.success(AgentModelTurnResponse(text: "Done."))])
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let scripts = ScriptStore(directoryURL: folder)
+        let reader = app.readerToolContext(tabID: app.tabs.currentTab.id)
+        let session = BrowserAgentSession(
+            pageDriver: page, modelClient: client,
+            configProvider: {
+                var configuration = ProviderConfiguration(provider: .ollama); configuration.model = "agent-model"
+                return BrowserAgentRuntimeConfig(
+                    selection: ModelSelection(provider: .ollama, model: "agent-model"), configuration: configuration,
+                    maxSteps: 10, truncationLimit: 20_000, customInstructions: "", redactedSecrets: []
+                )
+            },
+            registryBuilder: { _, _, _ in
+                var registry = ToolRegistry.m3(context: AgentToolContext(
+                    bridge: page, workspace: nil, scriptStore: scripts, confirmations: gate, reader: reader,
+                    crossSite: { box.session?.crossSite }
+                ))
+                registry.register(AgentTool(
+                    definition: AgentToolDefinition(name: "navigate", description: "navigate", parameters: [], additionalProperties: true),
+                    summarizeArguments: { _ in "" },
+                    execute: { args in
+                        page.open(args["url"]?.stringValue ?? "")
+                        return ToolExecutionOutput(content: "Opened.", summary: "Opened")
+                    }
+                ))
+                return registry
+            }
+        )
+        box.session = session
+        XCTAssertNil(AgentHandOff(agent: session).start(words))
+        var cards: [String] = []
+        let deadline = Date().addingTimeInterval(20)
+        while session.isRunning, Date() < deadline {
+            if let card = gate.pending.first {
+                cards.append(card.question)
+                gate.resolve(card.id, answer: .deny)
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertFalse(session.isRunning, "The run did not end")
+        withExtendedLifetime(app) {}
+        guard case .user(let turn)? = client.recordedRequests.first?.messages.first else { return (cards, page.visited, "") }
+        return (cards, page.visited, turn)
+    }
+
     /// The Agent's cards are the list "next" moves along; threads of another site are not cards.
     func testShowCardsGivesNextAListToMoveAlong() async throws {
         PostLevelURLStub.handler = { _ in (404, "missing") }

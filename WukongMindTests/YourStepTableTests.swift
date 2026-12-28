@@ -175,7 +175,7 @@ final class YourStepTableTests: XCTestCase {
         BrowseToolName.open: "Opens a forum topic like navigate.",
         BrowseToolName.move: "Moves the reader between posts.",
         BrowseToolName.focus: "Narrows which posts show.",
-        BrowseToolName.findSite: "Looks up the user's own sites in the app; opens nothing.",
+        BrowseToolName.findSite: "Looks up the user's own and well-known sites in the app; opens nothing.",
         BrowseToolName.showCards: "Shows cards over the page; opens nothing.",
         BrowseToolName.openChat: "Shows the app's own chat."
     ]
