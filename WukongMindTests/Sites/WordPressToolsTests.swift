@@ -265,12 +265,6 @@ final class WordPressToolsTests: XCTestCase {
         XCTAssertTrue(posts.first?.text.hasPrefix("Opening post: the card is offering 10x & more…") ?? false)
     }
 
-    // MARK: Voice
-
-    func testTheVoiceOffersOnlyTheFocusModesAWordPressSiteHas() {
-        XCTAssertEqual(VoiceSite(adapter: adapter).focusModes, ["top", "posts", "clear"])
-    }
-
     // MARK: Overview link
 
     func testAnOverviewLinkOutsideTheSiteIsReplacedByOneBuiltFromIt() async throws {

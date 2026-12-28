@@ -5,9 +5,8 @@ import WebKit
 
 // MARK: - Post-level browsing (the navigation layer)
 //
-// What the voice agent's tools will call (`find`, `open`, `move`, `focus`,
-// `read`, `research`), usable without voice through the result cards and
-// the typed paths (`openLink`):
+// What voice's `browse_move`, the Agent's reader tools, the result cards and
+// the typed paths (`openLink`) call:
 //
 // - `openTopic(_:at:)`         opens a topic at a post, the solution, the last
 //                              post, the top posts or the first new post, and
@@ -101,82 +100,6 @@ enum BrowseNavigation {
             }
             return Plan(url: topic, postNumber: nil)
         }
-    }
-}
-
-/// Pure target resolution for `open_page` (voice-review.md "Navigation"):
-/// address (query/fragment stripped, non-http(s) refused), Home site, else web search.
-enum VoicePageNavigation {
-    enum Resolution: Equatable {
-        case address(URL)
-        case site(HomeSite)
-        case multipleSites([VoiceOpenResult.Candidate])
-        case search(URL, query: String)
-        case refused(String)
-    }
-
-    static let nonWebSchemeMessage = "Only http and https addresses can be opened."
-    private static let refusedPrefixes = [
-        "javascript:", "data:", "vbscript:", "mailto:", "about:", "file:", "blob:", "tel:", "sms:", "wukongmind:"
-    ]
-
-    static func resolve(_ target: String, on page: URL? = nil, forums: [Forum], visits: [SiteVisit], webSearchURL: (String) -> URL?) -> Resolution {
-        let text = target.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return .refused("No page was named.") }
-        if let relative = relativeAddress(text, on: page) { return relative }
-        if let classified = classifyAddress(text) { return classified }
-
-        let matches = HomeSites.matches(HomeSites.tiles(forums: forums, visits: visits, limit: .max), for: text, limit: .max)
-        if matches.count == 1 { return .site(matches[0]) }
-        if matches.count > 1 {
-            let needle = text.lowercased()
-            let exact = matches.filter { $0.name.lowercased() == needle || $0.host.lowercased() == needle }
-            if exact.count == 1 { return .site(exact[0]) }
-            return .multipleSites(matches.prefix(5).map { .init(name: $0.name, host: $0.host) })
-        }
-        guard let url = webSearchURL(text) else { return .refused("Couldn't build a search address.") }
-        return .search(url, query: text)
-    }
-
-    /// "/new", "../a", "item?id=7", "docs/item.html": an address on the open page's site, not a host or search words.
-    /// One that needs its query is refused, because `open_page` drops queries and would open another page.
-    private static func relativeAddress(_ text: String, on page: URL?) -> Resolution? {
-        let pattern = #"^(?:/(?!/)|\.{1,2}/|\?[\w-]+=|[\w-]+\?[\w-]+=|(?!localhost/)(?:[\w~%-]+/)*[\w~%.-]+\.(?:html?|php|aspx?|jsp)(?:[?#]|$))\S*$"#
-        guard let page, ForumBrowserModel.isBrowsableURL(page),
-              text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil,
-              let url = URL(string: text, relativeTo: page)?.absoluteURL else { return nil }
-        guard url.query == nil else { return .refused("That address only works as a link on the page: follow it with open_link.") }
-        return strippedWebURL(url).map(Resolution.address)
-    }
-
-    private static func classifyAddress(_ text: String) -> Resolution? {
-        let lower = text.lowercased()
-        if let range = lower.range(of: "^[a-z][a-z0-9+.-]*://", options: .regularExpression) {
-            let scheme = String(lower[range].dropLast(3))
-            guard scheme == "http" || scheme == "https" else { return .refused(nonWebSchemeMessage) }
-            guard let resolved = ForumBrowserModel.resolveAddress(text, currentSiteURL: nil),
-                  let cleaned = strippedWebURL(resolved) else { return .refused("That address isn't valid.") }
-            return .address(cleaned)
-        }
-        if refusedPrefixes.contains(where: { lower.hasPrefix($0) }) { return .refused(nonWebSchemeMessage) }
-        guard !text.contains(where: \.isWhitespace) else { return nil }
-        if lower.range(of: "^[a-z][a-z0-9+.-]*:[^0-9]", options: .regularExpression) != nil
-            || lower.range(of: "^[a-z][a-z0-9+.-]*:$", options: .regularExpression) != nil {
-            return (lower.hasPrefix("http:") || lower.hasPrefix("https:"))
-                ? .refused("That address isn't valid.") : .refused(nonWebSchemeMessage)
-        }
-        guard let resolved = ForumBrowserModel.resolveAddress(text, currentSiteURL: nil) else { return nil }
-        return strippedWebURL(resolved).map(Resolution.address) ?? .refused("That address isn't valid.")
-    }
-
-    static func strippedWebURL(_ url: URL) -> URL? {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        components.query = nil
-        components.fragment = nil
-        components.user = nil
-        components.password = nil
-        guard let cleaned = components.url, ForumBrowserModel.isBrowsableURL(cleaned) else { return nil }
-        return cleaned
     }
 }
 
@@ -606,9 +529,9 @@ extension AppModel {
         if let forum = browser.knownForumLookup?(url) {
             let name = ForumSite.displayName(siteURL: forum.siteURL, name: forum.name)
             if let cleanTitle {
-                return "\(verb) to the forum \(name) (“\(cleanTitle)” at \(host)). Forum tools work here."
+                return "\(verb) to the forum \(name) (“\(cleanTitle)” at \(host))."
             }
-            return "\(verb) to the forum \(name) at \(host). Forum tools work here."
+            return "\(verb) to the forum \(name) at \(host)."
         }
         if let cleanTitle {
             return "\(verb) to “\(cleanTitle)” at \(host)."
@@ -616,82 +539,7 @@ extension AppModel {
         return "\(verb) to \(host)."
     }
 
-    // MARK: Any-page voice navigation (`open_page` and page scroll)
-
-    static let openPageLoadWait: TimeInterval = 1.5
-
-    func openPage(_ target: String) async -> VoiceOpenResult {
-        await openPage(target, timeout: Self.openPageLoadWait)
-    }
-
-    func followLink(_ link: PageLink) async -> VoiceOpenResult {
-        await followLink(link, timeout: Self.openPageLoadWait)
-    }
-
-    func followLink(_ link: PageLink, timeout: TimeInterval) async -> VoiceOpenResult {
-        if isHandingOff { return .refused(VoiceToolBridge.handOffBusyMessage) }
-        if browserAgent.isRunning { return .refused("The Agent is busy with another request. Try again when it's done.") }
-        guard ForumBrowserModel.isBrowsableURL(link.url) else {
-            return .refused(VoicePageNavigation.nonWebSchemeMessage)
-        }
-        let previousHost = (browser.webView.url ?? browser.currentURL ?? pageContext.url)?.host?.lowercased()
-        return await loadVoicePage(link.url, kind: .link, previousHost: previousHost, timeout: timeout)
-    }
-
-    func openPage(_ target: String, timeout: TimeInterval) async -> VoiceOpenResult {
-        if isHandingOff { return .refused(VoiceToolBridge.handOffBusyMessage) }
-        if browserAgent.isRunning { return .refused("The Agent is busy with another request. Try again when it's done.") }
-        switch VoicePageNavigation.resolve(target, on: browser.showsForumsHome ? nil : browser.webView.url, forums: forums, visits: siteVisits.shownVisits, webSearchURL: webSearchURL(query:)) {
-        case .refused(let reason):
-            return .refused(reason)
-        case .multipleSites(let candidates):
-            return .choices(target: target.trimmingCharacters(in: .whitespacesAndNewlines), candidates: candidates)
-        case .address(let url):
-            return await loadVoicePage(url, kind: .address, timeout: timeout)
-        case .site(let site):
-            if let forum = site.forum, forum.hasReader {
-                guard let adapter = sites.adapter(for: forum.kind),
-                      let homeURL = adapter.links.homeURL(siteURL: forum.siteURL) else { return .failed("That site can't be opened.") }
-                recordVisit(siteURL: forum.siteURL, kind: forum.kind, name: forum.name, iconURL: forum.iconURL)
-                browser.homeSiteURL = forum.siteURL
-                panelRoute = .topic
-                return await loadVoicePage(homeURL, kind: .site, siteName: site.name, timeout: timeout)
-            }
-            guard let url = site.url else { return .failed("That site can't be opened.") }
-            siteVisits.noteVisit(siteURL: site.siteURL, name: site.name, isForum: false)
-            return await loadVoicePage(url, kind: .site, siteName: site.name, timeout: timeout)
-        case .search(let url, let query):
-            return await loadVoicePage(url, kind: .search, query: query, timeout: timeout)
-        }
-    }
-
-    private func loadVoicePage(
-        _ url: URL, kind: VoiceOpenResult.Kind, siteName: String? = nil, query: String? = nil, previousHost: String? = nil, timeout: TimeInterval
-    ) async -> VoiceOpenResult {
-        let previousURL = browser.webView.url
-        let previousTitle = BrowseText.pageTitle(browser.webView.title)
-        let fallbackHost = url.host?.lowercased() ?? ForumSite.host(of: url.absoluteString)
-        guard let outcome = try? await browser.agentLoad(url, wait: true, timeout: timeout) else {
-            return .failed("The load was cancelled.")
-        }
-        if let failure = outcome.failure {
-            let cleanFailure = failure.replacingOccurrences(of: #"https?://\S+"#, with: fallbackHost, options: .regularExpression)
-            let verb = kind == .search ? "Couldn't search the web (\(fallbackHost))" : "Couldn't open \(fallbackHost)"
-            return .failed("\(verb): \(cleanFailure)")
-        }
-        let committed = outcome.timedOut ? (browser.webView.url != previousURL ? browser.webView.url : nil) : (URL(string: outcome.url) ?? url)
-        let host = (committed ?? url).host?.lowercased() ?? fallbackHost
-        var rawTitle = (outcome.timedOut && committed == nil) ? "" : outcome.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !outcome.timedOut, rawTitle.isEmpty,
-           let docTitle = await browser.webView.bounded(.seconds(2), {
-               browser.webView.evaluateJavaScript("document.title", in: nil, in: AgentBridge.isolatedWorld, completionHandler: $0)
-           }) as? String {
-            rawTitle = BrowseText.pageTitle(docTitle)
-        }
-        rawTitle = rawTitle.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = (rawTitle.isEmpty || rawTitle == ForumBrowserModel.defaultPageTitle || (outcome.timedOut && rawTitle == previousTitle)) ? nil : rawTitle
-        return .opened(kind: kind, title: title, host: host, siteName: siteName, query: query, previousHost: previousHost, loading: outcome.timedOut)
-    }
+    // MARK: Any-page scroll
 
     @discardableResult
     func scrollPage(_ direction: VoicePageScroll) async -> BrowseResult {
@@ -831,6 +679,42 @@ extension AppModel {
                 includeContent: false
             )
         }
+    }
+
+    /// Threads or posts the Agent found, as the current list and its cards; only those of the open forum.
+    func showCards(_ urls: [URL], titles: [String]) -> BrowseResult {
+        guard pageContext.isForum, let siteURL = pageContext.siteURL ?? currentForum?.siteURL else {
+            return BrowseResult(status: .unavailable, shown: "No forum is open to show cards on.")
+        }
+        let parse = linkParser(siteURL: siteURL)
+        let sources = zip(urls, titles).enumerated().map { offset, card in
+            let link = parse(card.0)
+            return AgentSources.Source(
+                number: offset + 1, title: BrowseText.oneLine(card.1, limit: 160), url: card.0,
+                topicID: link?.topicID, postNumber: link?.postNumber, cited: false
+            )
+        }
+        let items = sourceItems(sources, siteURL: siteURL)
+        guard !items.isEmpty else {
+            return BrowseResult(status: .notFound, shown: "None of those addresses is a thread of the open forum.")
+        }
+        browseCursor.replace(with: items, origin: .sources)
+        // New cards: bring the bar back so they show expanded.
+        browser.expandChrome()
+        return BrowseResult(status: .found, shown: "\(items.count) of \(urls.count) are on screen as numbered cards.")
+    }
+
+    /// The user's own sites whose name or host has `words`, and their search engine's address for them (`find_site`).
+    func sitesNamed(_ words: String) -> (sites: [ReaderToolContext.Site], searchURL: String?) {
+        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sites = HomeSites.matches(HomeSites.tiles(forums: forums, visits: siteVisits.shownVisits, limit: .max), for: text, limit: 5)
+            .map { site -> ReaderToolContext.Site in
+                let home = site.forum.flatMap { forum in
+                    forum.hasReader ? self.sites.adapter(for: forum.kind)?.links.homeURL(siteURL: forum.siteURL) : nil
+                }
+                return .init(name: site.name, url: (home ?? site.url)?.absoluteString ?? site.siteURL)
+            }
+        return (sites, text.isEmpty ? nil : webSearchURL(query: text)?.absoluteString)
     }
 
     /// A source tapped in Ask the forum: its run's sources become the

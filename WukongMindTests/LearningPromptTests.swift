@@ -261,16 +261,10 @@ final class LearningPromptTests: XCTestCase {
         var voiceContext = context
         voiceContext.capabilities = learnedCapabilities(learned: true, hits: hits)
         let registry = ToolRegistry.m3(context: voiceContext, surface: .voice)
-        for tool in ["summarize_topic", "read_aloud"] {
-            let out = try await registry.dispatch(toolName: tool, arguments: ["url": .string("https://example.org/thread-1")])
-            XCTAssertTrue(out.isError && out.output.contains("hand this to the Agent"), out.output)
-        }
+        let out = try await registry.dispatch(toolName: "read_aloud", arguments: ["url": .string("https://example.org/thread-1")])
+        XCTAssertTrue(out.isError && out.output.contains("hand this to the Agent"), out.output)
         XCTAssertEqual(hits.summarized, 0)
-        // Voice declares `read_topic` on every page (it can't change its tools); on a learned site it still refuses.
-        let voiceRead = try await registry.dispatch(toolName: "read_topic", arguments: ["url": .string("https://example.org/thread-1")])
-        XCTAssertTrue(voiceRead.output.contains(VoiceToolBridge.notForumMessage), voiceRead.output)
-        XCTAssertNil(registry.tool(named: "list_latest"))
-        XCTAssertNil(registry.tool(named: "search_forum"))
+        for tool in ["summarize_topic", "read_topic", "list_latest", "search_forum"] { XCTAssertNil(registry.tool(named: tool), tool) }
     }
 
     // MARK: Recorded first and second run (acceptance checks 1 and 2)

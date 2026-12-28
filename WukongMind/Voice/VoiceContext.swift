@@ -82,7 +82,7 @@ struct VoiceContext {
             lastPageIdentity = identity
             clearTopic()
             let whereText = cleanedTitle.isEmpty ? "at \(host)" : "on \"\(cleanedTitle)\" at \(host)"
-            let note = "[Screen: the user is \(whereText), an ordinary web page. Forum tools don't work here.]"
+            let note = "[Screen: the user is \(whereText), an ordinary web page.]"
             pageNote = note
             return note
         case .forumHome:
@@ -99,9 +99,7 @@ struct VoiceContext {
             lastPageIdentity = identity
             clearTopic()
             let whereText = cleanedTitle.isEmpty ? " at \(host)" : ", \"\(cleanedTitle)\" at \(host)"
-            let hints = [site.profile.findHint, site.profile.languageHint].filter { !$0.isEmpty }.joined(separator: " ")
-            let trailing = hints.isEmpty ? "" : " \(hints)"
-            let note = "[Screen: the user is on the forum \(name)\(kindText)\(whereText). Forum tools work here.\(trailing)]"
+            let note = "[Screen: the user is on the forum \(name)\(kindText)\(whereText).]"
             pageNote = note
             return note
         }
@@ -129,9 +127,9 @@ struct VoiceContext {
         summaryNote = nil
         lastCurrent = nil
         lastVisible = []
-        var lines = ["[Screen: the user opened the topic “\(brief.title)” on \(brief.forumName)."]
+        var lines = ["[Screen: the user is on the topic “\(brief.title)” on \(brief.forumName)."]
         let language = Self.languageName(of: [brief.title, brief.opening ?? ""].joined(separator: "\n"))
-        if let language { lines.append("The forum writes in \(language); search it in \(language).") }
+        if let language { lines.append("The forum writes in \(language).") }
         if let count = brief.postCount { lines.append("It has \(count) posts.") }
         if let opening = brief.opening, !opening.isEmpty {
             let author = brief.openingPoster.map { " by \($0)" } ?? ""

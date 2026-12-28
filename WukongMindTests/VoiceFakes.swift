@@ -205,9 +205,6 @@ final class FakeVoiceNavigator: VoiceNavigator {
     private(set) var calls: [String] = []
     private(set) var readAloudPauses = 0
     var results: [String: BrowseResult] = [:]
-    var openResults: [String: VoiceOpenResult] = [:]
-    var links: [PageLink] = []
-    var followLinkResults: [String: VoiceOpenResult] = [:]
     var readableText: String?
     var openPageIsLearnedThread = false
     var brief: VoiceTopicBrief?
@@ -225,30 +222,9 @@ final class FakeVoiceNavigator: VoiceNavigator {
         return results[key] ?? BrowseResult(status: .opened, shown: "“Fan noise”: Post 3 of 9 by bob", content: "bob, post 3:\nTry the quiet profile.")
     }
 
-    func find(_ query: String, scope: BrowseSearchScope) async -> BrowseResult {
-        answer("find \(query) \(scope.rawValue)", key: "find")
-    }
-
-    func openPage(_ target: String) async -> VoiceOpenResult {
-        calls.append("openPage \(target)")
-        return openResults[target] ?? .opened(kind: .address, title: nil, host: target, loading: true)
-    }
-
-    func pageLinks() async -> [PageLink] {
-        calls.append("pageLinks")
-        return links
-    }
-
     func pageReadableText() async -> String? {
         calls.append("pageReadableText")
         return readableText
-    }
-
-    func followLink(_ link: PageLink) async -> VoiceOpenResult {
-        calls.append("followLink \(link.text) @ \(link.host)")
-        let prev = pageContext.url?.host?.lowercased()
-        return followLinkResults[link.url.absoluteString]
-            ?? .opened(kind: .link, title: link.text, host: link.host, previousHost: prev)
     }
 
     func openTopic(_ target: BrowseTarget, at landing: BrowseLanding, includeContent: Bool) async -> BrowseResult {
@@ -261,10 +237,6 @@ final class FakeVoiceNavigator: VoiceNavigator {
         return answer("open \(what) at \(landing)", key: "open")
     }
 
-    func openCard(_ index: Int, includeContent: Bool) async -> BrowseResult {
-        answer("card \(index)", key: "card")
-    }
-
     func goToPost(_ number: Int) async -> BrowseResult { answer("post \(number)", key: "post") }
     func next() async -> BrowseResult { answer("next", key: "next") }
     func previous() async -> BrowseResult { answer("previous", key: "previous") }
@@ -275,10 +247,6 @@ final class FakeVoiceNavigator: VoiceNavigator {
         return results["scroll"] ?? BrowseResult(status: .moved, shown: "Scrolled \(direction.rawValue).")
     }
 
-    func focus(_ focus: BrowseFocus) async -> BrowseResult {
-        answer("focus \(focus)", key: "focus")
-    }
-
     func read(post: Int?) async -> BrowseResult {
         calls.append("read \(post.map(String.init) ?? "current")")
         return results["read"] ?? BrowseResult(
@@ -286,9 +254,13 @@ final class FakeVoiceNavigator: VoiceNavigator {
         )
     }
 
-    func readVisible() async -> BrowseResult { answer("visible", key: "visible") }
-
     func pauseReadAloud() { readAloudPauses += 1 }
+
+    var isReadingAloud = false
+    func stopReadAloud() -> Bool {
+        defer { isReadingAloud = false }
+        return isReadingAloud
+    }
 
     var isHandingOff: Bool { agentHandOff?.isRunning ?? scriptedHandOff }
 

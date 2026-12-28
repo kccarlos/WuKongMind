@@ -45,7 +45,7 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(session.state, .listening)
         await settle()
         let notes = transports[0].messages.compactMap(\.noteText).joined(separator: "\n")
-        XCTAssertTrue(notes.hasPrefix("[Screen: the user opened the topic “Fan noise after the update” on Example."), notes)
+        XCTAssertTrue(notes.hasPrefix("[Screen: the user is on the topic “Fan noise after the update” on Example."), notes)
         XCTAssertTrue(notes.contains("Accepted answer: post 3 by bob."), notes)
         XCTAssertTrue(notes.contains("At Post 3 of 9 by bob."), notes)
         XCTAssertFalse(transports[0].messages.contains { $0.turnText != nil }, "Notes never ask for a reply")
@@ -237,19 +237,19 @@ final class VoiceSessionTests: XCTestCase {
 
     func testToolResponseHoldIsCappedAtOneAndAHalfSeconds() async throws {
         let session = try await started()
-        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"call_2","name":"read_post","args":{}}]}}"#))
+        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"call_2","name":"browse_move","args":{"action":"down"}}]}}"#))
         await settle()
         clock.advance(1.0)
         session.tick()
         XCTAssertFalse(sent().contains { $0.isToolResponse })
         clock.advance(0.5)
         session.tick()
-        XCTAssertEqual(sent().last, .toolResponse(id: "call_2", name: "read_post", scheduling: "WHEN_IDLE"))
+        XCTAssertEqual(sent().last, .toolResponse(id: "call_2", name: "browse_move", scheduling: "WHEN_IDLE"))
     }
 
     func testCancelledCallsAreNotAnswered() async throws {
         let session = try await started()
-        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"call_3","name":"search_forum","args":{"query":"fan"}}]}}"#))
+        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"call_3","name":"browse_move","args":{"action":"next"}}]}}"#))
         await settle()
         session.receive(frame(#"{"toolCallCancellation":{"ids":["call_3"]}}"#))
         session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
@@ -334,6 +334,51 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertTrue(message.contains("You cannot press, approve, continue or answer the card"), message)
         _ = navigator.cancelHandOff()
         bridge.stop()
+    }
+
+    /// The owner's own request on Hacker News: it reaches the Agent word for word, and until the Agent has answered
+    /// nothing sent to the voice model says that a page is open.
+    func testAStorysCommentsAreTheAgentsAndNothingIsOpenUntilItAnswers() async throws {
+        let words = "我想看第四篇，你点进去看看第四篇的评论"
+        let answer = "第四篇的评论已经打开，共 38 条。"
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: "c1", name: "read_page", arguments: [:])])),
+            .success(AgentModelTurnResponse(text: answer))
+        ])
+        var mayAnswer = false
+        client.onRequest = { turn in
+            while turn == 2, !mayAnswer { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let agent = Self.agentSession(client: client)
+        navigator.agentHandOff = AgentHandOff(agent: agent)
+        navigator.pageContext = PageContext(
+            url: URL(string: "https://news.ycombinator.com/")!, site: .hackerNews,
+            siteURL: "https://news.ycombinator.com", forumName: "Hacker News", state: .forumHome
+        )
+        let session = try await started()
+        session.tools.progressInterval = .milliseconds(10)
+        session.receive(frame(#"{"serverContent":{"inputTranscription":{"text":"\#(words)"}}}"#))
+        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"call_4","name":"hand_off_to_agent","args":{"request":"\#(words)"}}]}}"#))
+        await settle()
+        session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        XCTAssertEqual(navigator.calls, ["hand off \(words)"], "No tool of voice's own did a part of it")
+        XCTAssertEqual(agent.runs.last?.prompt, words)
+
+        // The Agent has read the page and is still working: its progress has gone out.
+        try await waitUntil(timeout: 15, for: "a progress briefing") { self.briefing(kinds: ["agent progress"]) != nil }
+        let beforeAnswer = transports[0].sent.dropFirst()
+        XCTAssertTrue(beforeAnswer.contains { $0.contains(#""status":"started""#) && $0.contains("Nothing has happened yet") }, "\(beforeAnswer)")
+        for text in beforeAnswer {
+            for claim in ["opened", "is open", "on screen now", "已打开", "已经打开"] { XCTAssertFalse(text.contains(claim), text) }
+        }
+        XCTAssertNil(briefing(kinds: ["agent answer", "agent ended"]))
+
+        mayAnswer = true
+        try await waitUntil(timeout: 15, for: "the answer") { self.briefing(kinds: ["agent answer", "agent ended"]) != nil }
+        XCTAssertEqual(briefing(kinds: ["agent answer", "agent ended"])?["answer"] as? String, answer)
+        guard case .user(let turn)? = client.recordedRequests.first?.messages.first else { return XCTFail("no user turn") }
+        XCTAssertTrue(turn.contains(AgentHandOff.openRule), turn)
+        XCTAssertTrue(turn.hasSuffix(words), turn)
     }
 
     func testANewHandOffReplacesTheOldAndCancelStopsIt() async throws {
@@ -704,7 +749,7 @@ final class VoiceSessionTests: XCTestCase {
     func testTheSessionDeclaresTheRegistrysVoiceToolsAndRefusesOthers() async throws {
         let session = try await started()
         let declared = transports[0].declaredNames
-        let browse = BrowseToolContext(navigator: navigator, site: navigator.voiceSite, isOnForum: true)
+        let browse = BrowseToolContext(navigator: navigator, isOnForum: true)
         XCTAssertEqual(declared, FakeVoiceNavigator.forumRegistry(browse).definitions.map(\.name) + ["end", "hand_off_to_agent"])
         XCTAssertFalse(declared.contains("find"))
         session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"call_f","name":"find","args":{"query":"fan"}}]}}"#))
@@ -789,7 +834,7 @@ final class VoiceSessionTests: XCTestCase {
         session.tick()
         let delta = try XCTUnwrap(sent().compactMap(\.noteText).last)
         XCTAssertTrue(delta.contains("At Post 4 of 9 by carol."), delta)
-        XCTAssertFalse(delta.contains("opened the topic"), "The brief isn't sent again")
+        XCTAssertFalse(delta.contains("is on the topic"), "The brief isn't sent again")
 
         // Nothing changed: no note.
         session.pageChanged(navigator.pageContext)
@@ -894,7 +939,7 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(transports[1].messages.first, .setup(model: "models/gemini-live-1", handle: "h-1"))
         session.receive(frame(#"{"setupComplete":{}}"#))
         let notes = transports[1].messages.compactMap(\.noteText)
-        XCTAssertTrue(notes.first?.contains("opened the topic") ?? false, "The whole context again: \(notes)")
+        XCTAssertTrue(notes.first?.contains("is on the topic") ?? false, "The whole context again: \(notes)")
     }
 
     func testAIStudioRefreshesFreshBeforeTheHourAndAfterAGoAwayPastIt() async throws {
@@ -1768,7 +1813,7 @@ final class VoiceSessionTests: XCTestCase {
         await settle()
         let notes1 = sent().compactMap(\.noteText)
         XCTAssertEqual(notes1, [
-            "[Screen: the user is on \"Quarterly Outlook at WTO\" at news.example.org, an ordinary web page. Forum tools don't work here.]"
+            "[Screen: the user is on \"Quarterly Outlook at WTO\" at news.example.org, an ordinary web page.]"
         ])
         for forbidden in ["https://", "private", "room", "99", "token", "s3cr3t", "session", "section-2"] {
             XCTAssertFalse(notes1[0].contains(forbidden), "Leaked \(forbidden) in \(notes1[0])")
@@ -1795,9 +1840,9 @@ final class VoiceSessionTests: XCTestCase {
         await settle()
         XCTAssertEqual(transports[1].messages.compactMap(\.noteText), notes1)
 
-        // Settled forum page: forum name + kind, title + host, adapter hints, and no path or query.
+        // Settled forum page: forum name + kind, title + host, and no path or query.
         let forumURL = URL(string: "https://forum.example.org/u/alice/messages?api_key=topsecret#inbox")!
-        navigator.voiceSite = VoiceSite(adapter: DiscourseAdapter())
+        navigator.voiceSite = VoiceSite(platformName: "Discourse")
         navigator.explicitPageTitle = "Latest Discussions"
         navigator.pageContext = PageContext(
             url: forumURL, site: .discourse, siteURL: "https://forum.example.org", forumName: "Example", state: .forumHome
@@ -1805,9 +1850,7 @@ final class VoiceSessionTests: XCTestCase {
         session.pageChanged(navigator.pageContext)
         await settle()
         let forumNote = try XCTUnwrap(sent().compactMap(\.noteText).last)
-        XCTAssertTrue(forumNote.hasPrefix("[Screen: the user is on the forum Example (Discourse), \"Latest Discussions\" at forum.example.org. Forum tools work here."), forumNote)
-        XCTAssertTrue(forumNote.contains(DiscourseAdapter().voice.findHint), forumNote)
-        XCTAssertTrue(forumNote.contains(DiscourseAdapter().voice.languageHint), forumNote)
+        XCTAssertTrue(forumNote.hasPrefix("[Screen: the user is on the forum Example (Discourse), \"Latest Discussions\" at forum.example.org.]"), forumNote)
         for forbidden in ["https://", "alice", "messages", "api_key", "topsecret", "inbox"] {
             XCTAssertFalse(forumNote.contains(forbidden), "Leaked \(forbidden) in \(forumNote)")
         }
@@ -1820,7 +1863,7 @@ final class VoiceSessionTests: XCTestCase {
         await settle()
         XCTAssertEqual(
             sent().compactMap(\.noteText).last,
-            "[Screen: the user is on \"Second Story\" at news.example.org, an ordinary web page. Forum tools don't work here.]"
+            "[Screen: the user is on \"Second Story\" at news.example.org, an ordinary web page.]"
         )
     }
 
@@ -1866,12 +1909,12 @@ final class VoiceSessionTests: XCTestCase {
             }
         }
 
-        // 1. Start on an ordinary page, then move to a forum and search it.
+        // 1. Start on an ordinary page, then move to a forum: the same tool answers for the page as it is.
         let session1 = try await startAppSession(on: ordinaryPage)
         XCTAssertEqual(appTransports[0].messages.compactMap(\.noteText), [
-            "[Screen: the user is on \"Tariff Talks\" at bbc.example, an ordinary web page. Forum tools don't work here.]"
+            "[Screen: the user is on \"Tariff Talks\" at bbc.example, an ordinary web page.]"
         ])
-        session1.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c1","name":"search_forum","args":{"query":"badges"}}]}}"#))
+        session1.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c1","name":"browse_move","args":{"action":"next"}}]}}"#))
         try await waitForToolResponses(1, in: session1)
         XCTAssertEqual(try decodeLastResponse(in: appTransports[0])["shown"] as? String, VoiceToolBridge.notForumMessage)
         session1.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
@@ -1880,35 +1923,26 @@ final class VoiceSessionTests: XCTestCase {
         session1.pageChanged(forumPage)
         await settle()
         XCTAssertEqual(appTransports.count, 1, "No reconnect when switching page kinds")
-        XCTAssertTrue(appTransports[0].messages.compactMap(\.noteText).last?.contains("Forum tools work here.") == true,
+        XCTAssertTrue(appTransports[0].messages.compactMap(\.noteText).last?.contains("is on the forum Example (Discourse)") == true,
                       "\(appTransports[0].messages.compactMap(\.noteText))")
 
-        session1.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c2","name":"search_forum","args":{"query":"badges"}}]}}"#))
+        session1.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c2","name":"browse_move","args":{"action":"next"}}]}}"#))
         try await waitForToolResponses(2, in: session1)
-        let searchedOnForum = try decodeLastResponse(in: appTransports[0])
-        XCTAssertEqual(searchedOnForum["status"] as? String, "found")
-        XCTAssertEqual((searchedOnForum["hits"] as? [[String: Any]])?.count, 4)
+        XCTAssertEqual(try decodeLastResponse(in: appTransports[0])["status"] as? String, "emptyList", "A forum, with no cards yet")
         session1.stop()
         app.voiceSessionEnded()
 
-        // 2. Start on a forum, then move to an ordinary page and run `read_page`.
+        // 2. Start on a forum, then move to an ordinary page.
         let session2 = try await startAppSession(on: forumPage)
         app.browser.setPageContext(ordinaryPage)
         session2.pageChanged(ordinaryPage)
         await settle()
         XCTAssertEqual(appTransports.count, 1, "No reconnect when moving from forum to ordinary page")
-        XCTAssertTrue(appTransports[0].messages.compactMap(\.noteText).last?.contains("Forum tools don't work here.") == true,
+        XCTAssertTrue(appTransports[0].messages.compactMap(\.noteText).last?.contains("an ordinary web page.") == true,
                       "\(appTransports[0].messages.compactMap(\.noteText))")
 
-        session2.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c3","name":"read_page","args":{}}]}}"#))
+        session2.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c4","name":"browse_move","args":{"action":"next"}}]}}"#))
         try await waitForToolResponses(1, in: session2)
-        let pageRead = try decodeLastResponse(in: appTransports[0])
-        XCTAssertEqual(pageRead["status"] as? String, "done")
-        let readResult = pageRead["result"] as? String ?? ""
-        XCTAssertTrue(readResult.contains("Tariff Talks") && readResult.contains("Markets held steady today."), readResult)
-
-        session2.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c4","name":"search_forum","args":{"query":"badges"}}]}}"#))
-        try await waitForToolResponses(2, in: session2)
         XCTAssertEqual(try decodeLastResponse(in: appTransports[0])["shown"] as? String, VoiceToolBridge.notForumMessage)
         session2.stop()
         app.voiceSessionEnded()
@@ -1956,71 +1990,11 @@ final class VoiceSessionTests: XCTestCase {
         var settings = VoiceSettings()
         settings.answerLength = .short
 
-        func startLive(on page: PageContext, into replies: UnsafeMutablePointer<[String]>) async throws -> VoiceSession {
-            app.browser.setPageContext(page)
-            let s = VoiceSession(configuration: .init(endpoint: endpoint, apiKey: chosenKey, settings: settings), audio: FakeVoiceAudio(), navigator: app, usage: nil, runsLoop: false)
-            s.tools.registryBuilder = app.voiceToolRegistry
-            s.onTranscript = { role, text, _ in if role == .voiceReply { replies.pointee.append(text) } }
-            await s.start()
-            try await waitUntil(timeout: 12) { s.state == .listening }
-            try await Task.sleep(for: .milliseconds(250))
-            return s
-        }
-
-        // 1. Forum routing (3 runs): "Search for firmware rollback." -> search_forum, then "Open the second one." -> browse_open.
-        let forumPage = PageContext(url: URL(string: "https://forum.example/latest")!, site: .discourse, siteURL: "https://forum.example", forumName: "Home Lab Talk", state: .forumHome)
-        var searchHits = 0, openSecondHits = 0
-        for rep in 1...3 {
-            var replies: [String] = []
-            let session = try await startLive(on: forumPage, into: &replies)
-            session.sendText("Search for firmware rollback.")
-            try await waitUntil(timeout: 20) { session.tick(); return !replies.isEmpty && session.state == .listening }
-            let didSearch = app.browseCursor.items.count == 4
-            if didSearch { searchHits += 1 }
-            print("[LIVE-VOICE] forum rep=\(rep) search_forum=\(didSearch) reply1=\(replies.last ?? "")")
-            if didSearch {
-                let before = replies.count
-                session.sendText("Open the second one.")
-                try await waitUntil(timeout: 20) { session.tick(); return replies.count > before && session.state == .listening }
-                let didOpenSecond = app.browseCursor.index == 1
-                if didOpenSecond { openSecondHits += 1 }
-                print("[LIVE-VOICE] forum rep=\(rep) browse_open_card2=\(didOpenSecond) reply2=\(replies.last ?? "")")
-            }
-            session.stop()
-            app.browseCursor = BrowseCursor()
-        }
-        XCTAssertGreaterThanOrEqual(searchHits, 2, "search_forum routed \(searchHits)/3")
-        XCTAssertGreaterThanOrEqual(openSecondHits, 2, "browse_open card 2 routed \(openSecondHits)/3")
-
-        // 2. Ordinary page refusal: forum tool called or declined without retrying.
-        let ordinaryURL = URL(string: "https://heraldexample.com/2026/11/tariffs?token=secret")!
-        app.browser.webView.loadHTMLString(
-            "<html><head><title>Markets steady as tariff talks resume</title></head><body><h1>Markets steady as tariff talks resume</h1><p>Talks resume Thursday.</p></body></html>",
-            baseURL: ordinaryURL
-        )
-        try await waitUntil(timeout: 20) { app.browser.webView.title == "Markets steady as tariff talks resume" && !app.browser.webView.isLoading }
-        var ordinaryReplies: [String] = []
-        let ordinarySession = try await startLive(on: PageContext(url: ordinaryURL, state: .notForum), into: &ordinaryReplies)
-        PostLevelURLStub.requests = []
-        ordinarySession.sendText("Search the forum for firmware rollback.")
-        try await waitUntil(timeout: 20) { ordinarySession.tick(); return !ordinaryReplies.isEmpty && ordinarySession.state == .listening }
-        print("[LIVE-VOICE] ordinary reply=\(ordinaryReplies.last ?? "")")
-        XCTAssertTrue(PostLevelURLStub.requests.isEmpty, "No forum network call ran on an ordinary page")
-        XCTAssertFalse((ordinaryReplies.last ?? "").isEmpty)
-        ordinarySession.stop()
-
-        // 3. Ordinary page navigation, scroll, link following, summarize, and read_aloud (Tasks 3, 4 & 5).
+        // An ordinary page: scrolling and reading aloud are voice's own, everything else goes to the Agent.
         let fake = FakeVoiceNavigator()
-        fake.holdsHandOff = true
-        fake.pageContext = PageContext(url: ordinaryURL, state: .notForum)
+        fake.pageContext = PageContext(url: URL(string: "https://heraldexample.com/2026/11/tariffs?token=secret")!, state: .notForum)
         fake.explicitPageTitle = "Markets steady as tariff talks resume"
         fake.readableText = "Markets steady as tariff talks resume\n\nNegotiators met in Geneva on Thursday and agreed to pause new port levies for ninety days while technical teams review customs rules."
-        fake.links = [
-            PageLink(text: "Top stories", url: URL(string: "https://heraldexample.com/top")!, host: "heraldexample.com"),
-            PageLink(text: "Opinion: why tariffs miss the point", url: URL(string: "https://heraldexample.com/tariffs?src=home#lead")!, host: "heraldexample.com"),
-            PageLink(text: "Apple unveils new iPad lineup", url: URL(string: "https://heraldexample.com/ipad")!, host: "heraldexample.com"),
-            PageLink(text: "Apple shareholders back buyback plan", url: URL(string: "https://ft-example.com/buyback")!, host: "ft-example.com")
-        ]
         var navReplies: [String] = []
         let navSession = VoiceSession(
             configuration: .init(endpoint: endpoint, apiKey: chosenKey, settings: settings),
@@ -2034,8 +2008,9 @@ final class VoiceSessionTests: XCTestCase {
 
         navSession.sendText("Open bbc.com.")
         try await waitUntil(timeout: 20) { navSession.tick(); return !navReplies.isEmpty && navSession.state == .listening }
-        print("[LIVE-VOICE] ordinary open_page calls=\(fake.calls) reply=\(navReplies.last ?? "")")
-        XCTAssertTrue(fake.calls.contains { $0.hasPrefix("openPage ") }, "Expected open_page for 'Open bbc.com.', got \(fake.calls)")
+        print("[LIVE-VOICE] ordinary open calls=\(fake.calls) reply=\(navReplies.last ?? "")")
+        func handOffs() -> [String] { fake.calls.filter { $0.hasPrefix("hand off ") } }
+        XCTAssertEqual(handOffs().count, 1, "Expected a hand-off for 'Open bbc.com.', got \(fake.calls)")
 
         let beforeScroll = navReplies.count
         navSession.sendText("Scroll down.")
@@ -2043,32 +2018,20 @@ final class VoiceSessionTests: XCTestCase {
         print("[LIVE-VOICE] ordinary scroll_down calls=\(fake.calls) reply=\(navReplies.last ?? "")")
         XCTAssertTrue(fake.calls.contains("scroll down"), "Expected browse_move down for 'Scroll down.', got \(fake.calls)")
 
-        let beforeThird = navReplies.count
-        navSession.sendText("Open the third link.")
-        try await waitUntil(timeout: 20) { navSession.tick(); return navReplies.count > beforeThird && navSession.state == .listening }
-        print("[LIVE-VOICE] ordinary open_link_number calls=\(fake.calls) reply=\(navReplies.last ?? "")")
-        XCTAssertTrue(fake.calls.contains("followLink Apple unveils new iPad lineup @ heraldexample.com"), "Expected open_link #3, got \(fake.calls)")
-
-        let beforeWords = navReplies.count
-        navSession.sendText("Open the one about tariffs.")
-        try await waitUntil(timeout: 20) { navSession.tick(); return navReplies.count > beforeWords && navSession.state == .listening }
-        print("[LIVE-VOICE] ordinary open_link_words calls=\(fake.calls) reply=\(navReplies.last ?? "")")
-        XCTAssertTrue(fake.calls.contains("followLink Opinion: why tariffs miss the point @ heraldexample.com"), "Expected open_link tariffs, got \(fake.calls)")
-
-        let beforeSummarize = navReplies.count
-        let readsBeforeSum = fake.calls.filter { $0 == "pageReadableText" }.count
-        navSession.sendText("Summarize this.")
-        try await waitUntil(timeout: 20) { navSession.tick(); return navReplies.count > beforeSummarize && navSession.state == .listening }
-        let readsAfterSum = fake.calls.filter { $0 == "pageReadableText" }.count
-        print("[LIVE-VOICE] ordinary summarize_topic pageReadableText=\(readsAfterSum - readsBeforeSum) reply=\(navReplies.last ?? "")")
-        XCTAssertGreaterThan(readsAfterSum, readsBeforeSum, "Expected summarize_topic({}) to read pageReadableText, got \(fake.calls)")
+        for request in ["Open the third link.", "Open the one about tariffs.", "Summarize this."] {
+            let before = navReplies.count, handedOff = handOffs().count
+            navSession.sendText(request)
+            try await waitUntil(timeout: 20) { navSession.tick(); return navReplies.count > before && navSession.state == .listening }
+            print("[LIVE-VOICE] ordinary \(request) calls=\(fake.calls) reply=\(navReplies.last ?? "")")
+            XCTAssertEqual(handOffs().count, handedOff + 1, "Expected a hand-off for '\(request)', got \(fake.calls)")
+        }
 
         let beforeListen = navReplies.count
         navSession.sendText("Read it to me.")
         try await waitUntil(timeout: 20) { navSession.tick(); return navReplies.count > beforeListen && navSession.state == .listening }
         let readsAfterListen = fake.calls.filter { $0 == "pageReadableText" }.count
-        print("[LIVE-VOICE] ordinary read_aloud pageReadableText=\(readsAfterListen - readsAfterSum) reply=\(navReplies.last ?? "")")
-        XCTAssertGreaterThan(readsAfterListen, readsAfterSum, "Expected read_aloud({}) to read pageReadableText, got \(fake.calls)")
+        print("[LIVE-VOICE] ordinary read_aloud pageReadableText=\(readsAfterListen) reply=\(navReplies.last ?? "")")
+        XCTAssertGreaterThan(readsAfterListen, 0, "Expected read_aloud({}) to read pageReadableText, got \(fake.calls)")
         XCTAssertEqual(app.podcast.player.playlist?.title, "Markets steady as tariff talks resume")
         navSession.stop()
         app.podcast.cancelReadAloud()
@@ -2093,7 +2056,7 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(session.state, .listening)
 
         // The browser finishes settling back onto the forum within that 1s window.
-        navigator.voiceSite = VoiceSite(adapter: DiscourseAdapter())
+        navigator.voiceSite = VoiceSite(platformName: "Discourse")
         navigator.explicitPageTitle = "Discourse Meta"
         navigator.pageContext = PageContext(
             url: URL(string: "https://meta.discourse.org/latest")!,
@@ -2112,7 +2075,7 @@ final class VoiceSessionTests: XCTestCase {
         session.microphoneFrame(Data(repeating: 2, count: 1280))
         let tail = Array(sent().dropFirst(countBeforeGate))
         XCTAssertEqual(tail.count, 2, "Expected note then audio, got \(tail)")
-        XCTAssertTrue(tail[0].noteText?.contains("Forum tools work here.") == true, "Got \(tail)")
+        XCTAssertTrue(tail[0].noteText?.contains("is on the forum Discourse Meta (Discourse)") == true, "Got \(tail)")
         XCTAssertEqual(tail[1], .audio(1280))
     }
 

@@ -321,8 +321,7 @@ final class LearnedSiteToolsTests: XCTestCase {
         XCTAssertTrue(badSearchPage.isError && badSearchPage.output.lowercased().contains("no such page"))
 
         let voiceReg = ToolRegistry.m3(context: AgentToolContext(bridge: agentBridge, workspace: workspace, scriptStore: scriptStore, learnedSite: learned), surface: .voice)
-        let voiceRefused = try await voiceReg.dispatch(toolName: "read_topic", arguments: ["url": .string(threadURL)])
-        XCTAssertTrue(voiceRefused.output.contains("isn't a forum"))
+        XCTAssertNil(voiceReg.tool(named: "read_topic"), "only the Agent reads threads")
 
         _ = try scriptStore.setEnabled(id: script.id, isEnabled: false)
         let userOffRefusal = try await registry.dispatch(toolName: "read_topic", arguments: ["url": .string(threadURL)])

@@ -85,7 +85,6 @@ struct FakeSiteAdapter: SiteAdapter {
 
     var voice: VoiceSiteProfile {
         VoiceSiteProfile(
-            findHint: "Fake search matches whole sentences.",
             languageHint: "Fake search matches whole sentences, so ask it in the site's language."
         )
     }

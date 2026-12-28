@@ -360,35 +360,21 @@ final class VoiceChatRecordTests: XCTestCase {
         return app
     }
 
-    // MARK: Opening the chat by voice
+    // MARK: Opening the chat for the Agent
 
-    /// The chat is empty here, so no chat note: the guard against a call nobody asked for holds all the same.
-    func testOpenTheChatByVoiceBringsItForwardOnceTheUserHasSpoken() async throws {
+    /// "Open the chat" is the Agent's `open_chat`: it shows the chat of the page, also from Home and in the split layout.
+    func testTheAgentsOpenChatBringsTheChatForward() async throws {
         let app = makeApp()
         app.router.splitLayout = false
         app.browser.loadSamplePage("<p>Page</p>", at: URL(string: "https://a.example/")!)
-        let session = try await connected(app)
-        XCTAssertTrue(sent(0).contains(#""name":"open_chat""#), "declared")
-        XCTAssertFalse(note(0).contains("End of the record"), note(0))
-        func openChat(_ id: String) async throws -> String {
-            call(session, id: id, name: "open_chat", arguments: "{}")
-            return try await response(id)
-        }
-
-        let early = try await openChat("early")
-        XCTAssertTrue(early.contains("has not asked for anything yet"), early)
         XCTAssertFalse(app.router.wantsDrawer)
-
-        session.sendText("Open the chat")
-        let opened = try await openChat("asked")
-        XCTAssertTrue(opened.contains(#""status":"opened""#), opened)
+        XCTAssertTrue(app.openChatForAgent())
         XCTAssertTrue(app.router.wantsDrawer)
-        XCTAssertFalse(transports[0].closed, "voice goes on")
 
         // From Home over the page, as the ring's pull does.
         app.router.closeDrawer()
         app.browser.showForumsHome()
-        _ = try await openChat("home")
+        XCTAssertTrue(app.openChatForAgent())
         XCTAssertFalse(app.browser.showsForumsHome)
         XCTAssertTrue(app.router.wantsDrawer)
 
@@ -396,19 +382,15 @@ final class VoiceChatRecordTests: XCTestCase {
         app.router.closeDrawer()
         app.router.splitLayout = true
         app.router.splitPanelMode = .hidden
-        _ = try await openChat("split")
+        XCTAssertTrue(app.openChatForAgent())
         XCTAssertEqual(app.router.splitPanelMode, .shown)
 
         // A new tab has no page, so no chat.
         app.router.splitPanelMode = .hidden
         XCTAssertNotNil(app.openNewTabFromUI())
         XCTAssertNil(app.browser.currentURL)
-        let nothing = try await openChat("blank")
-        XCTAssertTrue(nothing.contains("There is no chat to open here."), nothing)
+        XCTAssertFalse(app.openChatForAgent())
         XCTAssertEqual(app.router.splitPanelMode, .hidden)
-        session.stop()
-
-        XCTAssertFalse(VoiceToolBridge(navigator: app).declare().map(\.name).contains("open_chat"), "no way to open one")
     }
 
     private func newTransport() -> FakeLiveTransport {

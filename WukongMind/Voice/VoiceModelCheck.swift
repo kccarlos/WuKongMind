@@ -132,7 +132,7 @@ final class VoiceModelCheck {
 
     /// A session's setup with the default voice settings and the browse tools, without the page's vocabulary.
     static func setup(model: String) -> GeminiLive.Setup {
-        let browse = BrowseToolContext(navigator: nil, site: SiteRegistry.standard.voiceFallback)
+        let browse = BrowseToolContext(navigator: nil)
         return GeminiLive.Setup(
             endpoint: .aiStudio,
             model: model,

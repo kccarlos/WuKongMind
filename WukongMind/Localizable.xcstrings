@@ -6840,6 +6840,40 @@
         }
       }
     },
+    "Looked up site" : {
+      "comment" : "Tool row label after the Agent looked for a site by its name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已查找网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已尋找網站"
+          }
+        }
+      }
+    },
+    "Looking up site" : {
+      "comment" : "Tool row label while the Agent looks for a site by its name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查找网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在尋找網站"
+          }
+        }
+      }
+    },
     "Making PDF…" : {
       "comment" : "Pill over the page while a PDF is being made; also read aloud by VoiceOver",
       "localizations" : {
@@ -7107,6 +7141,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 %1$@，傳送給 %2$@：%3$@"
+          }
+        }
+      }
+    },
+    "Opened chat" : {
+      "comment" : "Tool row label after the Agent brought the chat forward",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已打开对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已打開對話"
+          }
+        }
+      }
+    },
+    "Opening chat" : {
+      "comment" : "Tool row label while the Agent brings the chat forward",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在打开对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在打開對話"
           }
         }
       }
@@ -7595,6 +7663,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "查看後台的這次執行"
+          }
+        }
+      }
+    },
+    "Showed cards" : {
+      "comment" : "Tool row label after the Agent put threads on screen as cards",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已显示卡片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已顯示卡片"
+          }
+        }
+      }
+    },
+    "Showing cards" : {
+      "comment" : "Tool row label while the Agent puts threads on screen as cards",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在显示卡片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在顯示卡片"
           }
         }
       }

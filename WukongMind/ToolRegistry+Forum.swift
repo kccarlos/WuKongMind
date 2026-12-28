@@ -10,40 +10,10 @@ enum ForumToolName {
 
 extension ToolRegistry {
     /// Forum search, comment search, latest listing, and thread reading tools
-    /// (`design-one-loop.md` "Decisions"). Both surfaces declare site-neutral
-    /// definitions on every page; off a supported site, or for a tool the site
-    /// lacks, they refuse. Voice declares only `read_topic` from this group
-    /// (`search_forum` is the card tool in `ToolRegistry+Browse.swift`).
-    static func forumTools(context: AgentToolContext, surface: ToolSurface = .text) -> [AgentTool] {
-        guard surface == .text else {
-            // Short for voice: every model turn re-bills the declarations (voice-cost.md).
-            let voiceReadTopic = AgentToolDefinition(
-                name: ForumToolName.readTopic,
-                description: "Pull a forum thread's posts: the open one, or topic_id or url; page for a part of a long thread, query to filter posts.",
-                parameters: [
-                    ToolParameterSchema(name: "topic_id", type: .string, description: "Thread id."),
-                    ToolParameterSchema(name: "url", type: .string, description: "Thread or post URL."),
-                    ToolParameterSchema(name: "page", type: .integer, description: "Part of a long thread, \(RawForumPage.size) posts each."),
-                    ToolParameterSchema(name: "query", type: .string, description: "Words to filter posts by.")
-                ]
-            )
-            if let forum = context.forum {
-                return [makeReadTopicTool(forum: forum, definition: voiceReadTopic)]
-            }
-            return [AgentTool(
-                definition: voiceReadTopic,
-                summarizeArguments: { summarizeReadTopicArguments($0) },
-                execute: { _ in
-                    let content = await BrowseToolContext.encode(
-                        BrowseResult(status: .unavailable, shown: VoiceToolBridge.notForumMessage),
-                        eyesFree: false
-                    )
-                    return ToolExecutionOutput(content: content, summary: "Not a forum")
-                },
-                surfaces: [.voice],
-                spokenResult: browseSpokenResult
-            )]
-        }
+    /// (`design-one-loop.md` "Decisions"). The Agent declares the same
+    /// site-neutral definitions on every page; off a supported site, or for a
+    /// tool the site lacks, they refuse.
+    static func forumTools(context: AgentToolContext) -> [AgentTool] {
         let forum = context.forum
         let specs = forum?.scope.adapter.agent.siteTools ?? []
         var tools = stableQueryDefinitions.map { definition -> AgentTool in
@@ -206,30 +176,8 @@ extension ToolRegistry {
                 try await runForumCall {
                     try await executeReadTopic(arguments: args, forum: forum, profile: profile, callContext: callContext)
                 }
-            },
-            surfaces: [.text, .voice],
-            spokenResult: { result, _ in spokenTopicResult(result) }
+            }
         )
-    }
-
-    /// A long thread doesn't fit a spoken result: keep the first and last posts read (with a query, the best
-    /// matches, which come first) and say it is partial, so voice doesn't take an old post for the newest.
-    private static func spokenTopicResult(_ result: ToolDispatchResult) -> [String: JSONValue] {
-        var facts = defaultSpokenResult(result)
-        guard !result.isError, let text = facts["result"]?.stringValue, let message = facts["message"]?.stringValue,
-              JSONValue.encodeCompactJSON(facts).count > spokenResultLimit else { return facts }
-        let arguments = (try? JSONValue.parseObjectJSON(result.argumentsJSON)) ?? [:]
-        let hasQuery = !(arguments["query"]?.textValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        facts["message"] = .string(message + " This is not the whole thread (\(result.resultSummary)): only "
-            + (hasQuery ? "the best matches" : "the first and last posts read") + " fit. Never present it as complete; "
-            + "to find something in the rest, call read_topic with other query words.")
-        let notice = "\n\n[Posts left out here.]\n\n"
-        let excess = JSONValue.encodeCompactJSON(facts).count - spokenResultLimit
-        // 8: the notice's line breaks, escaped.
-        let keep = max(0, text.count - excess - notice.count - 8)
-        let tail = hasQuery ? 0 : keep / 2
-        facts["result"] = .string(text.prefix(keep - tail) + notice + text.suffix(tail))
-        return facts
     }
 
     private static func executeReadTopic(

@@ -11,7 +11,8 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
     private static let textCap = 100
     /// Results that carry no content from another page back to the model.
     private static let nonReading: Set<String> = [
-        "navigate", "reload_page", "inject_css", "notify", "read_aloud", "file_write", "script_save", "script_update", "script_delete", "watch_topic", YourStep.askTool
+        "navigate", "reload_page", "inject_css", "notify", "read_aloud", "file_write", "script_save", "script_update", "script_delete", "watch_topic", YourStep.askTool,
+        BrowseToolName.findSite, BrowseToolName.showCards, BrowseToolName.openChat
     ]
     /// Reads whose URLs the Agent may use as given (not other tools, which may echo a URL the Agent wrote itself).
     private static let urlSources: Set<String> = ["read_page", "tabs", "navigate", "search_forum", "search_comments", "list_latest", "read_topic"]
@@ -56,6 +57,7 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
                     + (call.name == "cookies_get" ? [call.arguments["domain"]?.stringValue].compactMap { $0 }.map { "https://" + $0 } : [])
                 sources.formUnion(touched.map(Self.site).filter { !$0.isEmpty })
             }
+            if call.name == BrowseToolName.findSite { offerSites(row.resultText, words: call.arguments["words"]?.textValue ?? "") }
             if Self.urlSources.contains(call.name) { offer(([row.resultText] + row.touchedURLs).joined(separator: " ")) }
             if Self.textSources.contains(call.name) {
                 texts.append((CrossSiteJudge.siteRuleKey(row.touchedURLs.first ?? url ?? pageURL), row.resultText))
@@ -108,6 +110,15 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
     }
 
     // MARK: Offered (called with the lock held)
+
+    /// `find_site` gives addresses of the user's own sites. Its search address carries the call's words, so it counts only
+    /// when the user's request has those words: what was read on a page must not leave as a search.
+    private func offerSites(_ result: String, words: String) {
+        guard let found = try? JSONValue.parseObjectJSON(result) else { return }
+        for site in found["sites"]?.arrayValue ?? [] { offer(site.objectValue?["url"]?.stringValue ?? "") }
+        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty, prompt.localizedCaseInsensitiveContains(words), let search = found["search_url"]?.stringValue { offer(search) }
+    }
 
     private func offer(_ text: String) {
         for raw in Self.urlPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap({ Range($0.range, in: text).map { String(text[$0]) } }) {

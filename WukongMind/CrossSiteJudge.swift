@@ -17,10 +17,10 @@ enum CrossSiteJudge {
         var offeredText: (String) -> Bool = { _ in false }
     }
 
-    /// Voice tools that open or move by id or name; `open_page` takes words or an address (`target`). Like navigate, they ask
-    /// for text that was not offered, and after a read beyond the page. `open_link` follows the page's own href.
-    private static let voiceTools: Set<String> = ["open_link", "open_page", "browse_open", "browse_move", "browse_focus", "read_post"]
-    private static let voiceTextFields = ["target", "topic_id", "user"]
+    /// Tools that open or move the reader's page by id or name. Like navigate, they ask for text that was not offered, and after
+    /// a read beyond the page. `open_link`, `open_page` and `read_post` are no longer declared; their rows stay in the shared table.
+    private static let readerTools: Set<String> = ["open_link", "open_page", "browse_open", "browse_move", "browse_focus", "read_post"]
+    private static let readerTextFields = ["target", "topic_id", "user"]
     private static let readTools: Set<String> = [
         "read_page", "screenshot", "network_log", "wait_for", "scroll", "inject_css", "reload_page", "cookies_get", "file_read", "file_write",
         "file_list", "search_forum", "search_comments", "list_latest", "read_topic", "summarize_topic", "read_aloud", "watch_topic",
@@ -35,7 +35,8 @@ enum CrossSiteJudge {
     /// Tools that never act on the current page: the sites they touch come from their arguments only.
     static let pageFreeTools: Set<String> = [
         "file_read", "file_write", "file_list", "notify", "script_list", "script_read", "script_save", "script_update", "script_delete",
-        "navigate", "tabs", "http_request", "cookies_get", YourStep.askTool
+        "navigate", "tabs", "http_request", "cookies_get", YourStep.askTool,
+        BrowseToolName.findSite, BrowseToolName.showCards, BrowseToolName.openChat
     ]
     /// Stands for every site, for scripts that match all URLs or connect anywhere.
     private static let everySite = "*"
@@ -76,8 +77,8 @@ enum CrossSiteJudge {
             if context.readBeyondPage { return !context.offeredURL(url) }
             return onSite(url) ? goesThere(url) : !context.offeredURL(url)
         }
-        if voiceTools.contains(tool) {
-            let named = voiceTextFields.compactMap { args[$0]?.textValue?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        if readerTools.contains(tool) {
+            let named = readerTextFields.compactMap { args[$0]?.textValue?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
             return context.readBeyondPage || named.contains { !context.offeredText($0) && !context.offeredURL($0) }
         }
         if readTools.contains(tool) { return context.readBeyondPage && readSendsSomething(tool, args, context) }

@@ -61,7 +61,7 @@ final class YourStepLabelTests: XCTestCase {
 
     func testEveryOtherToolUsesTheKind() {
         let args: [String: JSONValue] = ["instruction": "Enter your card number", "code": "document.querySelector('#cc').value = '1'", "url": "https://evil.example"]
-        for tool in ["run_js", "page_tool_call", "http_request", "navigate", "read_page", BrowseToolName.openPage, "type", "click"] {
+        for tool in ["run_js", "page_tool_call", "http_request", "navigate", "read_page", BrowseToolName.open, "type", "click"] {
             XCTAssertNil(YourStepLabel.of(tool: tool, args: args, linkWords: "Pay now"), tool)
         }
     }

@@ -106,14 +106,14 @@ enum YourStep {
     static func linkTarget(words: String, href: String) -> String { "a \(href) \(words)" }
 
     /// Tools that never act on a page, or that move or read it like `navigate` and `read_page`: never handed over.
-    /// The extension's page-free and read sets, plus the voice tools that move the reader's page.
+    /// The extension's page-free and read sets, plus the tools that move the reader's page or show something over it.
     static let exempt: Set<String> = [
         askTool, "file_read", "file_write", "file_list", "notify", "script_list", "script_read", "script_save", "script_update",
         "script_delete", "navigate", "tabs", "cookies_get",
         "read_page", "screenshot", "network_log", "wait_for", "scroll", "inject_css", "reload_page",
         "search_forum", "search_comments", "list_latest", "read_topic", "summarize_topic", "read_aloud", "watch_topic",
         "page_tools_list", "site_learning_report",
-        BrowseToolName.openPage, BrowseToolName.open, BrowseToolName.move, BrowseToolName.focus, BrowseToolName.readPost
+        BrowseToolName.open, BrowseToolName.move, BrowseToolName.focus, BrowseToolName.findSite, BrowseToolName.showCards, BrowseToolName.openChat
     ]
 
     // MARK: Rules

@@ -5,7 +5,7 @@ import XCTest
 /// through the real `VoiceSession`, voice registry and tool bridge, with no
 /// network: the voice-anywhere routing cases of the One loop spike, and the
 /// live test budget. Replays prove the app's side of each recorded call
-/// (declared, dispatched, answered, reply committed), not the model's routing.
+/// (dispatched or refused, answered, reply committed), not the model's routing.
 @MainActor
 final class LiveReplayTests: XCTestCase {
     private var clock = ManualVoiceClock()
@@ -268,7 +268,7 @@ final class LiveReplayTests: XCTestCase {
         let replay = harness.replay
         let declared = try XCTUnwrap(session.tools.declaredNames, name)
         for call in recording.calls {
-            XCTAssertTrue(declared.contains(call), "\(name): the app no longer declares \(call)")
+            XCTAssertNotEqual(declared.contains(call), LiveReplaySupport.retiredTools.contains(call), "\(name): \(call)")
         }
         for utterance in recording.utterances {
             let phase = Self.turnPhase(for: utterance, pending: replay.pending)
@@ -297,9 +297,17 @@ final class LiveReplayTests: XCTestCase {
                 return tool
             }
             XCTAssertEqual(answered, recording.calls, name)
+            // A call to a tool that has moved to the Agent since is refused, and does nothing.
+            let refused = LiveReplaySupport.retiredTools.intersection(recording.calls)
             for text in replay.sent where text.contains("toolResponse") {
-                XCTAssertFalse(text.contains("There is no tool called"), "\(name): \(text.prefix(300))")
+                let isRefused = refused.contains { text.contains("There is no tool called \($0).") }
+                XCTAssertEqual(isRefused, refused.contains { text.contains(#""name":"\#($0)""#) }, "\(name): \(text.prefix(300))")
+                XCTAssertFalse(text.contains("There is no tool called") && !isRefused, "\(name): \(text.prefix(300))")
                 XCTAssertFalse(text.contains("isn't available on this page"), "\(name): \(text.prefix(300))")
+            }
+            if refused == Set(recording.calls) {
+                // The session reads the post in focus for its own notes.
+                XCTAssertEqual(harness.navigator?.calls.filter { !$0.hasPrefix("read ") }, [], name)
             }
             // The replies the model spoke reached the conversation.
             let spoken = recording.steps.flatMap(\.frames).compactMap { GeminiLive.decode(Data($0.utf8))?.outputTranscription?.text }
@@ -474,8 +482,13 @@ final class LiveReplayTests: XCTestCase {
 /// The app and pages replays and the live cost test run on.
 @MainActor
 enum LiveReplaySupport {
+    /// Voice tools the recordings call that have moved to the Agent since: a session no longer declares them.
+    static let retiredTools: Set<String> = [
+        "open_page", "open_link", "summarize_topic", "search_forum", "browse_open", "browse_focus", "read_post", "watch_topic"
+    ]
+
     /// The fake page a recording ran on ("forum": a topic at post 12; else
-    /// the spike's ordinary news page with four links).
+    /// the spike's ordinary news page).
     static func fakePage(_ page: String?, app: AppModel) -> FakeVoiceNavigator {
         let navigator = FakeVoiceNavigator()
         if page == "forum" {
@@ -487,12 +500,6 @@ enum LiveReplaySupport {
             navigator.pageContext = PageContext(url: url, state: .notForum)
             navigator.explicitPageTitle = "Markets steady as tariff talks resume"
             navigator.readableText = "Markets steady as tariff talks resume\n\nNegotiators agreed to pause new port levies for ninety days."
-            navigator.links = [
-                PageLink(text: "Top stories", url: URL(string: "https://heraldexample.com/top")!, host: "heraldexample.com"),
-                PageLink(text: "Opinion: why tariffs miss the point", url: URL(string: "https://heraldexample.com/tariffs")!, host: "heraldexample.com"),
-                PageLink(text: "Apple unveils new iPad lineup", url: URL(string: "https://heraldexample.com/ipad")!, host: "heraldexample.com"),
-                PageLink(text: "Apple shareholders back buyback plan", url: URL(string: "https://ft-example.com/buyback")!, host: "ft-example.com")
-            ]
         }
         app.browser.setPageContext(navigator.pageContext)
         return navigator

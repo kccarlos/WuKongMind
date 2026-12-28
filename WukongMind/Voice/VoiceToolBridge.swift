@@ -12,28 +12,19 @@ protocol VoiceNavigator: AnyObject {
     /// The words and tool options of the site the current page is on.
     var voiceSite: VoiceSite { get }
 
-    func find(_ query: String, scope: BrowseSearchScope) async -> BrowseResult
-    func openPage(_ target: String) async -> VoiceOpenResult
-    func pageLinks() async -> [PageLink]
-    func followLink(_ link: PageLink) async -> VoiceOpenResult
     var openTopicID: String? { get }
     var hasOpenPage: Bool { get }
     func pageReadableText() async -> String?
     /// The open page is a thread of a site whose reading was learned: only the Agent reads it.
     var openPageIsLearnedThread: Bool { get }
-    var linkPageIdentity: String { get }
     func openTopic(_ target: BrowseTarget, at landing: BrowseLanding, includeContent: Bool) async -> BrowseResult
-    func openCard(_ index: Int, includeContent: Bool) async -> BrowseResult
     func goToPost(_ number: Int) async -> BrowseResult
     func next() async -> BrowseResult
     func previous() async -> BrowseResult
     func back() -> BrowseResult
     func forward() -> BrowseResult
     func scrollPage(_ direction: VoicePageScroll) async -> BrowseResult
-    func focus(_ focus: BrowseFocus) async -> BrowseResult
     func read(post: Int?) async -> BrowseResult
-    /// The text of every post on screen.
-    func readVisible() async -> BrowseResult
 
     /// A hand-off run is going.
     var isHandingOff: Bool { get }
@@ -53,6 +44,8 @@ protocol VoiceNavigator: AnyObject {
 
     /// Pauses a `read_aloud` that is playing (the user spoke over it); nothing when none is.
     func pauseReadAloud()
+    /// Ends a `read_aloud` ("stop reading"), also one still being made; false when there is none.
+    func stopReadAloud() -> Bool
 
     /// The open topic's facts for the topic brief; nil off topics.
     func voiceTopicBrief() async -> VoiceTopicBrief?
@@ -71,10 +64,6 @@ extension VoiceNavigator {
         return title
     }
 
-    var linkPageIdentity: String {
-        VoiceLinkState.pageKey(url: nil, page: pageContext)
-    }
-
     var openTopicID: String? {
         pageContext.state == .topic ? pageContext.topic?.topicID : nil
     }
@@ -89,19 +78,6 @@ extension VoiceNavigator {
 
 /// Where `browse_move` scrolls on an ordinary page (or a forum page without an open topic).
 enum VoicePageScroll: String, Equatable { case top, bottom, down, up }
-
-/// What `open_page` or `open_link` did, turned into a spoken function response.
-enum VoiceOpenResult: Equatable {
-    enum Kind: String, Equatable { case address, site, search, link }
-    struct Candidate: Equatable { var name: String; var host: String }
-
-    case opened(kind: Kind, title: String?, host: String, siteName: String? = nil, query: String? = nil, previousHost: String? = nil, loading: Bool = false)
-    case choices(target: String, candidates: [Candidate])
-    case linkChoices(words: String, candidates: [Candidate])
-    case linkNotFound(String)
-    case refused(String)
-    case failed(String)
-}
 
 /// A card only the user can answer, on the screen. Voice says what it asks, and never answers it.
 struct HandOffWaitingCard: Equatable {
@@ -147,6 +123,14 @@ final class AgentHandOff {
     }
 
     var isRunning: Bool { run?.state.isRunning == true }
+
+    /// Opening is the point of many spoken requests, and voice says a page is open only when this run's answer does.
+    static let openRule = """
+    To open something for the user (a site, a story, a link, its comments), open it in this tab, not in the background. For \
+    something on the page, find it with `read_page`; a number counts the page's own items (its stories or results, by their \
+    printed numbers when it has them), not every link, so not its menus. Open a plain link with `navigate` and the address \
+    `read_page` gave. Look at the page that opened before you answer about it, and say that it is open only if it is.
+    """
 
     /// Goes with every spoken request: the user may not be looking at what the page preselects.
     static let choiceRule = """
@@ -196,7 +180,7 @@ final class AgentHandOff {
                 ? "Also do it, unless the new request or the user's words above change, withdraw or narrow it (never mind, only, instead)."
                 : "For context only: do not carry on with it unless the new request asks for it.")
         }
-        target.send(request, context: nil, attachedBlock: [carriedOn, Self.choiceRule, Self.misheardNameRule, Self.askFirstRule].compactMap(\.self).joined(separator: "\n\n"), origin: .voice)
+        target.send(request, context: nil, attachedBlock: [carriedOn, Self.openRule, Self.choiceRule, Self.misheardNameRule, Self.askFirstRule].compactMap(\.self).joined(separator: "\n\n"), origin: .voice)
         guard target.isRunning, let run = target.runs.last, run.id != before else {
             if let notice = target.runLimitNotice { return notice }
             if case .failed(let message) = target.runState { return message }
@@ -339,23 +323,13 @@ struct VoiceBriefing: Equatable {
 
 /// Runs the voice session's tools through the registry (`.voice` tools),
 /// plus `end` and `hand_off_to_agent`, and turns each result into a
-/// function response: `status`, `shown`, `content`, `hits`, and a `message`
+/// function response: `status`, `shown`, `content`, and a `message`
 /// telling the model what to say next, capped at 8,000 characters.
 @MainActor
 final class VoiceToolBridge {
-    /// Shown when a forum-only tool is called on an ordinary page or Home.
-    nonisolated static let notForumMessage = "This page isn't a forum. Use read_page for what is on it, or hand the request off."
-    /// Shown when `open_page` or `open_link` is called while a voice hand-off is running on the page.
-    nonisolated static let handOffBusyMessage = "The Agent is still working on this page. Say never mind to stop it."
-    /// Shown when `open_link` is given a number from a candidate list of a previous page.
-    nonisolated static let staleLinkListMessage = "That link list was from the previous page. Name the link you want on this page."
-    static let forumOnlyTools: Set<String> = [
-        ForumToolName.searchForum, BrowseToolName.open, BrowseToolName.focus,
-        BrowseToolName.readPost, ForumToolName.readTopic, "watch_topic"
-    ]
-
+    /// Shown when `browse_move` is asked for posts on an ordinary page or Home.
+    nonisolated static let notForumMessage = "This page isn't a forum, so it has no posts or list to move along."
     weak var navigator: VoiceNavigator?
-    let linkState = VoiceLinkState()
     /// Where hand-off briefings go (the session).
     var onBriefing: ((VoiceBriefing) -> Void)?
     /// How often a running hand-off is checked for progress.
@@ -368,8 +342,6 @@ final class VoiceToolBridge {
     /// Passages of the user's older chats for `look_up_chats`; nil from it when they may not be read. Without it the
     /// tool is not declared.
     var lookUpChats: ((String) -> [VoiceChatPassage]?)?
-    /// Brings the chat forward for `open_chat`; false where there is none to open. Without it the tool is not declared.
-    var openChat: (() -> Bool)?
     /// The answer to a call made before the user said anything.
     static let unaskedOutcome = VoiceToolOutcome(
         response: ["status": "unavailable", "shown": "Nothing was done.", "message": "The user has not asked for anything yet. Say nothing and wait for them."],
@@ -392,10 +364,9 @@ final class VoiceToolBridge {
 
     /// Fixes the session's tools (one neutral set on every page) and returns
     /// their declarations.
-    func declare(for _: VoiceSite = SiteRegistry.standard.voiceFallback) -> [GeminiLive.FunctionDeclaration] {
-        let (_, registry) = makeRegistry(eyesFree: false)
+    func declare() -> [GeminiLive.FunctionDeclaration] {
+        let registry = makeRegistry(eyesFree: false)
         declarations = VoiceDeclarations.all(registry: registry) + (lookUpChats == nil ? [] : [VoiceChatLookUp.declaration])
-            + (openChat == nil ? [] : [VoiceOpenChat.declaration])
         declaredNames = Set(declarations.map(\.name))
         return declarations
     }
@@ -422,10 +393,6 @@ final class VoiceToolBridge {
             guard let passages = lookUpChats?(call.args["words"]?.textValue ?? "") else { return refusal("The older chats may not be read.") }
             return VoiceToolOutcome(response: VoiceChatLookUp.response(passages), scheduling: .whenIdle)
         }
-        if call.name == VoiceOpenChat.name {
-            guard openChat?() == true else { return refusal(VoiceOpenChat.noChatMessage) }
-            return VoiceToolOutcome(response: ["status": "opened", "message": "The chat is on screen; the conversation goes on."], scheduling: .whenIdle)
-        }
         if let tool = VoiceTool(rawValue: call.name) {
             switch tool {
             case .end:
@@ -439,7 +406,11 @@ final class VoiceToolBridge {
                 return await handOff(call.args, navigator: navigator, eyesFree: eyesFree)
             }
         }
-        guard navigator != nil else { return refusal("The browser isn't available.") }
+        guard let navigator else { return refusal("The browser isn't available.") }
+        if call.name == "read_aloud", call.args["action"]?.stringValue == "stop" {
+            guard navigator.stopReadAloud() else { return refusal("Nothing is being read aloud.") }
+            return VoiceToolOutcome(response: ["status": "stopped", "message": "The reading has stopped. Say so in a word or two."], scheduling: .whenIdle)
+        }
         return await dispatch(call.name, args: call.args, eyesFree: eyesFree)
     }
 
@@ -450,41 +421,29 @@ final class VoiceToolBridge {
         handOffTask = nil
     }
 
-    /// Drops any kept `open_link` candidate list when the browser moves to another page.
-    func pageChanged(_ page: PageContext) {
-        linkState.pageChanged(to: VoiceLinkState.pageKey(url: nil, page: page))
-    }
-
     // MARK: Registry
 
-    private func makeRegistry(eyesFree: Bool) -> (BrowseToolContext, ToolRegistry) {
-        let browse = BrowseToolContext(
-            navigator: navigator,
-            site: navigator?.voiceSite ?? SiteRegistry.standard.voiceFallback,
-            linkState: linkState
-        )
+    private func makeRegistry(eyesFree: Bool) -> ToolRegistry {
+        let browse = BrowseToolContext(navigator: navigator)
         browse.eyesFree = eyesFree
         let registry = registryBuilder?(browse) ?? ToolRegistry(tools: ToolRegistry.browseTools(browse: browse))
-        return (browse, registry)
+        return registry
     }
 
     /// One registry tool, on the page as it is now.
     private func dispatch(_ name: String, args: [String: JSONValue], eyesFree: Bool) async -> VoiceToolOutcome {
-        let (browse, registry) = makeRegistry(eyesFree: eyesFree)
+        let registry = makeRegistry(eyesFree: eyesFree)
         guard let tool = registry.tool(named: name) else {
             return refusal("\(name) isn't available on this page.")
         }
-        if !browse.isOnForum, Self.forumOnlyTools.contains(name) {
-            return refusal(Self.notForumMessage)
-        }
         var args = Self.lenient(args, for: tool.definition)
-        // "Summarize this", "read it to me", "follow this thread": with no input,
-        // use the open topic on a thread, else the page's readable text off a topic.
+        // "Read it to me": with no input, use the open topic on a thread, else
+        // the page's readable text off a topic.
         if !Self.hasContentInput(args) {
             if let topicID = navigator?.openTopicID {
                 args = Self.defaultingToOpenTopic(args, topicID: topicID, for: tool.definition)
             } else if Self.defaultsToPageText(tool.definition) {
-                if navigator?.openPageIsLearnedThread == true, name == "summarize_topic" || name == "read_aloud" {
+                if navigator?.openPageIsLearnedThread == true {
                     return refusal(capabilityHandToAgentMessage)
                 }
                 guard let text = await navigator?.pageReadableText()?
@@ -504,7 +463,6 @@ final class VoiceToolBridge {
         guard let result else {
             return refusal("The tool was stopped.")
         }
-        if name == "read_page", !result.isError { linkState.clearDropped() }
         return VoiceToolOutcome(response: registry.spokenResult(result, eyesFree: eyesFree), scheduling: tool.voiceScheduling)
     }
 
@@ -530,7 +488,7 @@ final class VoiceToolBridge {
         return args
     }
 
-    /// Off a topic, `summarize_topic` and `read_aloud` called with no input (`{}`) get the page's readable text.
+    /// Off a topic, `read_aloud` called with no input (`{}`) get the page's readable text.
     static func defaultingToPageText(_ args: [String: JSONValue], text: String) -> [String: JSONValue] {
         guard !hasContentInput(args) else { return args }
         var args = args
@@ -582,7 +540,6 @@ final class VoiceToolBridge {
             switch routed {
             case .move(let action): (name, routedArgs) = (BrowseToolName.move, ["action": .string(action)])
             case .post(let number): (name, routedArgs) = (BrowseToolName.move, ["action": "post", "post": .int(Int64(number))])
-            case .solution: (name, routedArgs) = (BrowseToolName.open, ["at": "solution"])
             }
             var outcome = await dispatch(name, args: routedArgs, eyesFree: eyesFree)
             outcome.response["routed"] = .string("This was a browser action, done directly with \(name); use \(name) for it next time.")
@@ -597,7 +554,7 @@ final class VoiceToolBridge {
             response: [
                 "status": "started",
                 "shown": "The Agent is working on it in the panel.",
-                "message": "You have already acknowledged it, so say nothing now. The answer arrives as a briefing; don't hand this request off again."
+                "message": "You have already acknowledged it, so say nothing now. Nothing has happened yet. The answer arrives as a briefing; don't hand this request off again."
             ],
             scheduling: .silent,
             effect: .handOffStarted
@@ -637,7 +594,7 @@ final class VoiceToolBridge {
                 last = step
                 self.onBriefing?(VoiceBriefing(
                     kind: .handOffProgress,
-                    facts: ["request": .string(request), "step": .string(step), "message": "Progress only; say nothing unless the user asks how it's going."],
+                    facts: ["request": .string(request), "step": .string(step), "message": "Progress only, not done yet; say nothing unless the user asks how it's going."],
                     scheduling: .silent
                 ))
             }
@@ -694,76 +651,8 @@ final class VoiceToolBridge {
             "shown": .string(result.shown)
         ]
         if let content = result.content, !content.isEmpty { response["content"] = .string(content) }
-        if let hits = result.hits, !hits.isEmpty {
-            response["hits"] = .array(hits.map { hit in
-                var object: [String: JSONValue] = [
-                    "card": .int(Int64(hit.number)),
-                    "title": .string(hit.title),
-                    "excerpt": .string(hit.excerpt)
-                ]
-                if let post = hit.postNumber { object["post"] = .int(Int64(post)) }
-                if let username = hit.username { object["author"] = .string(username) }
-                object["topic_id"] = .string(hit.topicID)
-                return .object(object)
-            })
-        }
         response["message"] = .string(message(for: result, eyesFree: eyesFree))
         return response
-    }
-
-    /// An `open_page` or `open_link` outcome as the model gets it, with host and title only (never a full URL).
-    static func response(_ result: VoiceOpenResult, eyesFree: Bool) -> [String: JSONValue] {
-        switch result {
-        case .opened(let kind, let title, let host, let siteName, let query, let previousHost, let loading):
-            let stripped = (title ?? "").replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let cleanTitle: String? = stripped.isEmpty ? nil : stripped
-            let (shown, message): (String, String) = switch kind {
-            case .address:
-                (cleanTitle.map { "Opened “\($0)” at \(host)." } ?? (loading ? "Opening \(host)." : "Opened \(host)."),
-                 "Say in a few words that you opened it, naming the title and host if shown.")
-            case .site:
-                (cleanTitle.map { "Opened “\($0)” at \(host)." } ?? "\(loading ? "Opening" : "Opened") \(siteName ?? host) (\(host)).",
-                 "Say in a few words that you opened the site, naming the title and host.")
-            case .search:
-                (cleanTitle.map { "Searched the web for “\(query ?? "")” (“\($0)” at \(host))." } ?? "Searching the web for “\(query ?? "")” at \(host).",
-                 "It ran a web search, not a site: tell the user so in a few words.")
-            case .link:
-                (cleanTitle.map { "Opened “\($0)” at \(host)." } ?? (loading ? "Opening \(host)." : "Opened \(host)."),
-                 (previousHost.map { !$0.isEmpty && $0.lowercased() != host.lowercased() } ?? false)
-                     ? "Say in a few words that you opened it, naming the title and the new host (\(host)), since it left \(previousHost ?? "")."
-                     : "Say in a few words that you opened it, naming the title and host if shown.")
-            }
-            var response: [String: JSONValue] = ["status": "opened", "kind": .string(kind.rawValue), "host": .string(host), "shown": .string(shown), "message": .string(message)]
-            if let cleanTitle { response["title"] = .string(cleanTitle) }
-            return response
-        case .choices(let target, let candidates):
-            let items = candidates.map { "\($0.name) (\($0.host))" }
-            return [
-                "status": "choices",
-                "shown": .string("Several sites match “\(target)”: \(items.joined(separator: ", "))."),
-                "candidates": .array(items.map(JSONValue.string)),
-                "message": "Several sites matched. Say this short list and ask the user which one to open."
-            ]
-        case .linkChoices(let words, let candidates):
-            let cleanWords = AgentBridge.cleanLinkText(words)
-            let items = candidates.prefix(5).enumerated().map { "\($0.offset + 1). \(AgentBridge.cleanLinkText($0.element.name)) (\($0.element.host))" }
-            let single = items.count == 1
-            return [
-                "status": "choices",
-                "shown": .string(single ? "Closest link for “\(cleanWords)”: \(items[0])." : "Several links match “\(cleanWords)”: \(items.joined(separator: "; "))."),
-                "candidates": .array(items.map(JSONValue.string)),
-                "message": .string(single
-                    ? "Only a partial match was found. Name it with its host and ask if the user wants to open it, then call open_link with number 1 if so."
-                    : "Several links matched. Say them briefly with their host and ask the user which one, then call open_link with its number.")
-            ]
-        case .linkNotFound(let reason):
-            return response(BrowseResult(status: .notFound, shown: reason), eyesFree: eyesFree)
-        case .refused(let reason):
-            return response(BrowseResult(status: .unavailable, shown: reason), eyesFree: eyesFree)
-        case .failed(let reason):
-            return response(BrowseResult(status: .failed, shown: reason), eyesFree: eyesFree)
-        }
     }
 
     /// Plan B1 principle 5: every result says what to say next.
@@ -773,30 +662,14 @@ final class VoiceToolBridge {
             ? "Tell the user in a few words where you are, then read or paraphrase the post briefly; they can't look at the screen."
             : "Say in a few words where you are and give the gist. It's on screen: don't read it out."
         switch result.status {
-        case .opened, .moved:
+        case .opened, .moved, .focused, .found, .read, .answered, .noResults, .noSolution:
             return result.content == nil ? "Say in a few words what is on screen now." : landed
-        case .focused:
-            return result.content == nil
-                ? "Tell the user in a few words what the page shows now."
-                : "Give the user the count and the gist of the first post. " + (eyesFree ? "You may read it briefly." : "It's on screen: don't read it out.")
-        case .found:
-            return "The hits are on screen as numbered cards. If one clearly fits what the user wants, call browse_open with its card number now, without asking. If several could fit, say the titles of the top two or three and let the user pick. Never read out ids or URLs."
-        case .read:
-            return eyesFree
-                ? "Answer the user from this text only. You may read it out or paraphrase it."
-                : "Answer the user from this text only. It's on screen: give the gist rather than reading it out, unless they asked you to read it."
-        case .answered:
-            return "Restate the answer in about two sentences and say the sources are on screen. Don't read it out."
         case .cancelled:
             return "Say in a few words that it stopped before finishing, and what it had and hadn't done, from the content only. Name the result they wanted (sent, saved, changed), not only the steps. Say that it has not happened only if no step there could have caused it; if one may have, or you cannot tell, say that you are not sure."
-        case .noResults:
-            return "Nothing matched. Say so and offer to try other words; search in the forum's language."
-        case .noSolution:
-            return "The topic has no accepted answer, so it opened at the top. Tell the user, and offer the most liked posts instead."
         case .endOfList:
             return "There is nothing further that way. Tell the user in a few words."
         case .emptyList:
-            return "There is no list to move along yet. Tell the user and offer to search." + refusal
+            return "There is no list to move along yet. Tell the user, and offer to have the Agent search." + refusal
         case .notFound, .unavailable, .failed:
             return "It didn't work: the shown text says why." + refusal
         }
@@ -824,13 +697,12 @@ enum VoiceText {
 }
 
 /// Routing enforced in code: a `hand_off_to_agent` request that a browser tool does
-/// (a bare "next", "post 37", "the solution") is done directly. Kept small
+/// (a bare "next", "post 37") is done directly. Kept small
 /// on purpose: only whole requests that are nothing but a browser command.
 enum VoiceRouting {
     enum Action: Equatable {
         case move(String)
         case post(Int)
-        case solution
     }
 
     static func browserAction(for request: String) -> Action? {
@@ -846,8 +718,6 @@ enum VoiceRouting {
             return .move("back")
         case "top", "first post", "the first post", "第一楼", "一楼", "第一樓", "一樓":
             return .post(1)
-        case "the solution", "solution", "accepted answer", "the accepted answer", "解决方案", "解決方案", "采纳的答案", "採納的答案":
-            return .solution
         default:
             break
         }
@@ -860,181 +730,4 @@ enum VoiceRouting {
         }
         return nil
     }
-}
-
-/// Keeps the last multi-match `open_link` candidate list for the current page,
-/// and drops it when the page changes so an old number is refused.
-@MainActor
-final class VoiceLinkState {
-    enum State: Equatable {
-        case none
-        case active(pageKey: String, links: [PageLink])
-        case dropped(onPageKey: String)
-    }
-
-    private(set) var state: State = .none
-
-    static func pageKey(url: URL?, page: PageContext) -> String {
-        if let topicKey = page.topic?.topicKey, page.state == .topic { return "topic:\(topicKey)" }
-        guard let url = url ?? page.url else { return "\(page.state.rawValue):\(page.siteURL ?? "")" }
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        components?.fragment = nil
-        return components?.string ?? url.absoluteString
-    }
-
-    func clearDropped() { if case .dropped = state { state = .none } }
-
-    func pageChanged(to newPageKey: String) {
-        switch state {
-        case .none: break
-        case .active(let pageKey, _): if pageKey != newPageKey { state = .dropped(onPageKey: newPageKey) }
-        case .dropped(let onPageKey):
-            if onPageKey.isEmpty { state = .dropped(onPageKey: newPageKey) }
-            else if !newPageKey.isEmpty, onPageKey != newPageKey { state = .none }
-        }
-    }
-
-    func noteNavigation(to newPageKey: String = "") {
-        switch state {
-        case .none: break
-        case .active: state = .dropped(onPageKey: newPageKey)
-        case .dropped: state = .none
-        }
-    }
-
-    func openLink(words: String?, number: Int?, navigator: VoiceNavigator) async -> VoiceOpenResult {
-        if navigator.isHandingOff { return .refused(VoiceToolBridge.handOffBusyMessage) }
-        let currentKey = navigator.linkPageIdentity
-        pageChanged(to: currentKey)
-
-        if let number {
-            guard (1...AgentBridge.maxPageLinks).contains(number) else {
-                return .linkNotFound("Link numbers run from 1 to \(AgentBridge.maxPageLinks).")
-            }
-            switch state {
-            case .dropped:
-                state = .none
-                return .refused(VoiceToolBridge.staleLinkListMessage)
-            case .active(_, let list):
-                guard list.indices.contains(number - 1) else { return .linkNotFound("That list only has \(list.count) links.") }
-                state = .none
-                return await navigator.followLink(list[number - 1])
-            case .none:
-                let links = await navigator.pageLinks()
-                guard !links.isEmpty else { return .linkNotFound("There are no links on this page.") }
-                guard links.indices.contains(number - 1) else { return .linkNotFound("There are only \(links.count) links on this page.") }
-                return await navigator.followLink(links[number - 1])
-            }
-        }
-
-        let query = (words ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return .refused("Say which link to open, by its words or its number.") }
-        let links = await navigator.pageLinks()
-        guard !links.isEmpty else { state = .none; return .linkNotFound("There are no links on this page.") }
-        switch VoiceLinkMatcher.match(query, in: links) {
-        case .none:
-            state = .none
-            return .linkNotFound("No link on this page matches “\(AgentBridge.cleanLinkText(query))”.")
-        case .one(let link):
-            state = .none
-            return await navigator.followLink(link)
-        case .several(let choices):
-            let top = Array(choices.prefix(5))
-            state = .active(pageKey: currentKey, links: top)
-            return .linkChoices(words: query, candidates: top.map { .init(name: $0.text, host: $0.host) })
-        }
-    }
-}
-
-/// Pure text matcher for `open_link` (`voice-review.md` "Following a link").
-enum VoiceLinkMatcher {
-    enum Match: Equatable { case none, one(PageLink), several([PageLink]) }
-
-    private static let stopWords: Set<String> = [
-        "a", "an", "the", "of", "to", "in", "on", "at", "for", "with", "from", "by", "about", "into",
-        "over", "after", "under", "that", "this", "these", "those", "it", "its", "is", "are", "was", "were", "be", "and", "or", "please"
-    ]
-    private static let genericWords: Set<String> = ["link", "story", "article", "page", "post", "item", "one", "open", "follow", "called", "named", "titled"]
-    private static let nonPluralS: Set<String> = ["news", "ios", "macos", "tvos", "watchos", "visionos", "aws", "series", "species", "paris", "texas", "mars", "gas", "lens", "always", "does", "goes", "was", "has", "his", "its", "this"]
-    private static let hostNoise: Set<String> = ["www", "com", "org", "net", "io", "co", "uk", "edu", "gov"]
-    private static let cjkWrappers = ["请打开", "打开", "点开", "点击", "关于", "有关", "那个", "那篇", "那条", "这个", "这篇", "这条", "的链接", "链接", "的文章", "文章", "的新闻", "新闻", "的"]
-
-    static func match(_ words: String, in links: [PageLink]) -> Match {
-        let foldedQuery = fold(words)
-        let rawLatin = matches("[a-z0-9]+", in: foldedQuery).map(stem)
-        let contentLatin = rawLatin.filter { !stopWords.contains($0) }
-        let effectiveContent = contentLatin.isEmpty ? rawLatin : contentLatin
-        let coreLatin = effectiveContent.filter { !genericWords.contains($0) }
-        let cjk = cjkUnits(in: foldedQuery)
-        let latinSet = Set((!coreLatin.isEmpty || !cjk.isEmpty) ? coreLatin : effectiveContent)
-        let cjkSet = Array(Set(cjk))
-        let totalUnits = latinSet.count + cjkSet.count
-        guard totalUnits > 0 else { return .none }
-        let exactPhrase = cleanPhrase(foldedQuery)
-
-        struct Scored { var link: PageLink; var primary: Int; var content: Int; var host: Int; var clear: Bool; var exact: Bool }
-        var scored: [Scored] = []
-        for link in links {
-            let foldedText = fold(link.text)
-            let rawTextWords = matches("[a-z0-9]+", in: foldedText)
-            let textTokens = Set(rawTextWords + rawTextWords.map(stem))
-            let rawHost = matches("[a-z0-9]+", in: fold(link.host)).filter { !hostNoise.contains($0) }
-            let hostTokens = Set(rawHost + rawHost.map(stem))
-            let textLatin = latinSet.filter { textTokens.contains($0) }.count
-            let allLatin = latinSet.filter { textTokens.contains($0) || hostTokens.contains($0) }.count
-            let cjkHits = cjkSet.filter { foldedText.contains($0) }.count
-            let primaryHits = allLatin + cjkHits
-            guard textLatin + cjkHits > 0, primaryHits * 2 >= totalUnits else { continue }
-            let contentHits = Set(effectiveContent).filter { textTokens.contains($0) }.count + cjkHits
-            let hostHits = allLatin - textLatin
-            let isClear = allLatin == latinSet.count && cjkHits * 2 >= cjkSet.count
-            let isExact = totalUnits >= 2 && cleanPhrase(foldedText) == exactPhrase
-            scored.append(Scored(link: link, primary: primaryHits, content: contentHits, host: hostHits, clear: isClear, exact: isExact))
-        }
-        guard let maxPrimary = scored.map(\.primary).max() else { return .none }
-        var winners = scored.filter { $0.primary == maxPrimary }
-        if winners.count > 1, let maxContent = winners.map(\.content).max() { winners = winners.filter { $0.content == maxContent } }
-        if winners.count > 1, let maxHost = winners.map(\.host).max(), maxHost > 0 { winners = winners.filter { $0.host == maxHost } }
-        if winners.count > 1, let onlyExact = winners.filter({ $0.clear && $0.exact }).onlyElement { return .one(onlyExact.link) }
-        return (winners.count == 1 && winners[0].clear) ? .one(winners[0].link) : .several(winners.map(\.link))
-    }
-
-    private static func fold(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
-    }
-
-    private static func cleanPhrase(_ folded: String) -> String {
-        (matches("[a-z0-9]+", in: folded) + matches("[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Hangul}]+", in: folded)).joined(separator: " ")
-    }
-
-    private static func matches(_ pattern: String, in text: String) -> [String] {
-        guard let rx = try? NSRegularExpression(pattern: pattern) else { return [] }
-        return rx.matches(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)).compactMap { Range($0.range, in: text).map { String(text[$0]) } }
-    }
-
-    private static func cjkUnits(in folded: String) -> [String] {
-        var units: [String] = []
-        for run in matches("[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Hangul}]+", in: folded) {
-            var stripped = run
-            for wrapper in cjkWrappers { stripped = stripped.replacingOccurrences(of: wrapper, with: " ") }
-            let parts = stripped.split(separator: " ").map(String.init).filter { !$0.isEmpty }
-            for part in (parts.isEmpty ? [run] : parts) {
-                let chars = Array(part)
-                if chars.count <= 2 { units.append(part) } else { for i in 0..<(chars.count - 1) { units.append(String(chars[i...i + 1])) } }
-            }
-        }
-        return units
-    }
-
-    private static func stem(_ word: String) -> String {
-        guard !nonPluralS.contains(word) else { return word }
-        if word.count >= 5, word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
-        if word.count >= 5, ["ches", "shes", "xes", "zes", "sses"].contains(where: word.hasSuffix) { return String(word.dropLast(2)) }
-        if word.count >= 4, word.hasSuffix("s"), !word.hasSuffix("ss"), !word.hasSuffix("us"), !word.hasSuffix("is") { return String(word.dropLast()) }
-        return word
-    }
-}
-
-private extension Array {
-    var onlyElement: Element? { count == 1 ? first : nil }
 }

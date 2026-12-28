@@ -2,7 +2,6 @@ import Foundation
 
 enum HackerNewsAgent {
     static let voice = VoiceSiteProfile(
-        findHint: "Search Hacker News with concise English technical terms, then read the story and its comments.",
         languageHint: "Search in English even when the user asks in another language; answer in the user's language.")
     static let discussion = DiscussionProfile(
         openingHeading: "Story", material: "a Hacker News story and its nested comments",

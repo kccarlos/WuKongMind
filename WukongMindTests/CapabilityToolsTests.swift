@@ -135,25 +135,18 @@ final class CapabilityToolsTests: XCTestCase {
             XCTAssertEqual(open.resultSummary, "Topic 1")
         }
 
-        let voiceSummarize = try XCTUnwrap(voiceRegistry.tool(named: "summarize_topic")?.definition)
-        let voiceReadAloud = try XCTUnwrap(voiceRegistry.tool(named: "read_aloud")?.definition)
-        for def in [voiceSummarize, voiceReadAloud] {
-            XCTAssertTrue(def.description.contains("With no input"), def.description)
-            XCTAssertTrue(def.description.contains("open thread") && def.description.contains("page"), def.description)
-            XCTAssertFalse(def.description.contains("\n"), def.description)
-            for siteWord in ["Discourse", "Hacker News", "WordPress"] {
-                XCTAssertFalse(def.description.contains(siteWord), "\(def.name) leaked \(siteWord)")
-            }
+        XCTAssertEqual(voiceRegistry.definitions.map(\.name), ["read_aloud"], "Summaries and following are the Agent's")
+        let def = try XCTUnwrap(voiceRegistry.tool(named: "read_aloud")?.definition)
+        XCTAssertTrue(def.description.contains("With no input"), def.description)
+        XCTAssertTrue(def.description.contains("open thread") && def.description.contains("page"), def.description)
+        XCTAssertFalse(def.description.contains("\n"), def.description)
+        for siteWord in ["Discourse", "Hacker News", "WordPress"] {
+            XCTAssertFalse(def.description.contains(siteWord), "\(def.name) leaked \(siteWord)")
         }
+        XCTAssertNotNil(def.parameters.first { $0.name == "action" }, "stop")
+        XCTAssertNil(textReadAloud.parameters.first { $0.name == "action" }, "the text Agent's stays as it was")
 
         let longArticle = "Long Article Headline\n\n" + String(repeating: "Detailed paragraph of readable prose on the page. ", count: 240)
-        let sumResult = try await voiceRegistry.dispatch(toolName: "summarize_topic", arguments: ["text": .string(longArticle)])
-        XCTAssertFalse(sumResult.isError, sumResult.output)
-        XCTAssertGreaterThan(sumResult.output.count, ToolRegistry.spokenResultLimit)
-        let sumSpoken = voiceRegistry.spokenResult(sumResult, eyesFree: false)
-        XCTAssertLessThanOrEqual(JSONValue.encodeCompactJSON(sumSpoken).count, ToolRegistry.spokenResultLimit)
-        XCTAssertEqual(sumSpoken["status"], "done")
-
         let readResult = try await voiceRegistry.dispatch(toolName: "read_aloud", arguments: ["text": .string(longArticle)])
         XCTAssertFalse(readResult.isError, readResult.output)
         let readSpoken = voiceRegistry.spokenResult(readResult, eyesFree: false)
