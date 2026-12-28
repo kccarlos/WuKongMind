@@ -111,6 +111,25 @@ enum TabOverviewTransitionMetrics {
     }
 }
 
+/// The page's zoom to and from its card. Used with `ignoredByLayout()`: under a plain `scaleEffect` the page is laid out
+/// where it is drawn, off the home indicator's edge, so the bar stood that much higher until the zoom ended and then jumped.
+struct TabOverviewPageZoom: GeometryEffect {
+    var scale: CGFloat
+    var anchor: UnitPoint
+
+    var animatableData: AnimatablePair<CGFloat, UnitPoint.AnimatableData> {
+        get { AnimatablePair(scale, anchor.animatableData) }
+        set { (scale, anchor.animatableData) = (newValue.first, newValue.second) }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(
+            a: scale, b: 0, c: 0, d: scale,
+            tx: size.width * anchor.x * (1 - scale), ty: size.height * anchor.y * (1 - scale)
+        ))
+    }
+}
+
 /// The overview grid's measurements: drawn by `TabOverviewView` and read by `cardZoomTarget`, so the zoom lands where the card is.
 struct TabOverviewGridLayout: Equatable {
     var columnCount: Int
