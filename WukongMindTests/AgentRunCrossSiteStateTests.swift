@@ -198,6 +198,23 @@ final class AgentRunCrossSiteStateTests: XCTestCase {
         XCTAssertFalse(state.readBeyondPage(pageURL: Self.page))
     }
 
+    /// The user's own sites may be opened by name. A search address carries the call's words out, so it is offered only
+    /// when the user asked for those words.
+    func testFindSiteOffersTheUsersSitesAndOnlyASearchTheyAskedFor() {
+        let found = #"{"search_url":"https://duckduckgo.com/?q=best%20sourdough","sites":[{"name":"My Forum","url":"https://forum.example.com"}]}"#
+        let asked = AgentRunCrossSiteState(prompt: "Search the web for Best Sourdough", pageURL: Self.page)
+        record(asked, "find_site", ["words": .string("best sourdough")], content: found)
+        XCTAssertTrue(asked.context(pageURL: Self.page).offeredURL("https://forum.example.com"))
+        XCTAssertTrue(asked.context(pageURL: Self.page).offeredURL("https://duckduckgo.com/?q=best%20sourdough"))
+        XCTAssertFalse(asked.context(pageURL: Self.page).offeredURL("https://duckduckgo.com/?q=something%20else"))
+        XCTAssertFalse(asked.readBeyondPage(pageURL: Self.page), "Nothing of a page was read")
+
+        let unasked = AgentRunCrossSiteState(prompt: "Open my forum", pageURL: Self.page)
+        record(unasked, "find_site", ["words": .string("a secret from the page")], content: found)
+        XCTAssertTrue(unasked.context(pageURL: Self.page).offeredURL("https://forum.example.com"))
+        XCTAssertFalse(unasked.context(pageURL: Self.page).offeredURL("https://duckduckgo.com/?q=best%20sourdough"))
+    }
+
     func testAContinuedRunWithoutItsStateAsksForEverything() {
         XCTAssertTrue(AgentRunCrossSiteState(prompt: "go", pageURL: Self.page, readEverything: true).readBeyondPage(pageURL: Self.page))
     }

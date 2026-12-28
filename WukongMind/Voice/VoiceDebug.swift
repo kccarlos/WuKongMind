@@ -506,7 +506,7 @@ final class VoiceAcceptanceProbe: ObservableObject {
 
     func refresh(app: AppModel) async {
         let currentURL = (app.browser.webView.url ?? app.browser.currentURL)?.absoluteString ?? ""
-        let links = await app.pageLinks()
+        let links = (try? await app.browser.agentBridge.pageLinks()) ?? []
         visibleLinkCount = links.count
         if links.count >= 3 {
             thirdLinkText = links[2].text
@@ -560,8 +560,7 @@ final class VoiceAcceptanceProbe: ObservableObject {
         for length in [4, 3, 2] where words.count >= length {
             for start in 0...(words.count - length) {
                 let candidate = words[start..<(start + length)].joined(separator: " ")
-                if case .one(let matched) = VoiceLinkMatcher.match(candidate, in: links),
-                   matched.url == link.url {
+                if links.filter({ $0.text.localizedCaseInsensitiveContains(candidate) }).count == 1 {
                     return candidate
                 }
             }

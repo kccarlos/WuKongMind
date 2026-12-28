@@ -41,22 +41,8 @@ extension AgentHandOff {
 }
 
 extension AppModel: VoiceNavigator {
-    /// The text of every post on screen, without hidden ones.
-    func readVisible() async -> BrowseResult {
-        guard currentTopicRef != nil else {
-            return BrowseResult(status: .unavailable, shown: "No topic is open.")
-        }
-        let posts = await postsOnScreenWithText(limit: 4)
-        guard !posts.isEmpty else {
-            return BrowseResult(status: .notFound, shown: "No posts are on screen.")
-        }
-        let texts = posts.map { BrowseText.content(of: $0) }
-        let numbers = posts.map { "\($0.number)" }.joined(separator: ", ")
-        return BrowseResult(status: .read, shown: "Posts \(numbers) on screen", content: texts.joined(separator: "\n\n"))
-    }
-
-    /// The posts on screen (at most `limit`) with their text: the voice
-    /// `read` tool and Translate Posts on Screen.
+    /// The posts on screen (at most `limit`) with their text, for Translate
+    /// Posts on Screen.
     func postsOnScreenWithText(limit: Int) async -> [BrowsePostText] {
         guard let ref = currentTopicRef else { return [] }
         let posts = await postsOnScreen()
@@ -118,6 +104,15 @@ extension AppModel: VoiceNavigator {
         podcast.player.pause()
     }
 
+    /// Only a read-aloud, as above. The chunks still being made are dropped, so none starts after the stop.
+    func stopReadAloud() -> Bool {
+        let isLoaded = podcast.player.playlist?.id.hasPrefix(PodcastController.readAloudPlaylistID("")) == true
+        guard isLoaded || podcast.readAloudID != nil else { return false }
+        podcast.cancelReadAloud()
+        pauseReadAloud()
+        return true
+    }
+
     /// The page's site, else the registry's fallback.
     var voiceSite: VoiceSite {
         sites.voiceSite(for: pageContext.site)
@@ -170,11 +165,6 @@ extension AppModel: VoiceNavigator {
         await browser.postsOnScreen()
     }
 
-    func pageLinks() async -> [PageLink] {
-        guard !browser.showsForumsHome else { return [] }
-        return (try? await browser.agentBridge.pageLinks()) ?? []
-    }
-
     var openTopicID: String? {
         guard !browser.isForumsHomeRequested, pageContext.state == .topic else { return nil }
         return pageContext.topic?.topicID
@@ -208,11 +198,6 @@ extension AppModel: VoiceNavigator {
             || firstLine.localizedCaseInsensitiveContains(rawTitle)
             || (firstLine.count >= max(8, rawTitle.count / 2) && rawTitle.localizedCaseInsensitiveContains(firstLine))
         return titleAlreadyLeads ? body : "\(rawTitle)\n\n\(body)"
-    }
-
-    var linkPageIdentity: String {
-        if browser.showsForumsHome { return "home" }
-        return VoiceLinkState.pageKey(url: browser.existingWebView?.url ?? browser.currentURL, page: pageContext)
     }
 
     /// Queues the topic's summary in the existing pipeline and waits for it
@@ -342,7 +327,6 @@ extension AppModel: VoiceNavigator {
                 try await self.authorizeSending(to: provider, baseURL: baseURL, mayAsk: true)
             }
             attachChat(to: session, goingOnWith: previous?.chat)
-            session.tools.openChat = { [weak self] in self?.openChatByVoice() ?? false }
             // Voice turns join the one conversation (design-one-loop.md "Voice").
             session.onTranscript = { [weak self] role, text, date in self?.browserAgent.appendVoiceTurn(role, text: text, at: date) }
             let subscription = pageChanges.sink { [weak session] page in session?.pageChanged(page) }
@@ -355,26 +339,47 @@ extension AppModel: VoiceNavigator {
 
     /// The chat as the ring's pull opens it: there is one about a page, also from Home over it. False without a
     /// page and under the tab overview.
-    private func openChatByVoice() -> Bool {
+    func openChatForAgent() -> Bool {
         guard browser.currentURL != nil, !router.isTabOverviewPresented else { return false }
         browser.hideForumsHome()
         return showAIView()
     }
 
     /// The voice session's tools on the page as it is now: the registry's
-    /// `.voice` tools, with a fresh forum read budget per call.
+    /// `.voice` tools (`browse_move` and `read_aloud`).
     func voiceToolRegistry(browse: BrowseToolContext) -> ToolRegistry {
-        let forum = makeForumToolContext()
-        browse.isOnForum = forum != nil
+        browse.isOnForum = makeForumToolContext() != nil
         return ToolRegistry.m3(context: AgentToolContext(
             bridge: browser.agentBridge,
             workspace: agentWorkspace,
             scriptStore: scriptStore,
             settings: AgentToolSettings(redactedSecrets: browserAgentRuntimeConfig.redactedSecrets),
-            forum: forum,
             capabilities: capabilityToolContext,
             browse: browse
         ), surface: .voice)
+    }
+
+    /// The Agent's reader tools for the run in tab `tabID`.
+    func readerToolContext(tabID: String) -> ReaderToolContext {
+        let isInFront: @MainActor @Sendable () -> Bool = { [weak self] in self?.tabs.currentTab.id == tabID }
+        return ReaderToolContext(
+            isInFront: isInFront,
+            findSite: { [weak self] in self?.sitesNamed($0) ?? ([], nil) },
+            openTopic: { [weak self] topicID, landing in
+                guard let self, let id = topicID ?? self.pageContext.topic?.topicID else {
+                    return BrowseResult(status: .unavailable, shown: "No forum thread is open; pass a topic_id.")
+                }
+                return await self.openTopic(.topic(id), at: landing, while: isInFront)
+            },
+            focus: { [weak self] in await self?.focus($0, while: isInFront) ?? BrowseResult(status: .unavailable, shown: "The browser isn't available.") },
+            showCards: { [weak self] urls, titles in
+                guard let self else { return BrowseResult(status: .unavailable, shown: "The browser isn't available.") }
+                // Newest first: the parser keeps a limited number of links.
+                let shapes = self.browserAgent.runs.reversed().flatMap { $0.toolCalls.reversed().compactMap(\.shape) }
+                return self.showCards(urls, titles: titles, shapes: shapes)
+            },
+            openChat: { [weak self] in self?.openChatForAgent() ?? false }
+        )
     }
 
     /// The toast, once it can be shown: Wukong ducks first, in under a second.

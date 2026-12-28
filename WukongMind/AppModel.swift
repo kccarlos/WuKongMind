@@ -679,6 +679,7 @@ final class AppModel: ObservableObject {
                     forum: forum,
                     learnedSite: forum == nil ? app.makeLearnedSiteContext(for: tabBrowser, pageToolBridge: pageToolBridge) : nil,
                     capabilities: tabBrowser.map { app.capabilityToolContext(for: $0, learnedSummaries: learnedSummaries) },
+                    reader: app.readerToolContext(tabID: id),
                     pageTools: app.settings.agentPageToolsEnabled ? pageToolBridge.map {
                         PageToolContext(
                             bridge: $0,

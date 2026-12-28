@@ -102,12 +102,12 @@ enum VoiceTool: String, CaseIterable {
         switch self {
         case .handOffToAgent:
             return """
-            Hand a request to WukongMind's Agent, which looks at the page, clicks and types, reads across threads or pages, \
-            changes the page (dark mode, hiding things, bigger text) and answers with sources. Use it for every change to a page, \
-            for clicks, typing and forms, and for questions that need several posts or pages; never for something another tool \
-            can do in one call. Say one short acknowledgement first, once. It answers "started" at once and runs in the \
-            background; a new request replaces the running one. The answer arrives later as a briefing: open with the answer. \
-            action "cancel" stops it when the user says never mind.
+            Hand a request to WukongMind's Agent, which does everything you have no tool for: it opens sites, links, stories \
+            and their comments in the user's tab, searches the web or the forum, reads, summarizes and compares pages and \
+            threads, clicks and types, changes the page (dark mode, hiding things, bigger text) and answers with sources. Say \
+            one short acknowledgement first, once. It answers "started" at once, which means nothing is done yet, and runs in \
+            the background; a new request replaces the running one. The answer arrives later as a briefing: open with the \
+            answer. action "cancel" stops it when the user says never mind.
             """
         case .end:
             return """
@@ -132,14 +132,6 @@ enum VoiceTool: String, CaseIterable {
     var declaration: GeminiLive.FunctionDeclaration {
         GeminiLive.FunctionDeclaration(name: rawValue, description: description, parameters: parameters?.gemini, behavior: .nonBlocking)
     }
-}
-
-/// "Open the chat" by voice. Declared only where the session is given a way to open one, and not a `VoiceTool` because
-/// the fixed prompt has no room for a longer description (`VoicePromptSizeTests`).
-enum VoiceOpenChat {
-    static let name = "open_chat"
-    static let declaration = GeminiLive.FunctionDeclaration(name: name, description: "Open chat when asked.", behavior: .nonBlocking)
-    static let noChatMessage = "There is no chat to open here."
 }
 
 /// The converter from the registry to Gemini Live (`design-one-loop.md`

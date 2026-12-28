@@ -78,7 +78,7 @@ extension ToolRegistry {
     static func capabilityTools(context: AgentToolContext, surface: ToolSurface = .text) -> [AgentTool] {
         guard let capabilities = context.capabilities else { return [] }
         return [
-            makeSummarizeTopicTool(capabilities: capabilities, workspace: context.workspace, surface: surface),
+            makeSummarizeTopicTool(capabilities: capabilities, workspace: context.workspace),
             makeReadAloudTool(capabilities: capabilities, workspace: context.workspace, surface: surface),
             makeWatchTopicTool(capabilities: capabilities),
             makeNotifyTool(
@@ -97,8 +97,9 @@ extension ToolRegistry {
     ]
 
     /// The same inputs, described briefly for voice: every model turn re-bills
-    /// the declarations (voice-cost.md).
-    private static let voiceContentParameters: [ToolParameterSchema] = [
+    /// the declarations (voice-cost.md). The bridge stops a reading itself.
+    private static let voiceReadAloudParameters: [ToolParameterSchema] = [
+        ToolParameterSchema(name: "action", type: .string, description: "\"stop\" ends the reading.", enumValues: ["start", "stop"]),
         ToolParameterSchema(name: "topic_id", type: .string, description: "Thread id on the open forum.", minLength: 1),
         ToolParameterSchema(name: "url", type: .string, description: "Thread URL.", minLength: 1),
         ToolParameterSchema(name: "path", type: .string, description: "Workspace file path.", minLength: 1),
@@ -120,10 +121,9 @@ extension ToolRegistry {
         return only
     }
 
-    /// summarize_topic on the text surface: no input means the open thread (nil), and
-    /// topic_id with url alone means topic_id. Anything else follows parseSingleInput.
-    private static func parseSummarizeInput(_ args: [String: JSONValue], keys: [String], surface: ToolSurface) throws -> (key: String, value: String)? {
-        guard surface == .text else { return try parseSingleInput(args, keys: keys, toolName: "summarize_topic") }
+    /// summarize_topic: no input means the open thread (nil), and topic_id with
+    /// url alone means topic_id. Anything else follows parseSingleInput.
+    private static func parseSummarizeInput(_ args: [String: JSONValue], keys: [String]) throws -> (key: String, value: String)? {
         let given = Set(keys.filter { args[$0] != nil && args[$0] != .null })
         if given.isEmpty { return nil }
         var args = args
@@ -163,23 +163,19 @@ extension ToolRegistry {
 
     private static func makeSummarizeTopicTool(
         capabilities: CapabilityToolContext,
-        workspace: AgentWorkspace?,
-        surface: ToolSurface = .text
+        workspace: AgentWorkspace?
     ) -> AgentTool {
         let keys = ["topic_id", "url", "path", "text"]
-        let description = surface == .voice
-            ? "Summarize what the user is looking at. With no input: the open thread on a forum topic, else the page's readable text (\"summarize this\", \"what's this page about\"); leave all parameters out for the current page rather than passing 'text'. Also takes 'topic_id', 'url', a workspace 'path' or plain 'text'. Give the gist in a few spoken sentences."
-            : "Summarize a forum thread ('topic_id' on the open forum or 'url' on any supported Discourse, Hacker News, or WordPress thread, or a thread of a site whose reading was learned), a workspace file ('path'), or plain 'text'."
         return AgentTool(
             definition: AgentToolDefinition(
                 name: "summarize_topic",
-                description: description,
-                parameters: surface == .voice ? voiceContentParameters : capabilityContentParameters
+                description: "Summarize a forum thread ('topic_id' on the open forum or 'url' on any supported Discourse, Hacker News, or WordPress thread, or a thread of a site whose reading was learned), a workspace file ('path'), or plain 'text'.",
+                parameters: capabilityContentParameters
             ),
-            customValidate: { _ = try parseSummarizeInput($0, keys: keys, surface: surface) },
+            customValidate: { _ = try parseSummarizeInput($0, keys: keys) },
             summarizeArguments: { summarizeContentArgs($0) },
             execute: { args in
-                var parsed = try parseSummarizeInput(args, keys: keys, surface: surface)
+                var parsed = try parseSummarizeInput(args, keys: keys)
                 if parsed == nil {
                     guard let id = await capabilities.openThreadID() else {
                         throw CapabilityToolError("No thread is open right now; pass a thread 'url' or 'topic_id'.")
@@ -190,7 +186,6 @@ extension ToolRegistry {
                 switch input.key {
                 case "topic_id", "url":
                     if input.key == "url", await capabilities.isLearnedThread(input.value) {
-                        guard surface != .voice else { throw CapabilityToolError(capabilityHandToAgentMessage) }
                         let learned = try await capabilities.summarizeLearnedThread(input.value)
                         return ToolExecutionOutput(
                             content: "Summary of \(learned.title) (\(learned.url)), \(learned.postCount) posts:\n\n\(learned.summary)",
@@ -211,8 +206,7 @@ extension ToolRegistry {
                 default:
                     return ToolExecutionOutput(content: try await capabilities.summarizeText(input.value), summary: CapabilityReadAloud.textTitle(input.value))
                 }
-            },
-            surfaces: [.text, .voice]
+            }
         )
     }
 
@@ -223,13 +217,13 @@ extension ToolRegistry {
     ) -> AgentTool {
         let keys = ["topic_id", "url", "path", "text"]
         let description = surface == .voice
-            ? "Start reading aloud in the audio player; it returns at once with the length. With no input: the open thread's summary on a forum topic, else the page's readable text (\"read it to me\"); leave all parameters out for the current page. Also takes 'topic_id', 'url', a workspace 'path' or plain 'text'."
+            ? "Start reading aloud in the audio player; it returns at once with the length. With no input: the open thread's summary on a forum topic, else the page's readable text (\"read it to me\"); leave all parameters out for the current page. Also takes 'topic_id', 'url', a workspace 'path' or plain 'text'. action \"stop\" stops it (\"stop reading\")."
             : "Start reading a forum thread summary ('topic_id' or 'url', summarizing first if needed), a workspace file ('path'), or plain 'text' aloud in the audio player and return immediately."
         return AgentTool(
             definition: AgentToolDefinition(
                 name: "read_aloud",
                 description: description,
-                parameters: surface == .voice ? voiceContentParameters : capabilityContentParameters
+                parameters: surface == .voice ? voiceReadAloudParameters : capabilityContentParameters
             ),
             customValidate: { _ = try parseSingleInput($0, keys: keys, toolName: "read_aloud") },
             summarizeArguments: { summarizeContentArgs($0) },
@@ -308,8 +302,7 @@ extension ToolRegistry {
                     summary: resolved.topic.title,
                     shape: .thread(ThreadShape(id: resolved.topic.topicID, title: resolved.topic.title, url: resolved.topic.url.absoluteString, posts: [], totalPosts: count))
                 )
-            },
-            surfaces: [.text, .voice]
+            }
         )
     }
 

@@ -144,7 +144,7 @@ final class VoiceLiveCostTests: XCTestCase {
         let calls = recorders.flatMap { $0.recording(name: "", source: "", model: "", page: "forum").calls }
         print("[LIVE-ROUTING] calls=\(calls)")
         XCTAssertEqual(calls.first, VoiceTool.handOffToAgent.rawValue, "Q3: an opinion question hands off")
-        XCTAssertTrue(calls.contains("search_forum"), "\(calls)")
+        XCTAssertEqual(calls.filter { $0 == VoiceTool.handOffToAgent.rawValue }.count, 2, "a search is the Agent's too: \(calls)")
         try await waitUntil(first, timeout: 10) { first.resumptionHandle != nil }
 
         // Quiet past the idle timeout: the socket closes and leaves the handle.

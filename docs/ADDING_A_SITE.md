@@ -272,12 +272,10 @@ tools it may use, so the specs must be complete.
 
 ## Voice profile
 
-`SiteAdapter.voice` is a `VoiceSiteProfile` of three model-facing English
-sentences: `persona` (completes "You are the voice of WukongMind, ..."), `findHint`
-(how the `find` tool should choose search words, for example which language to
-search in) and `languageHint`. The voice agent builds its instructions and its
-tool declarations from the profile of the page's site when a session connects.
-The `user` and `op` focus modes exist only when the site has `topicFilters`.
+`SiteAdapter.voice` is a `VoiceSiteProfile` of one model-facing English
+sentence, `languageHint`: which language to search the forum in. It goes into
+the Agent's page context. The voice session's instructions and tools are the
+same on every site; it only names the platform in its screen note.
 
 ## Strings
 

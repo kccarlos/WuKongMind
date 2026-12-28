@@ -8,10 +8,10 @@ import XCTest
 @MainActor
 final class VoicePromptSizeTests: XCTestCase {
     /// Characters: WUKO-124 measured 4,288 and 12,734 before its trim and
-    /// 4,294 and 9,375 after; these leave a little headroom. 9,800 became
-    /// 10,000 with `look_up_chats` (273).
-    static let instructionBudget = 4_500
-    static let declarationsBudget = 10_000
+    /// 4,294 and 9,375 after. With everything but moving and reading aloud
+    /// handed to the Agent it is 3,503 and 3,350; these leave a little headroom.
+    static let instructionBudget = 3_600
+    static let declarationsBudget = 3_500
 
     func testFixedPromptStaysWithinBudget() throws {
         let app = LiveReplaySupport.makeApp(self)
@@ -23,7 +23,6 @@ final class VoicePromptSizeTests: XCTestCase {
         )
         session.tools.registryBuilder = { app.voiceToolRegistry(browse: $0) }
         session.tools.lookUpChats = { _ in [] }
-        session.tools.openChat = { true }
         let setup = session.setup(handle: nil)
         let instruction = VoiceInstructions.system(answerLength: VoiceSettings().answerLength, eyesFree: false)
         let encoder = JSONEncoder()

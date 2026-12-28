@@ -91,7 +91,7 @@ struct AgentScreenshot: Equatable, Sendable {
     var wasCapped: Bool
 }
 
-/// One rendered `http`/`https` link on the page (`open_link`); `url` stays in app code.
+/// One rendered `http`/`https` link on the page (the script verifier's page check).
 struct PageLink: Equatable, Sendable {
     var text: String
     var url: URL
@@ -977,7 +977,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         return content
     }
 
-    // MARK: - pageLinks (open_link)
+    // MARK: - pageLinks
 
     nonisolated static let maxPageLinks = 40
 

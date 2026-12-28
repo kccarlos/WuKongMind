@@ -3449,8 +3449,10 @@ struct AgentToolContext: Sendable {
     var learnedSite: LearnedSiteContext?
     /// Summarize, read aloud, follow, and local notification capabilities.
     var capabilities: CapabilityToolContext?
-    /// The voice session's navigator, behind the voice-only browse tools.
+    /// The voice session's navigator, behind `browse_move`.
     var browse: BrowseToolContext?
+    /// The user's own tab, sites and chat, behind the Agent's reader tools.
+    var reader: ReaderToolContext?
     /// WebMCP page tools (`page_tools_list`, `page_tool_call`) when the switch is on.
     var pageTools: PageToolContext?
     var siteToolStateStore: SiteToolStateStore?
@@ -3478,6 +3480,7 @@ struct AgentToolContext: Sendable {
         learnedSite: LearnedSiteContext? = nil,
         capabilities: CapabilityToolContext? = nil,
         browse: BrowseToolContext? = nil,
+        reader: ReaderToolContext? = nil,
         pageTools: PageToolContext? = nil,
         siteToolStateStore: SiteToolStateStore? = nil,
         learningRunState: SiteLearningRunState = SiteLearningRunState(),
@@ -3500,6 +3503,7 @@ struct AgentToolContext: Sendable {
         self.learnedSite = learnedSite
         self.capabilities = capabilities
         self.browse = browse
+        self.reader = reader
         self.pageTools = pageTools
         self.siteToolStateStore = siteToolStateStore ?? learnedSite?.stateStore
         self.learningRunState = learningRunState
@@ -3556,9 +3560,10 @@ extension ToolRegistry {
         tools += navigationTools(context: context)
         tools += tabTools(context: context)
         tools += networkTools(context: context)
-        tools += forumTools(context: context, surface: surface)
+        tools += forumTools(context: context)
         tools += capabilityTools(context: context, surface: surface)
-        tools += browseTools(context: context)
+        tools += context.browse.map(browseTools(browse:)) ?? []
+        tools += context.reader.map(readerTools(reader:)) ?? []
         tools += pageDispatcherTools(context: context)
         tools = capPreSaveExploration(tools, context: context)
         var registry = ToolRegistry(

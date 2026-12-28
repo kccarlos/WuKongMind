@@ -134,10 +134,10 @@ final class YourStepTableTests: XCTestCase {
         XCTAssertEqual(step("Go on", "/checkout/confirm"), .payment)
         XCTAssertEqual(step("Forgot password", "/help"), .password)
         XCTAssertNil(step("Read the article", "https://shop.example.com/a/1"))
-        // The same link on a checkout page is the person's step; open_page and the other browse tools are not.
+        // The same link on a checkout page is the person's step; the browse tools are not.
         let onCheckout = YourStepContext(pageURL: "https://shop.example.com/checkout", target: YourStep.linkTarget(words: "Terms", href: "/terms"))
         XCTAssertEqual(YourStep.of(tool: BrowseToolName.openLink, args: [:], context: onCheckout), .payment)
-        for name in [BrowseToolName.openPage, BrowseToolName.open, BrowseToolName.move, BrowseToolName.focus, BrowseToolName.readPost] {
+        for name in [BrowseToolName.open, BrowseToolName.move, BrowseToolName.focus, BrowseToolName.showCards] {
             XCTAssertNil(YourStep.of(tool: name, args: [:], context: onCheckout), name)
         }
     }
@@ -172,17 +172,18 @@ final class YourStepTableTests: XCTestCase {
         YourStep.askTool: "The model's own hand-over: it is the person's step by definition and never touches the page.",
         "page_tools_list": "Lists the page's tools; reads.",
         "site_learning_report": "Reports what the Agent learned about a site; reads.",
-        BrowseToolName.openPage: "Opens or searches in the reader's page like navigate; nothing on a page is pressed.",
         BrowseToolName.open: "Opens a forum topic like navigate.",
         BrowseToolName.move: "Moves the reader between posts.",
         BrowseToolName.focus: "Narrows which posts show.",
-        BrowseToolName.readPost: "Reads a post."
+        BrowseToolName.findSite: "Looks up the user's own and well-known sites in the app; opens nothing.",
+        BrowseToolName.showCards: "Shows cards over the page; opens nothing.",
+        BrowseToolName.openChat: "Shows the app's own chat."
     ]
 
     /// The text Agent's and the voice session's tools that act on a page (or open one).
     private static let pageActing: Set<String> = [
         "run_js", "page_tool_call", "http_request", "navigate",
-        BrowseToolName.openPage, BrowseToolName.openLink, BrowseToolName.open, BrowseToolName.move, BrowseToolName.focus, BrowseToolName.readPost
+        BrowseToolName.open, BrowseToolName.move, BrowseToolName.focus
     ]
 
     func testEveryToolTheAppRegistersHasTableRowsOrAReasonItNeverActs() throws {
@@ -200,10 +201,11 @@ final class YourStepTableTests: XCTestCase {
             network: tab.httpClient,
             confirmations: tab.confirmations,
             capabilities: app.capabilityToolContext,
+            reader: app.readerToolContext(tabID: tab.id),
             pageTools: PageToolContext(bridge: PageToolBridge(webView: WKWebView(frame: .zero), isEnabled: true), scriptStore: app.scriptStore),
             tabs: TabsToolContext(tabs: app.tabs, sourceTabID: tab.id)
         ))
-        let voice = app.voiceToolRegistry(browse: BrowseToolContext(navigator: nil, site: VoiceSite(adapter: DiscourseAdapter())))
+        let voice = app.voiceToolRegistry(browse: BrowseToolContext(navigator: nil))
         let registered = Set((text.definitions + voice.definitions).map(\.name))
 
         // Non-vacuous: the registries really declare every page-acting tool, so a dropped context cannot hide one.

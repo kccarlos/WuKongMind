@@ -229,7 +229,7 @@ These changes depend on the gate. So does voice's hand-off (task 10, in [Voice](
   - `read_post` replaces `read`;
   - `find` becomes `search_forum` with results shown as cards (`VoiceNavigator.find` behind the same scope).
 
-  **The four browse tools (`browse_open`, `browse_move`, `browse_focus`, `read_post`) are voice-only** (owner decision). The text Agent doesn't get them: it moves through pages with its own page tools, and a smaller tool list costs fewer tokens each turn. The comparison report shows the text Agent's tool count and definition tokens on forum pages.
+  **The four browse tools (`browse_open`, `browse_move`, `browse_focus`, `read_post`) are voice-only** (owner decision). (Changed 2026-12-28: only `browse_move` is; `browse_open` and `browse_focus` are the Agent's, `read_post` is gone. See [voice-review.md](voice-review.md).) The text Agent doesn't get them: it moves through pages with its own page tools, and a smaller tool list costs fewer tokens each turn. The comparison report shows the text Agent's tool count and definition tokens on forum pages.
 - **Surfaces.** `AgentTool` gains `surfaces: Set<ToolSurface>` (`.text`, `.voice`), plus an optional `spokenResult` that turns the dispatch result into the short facts the voice model wants (today's `VoiceToolBridge.response`).
   - The four browse tools have surfaces `[.voice]` only, as do `end` and `hand_off_to_agent`.
   - Shared by both: `read_page` (structure mode for voice), `search_forum`, `read_topic`, `summarize_topic`, `read_aloud` and `watch_topic`.

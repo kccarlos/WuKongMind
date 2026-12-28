@@ -175,26 +175,22 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         log.append("session_started: endpoint=\(startSnap.endpoint) geminiModel=\(startSnap.geminiModel) agentModel=\(startSnap.agentModel) summaryModel=\(startSnap.summaryModel) audioBackend=\(startSnap.audioBackend) page=\(startSnap.pageURL)")
 
         // ------------------------------------------------------------------
-        // 1. From a forum: "open bbc.com" opens it in a few seconds, no Agent
+        // 1. From a forum: "open bbc.com" opens it, through the Agent
         // ------------------------------------------------------------------
         let beforeOpenBBC = try requireTelemetry(in: app)
         let tOpenBBC = Date()
         speak("Open BBC dot com.", in: app, afterUtterances: beforeOpenBBC.utterancesInjected)
-        let openedBBC = wait(timeout: 30) {
+        let openedBBC = wait(timeout: 95) {
             guard let s = self.telemetry(in: app) else { return false }
-            let hasOpen = s.toolEvents.dropFirst(beforeOpenBBC.toolEvents.count).contains {
-                $0.name == "open_page" && $0.status == "opened"
-            }
-            return hasOpen && s.pageHost.contains("bbc.") && s.state == "listening" && !s.isInjectingSpeech
+            return Self.answeredByAgent(s, since: beforeOpenBBC) && s.pageHost.contains("bbc.") && s.state == "listening" && !s.isInjectingSpeech
         }
         let bbcSnap = try requireTelemetry(in: app)
         let openBBCElapsed = Date().timeIntervalSince(tOpenBBC)
         saveEvidenceScreenshot(named: "voice-01-open-bbc")
-        XCTAssertTrue(openedBBC, "Expected open_page -> bbc.com; host=\(bbcSnap.pageHost), user=\(bbcSnap.lastUserText), reply=\(bbcSnap.lastModelText), tools=\(bbcSnap.toolEvents.map { "\($0.name):\($0.status)" })")
+        XCTAssertTrue(openedBBC, "Expected the Agent to open bbc.com; host=\(bbcSnap.pageHost), user=\(bbcSnap.lastUserText), reply=\(bbcSnap.lastModelText), tools=\(bbcSnap.toolEvents.map { "\($0.name):\($0.status)" })")
         XCTAssertEqual(bbcSnap.sessionCount, 1, "Voice session restarted.")
         XCTAssertEqual(bbcSnap.textFramesSent, 0, "Must use spoken audio frames only.")
         XCTAssertGreaterThan(bbcSnap.micFramesSent, 0, "Expected spoken microphone frames.")
-        XCTAssertEqual(bbcSnap.agentRunCount, 0, "open bbc.com must not start an Agent run.")
         log.append(String(format: "check_1_open_bbc: PASS (%.1fs, host=%@, user=%@, reply=%@, agentRuns=%d)",
                           openBBCElapsed, bbcSnap.pageHost, bbcSnap.lastUserText, bbcSnap.lastModelText, bbcSnap.agentRunCount))
 
@@ -207,18 +203,15 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         // ------------------------------------------------------------------
         let beforeAbout = try requireTelemetry(in: app)
         speak("What's this page about?", in: app, afterUtterances: beforeAbout.utterancesInjected)
-        let answeredAbout = wait(timeout: 55) {
+        let answeredAbout = wait(timeout: 95) {
             guard let s = self.telemetry(in: app) else { return false }
-            let newTools = s.toolEvents.dropFirst(beforeAbout.toolEvents.count)
-            let usedSummaryTool = newTools.contains { $0.name == "summarize_topic" || $0.name == "read_page" }
             let spokeAnswer = s.modelTurns.count > beforeAbout.modelTurns.count && s.audioBytesPlayed > beforeAbout.audioBytesPlayed
-            return usedSummaryTool && spokeAnswer && s.state == "listening" && !s.isInjectingSpeech
+            return Self.answeredByAgent(s, since: beforeAbout) && spokeAnswer && s.state == "listening" && !s.isInjectingSpeech
         }
         let aboutSnap = try requireTelemetry(in: app)
         saveEvidenceScreenshot(named: "voice-02a-whats-this-page-about")
         XCTAssertTrue(answeredAbout, "Expected spoken page summary; tools=\(aboutSnap.toolEvents.map(\.name)), reply=\(aboutSnap.lastModelText)")
         XCTAssertEqual(aboutSnap.sessionCount, 1)
-        XCTAssertEqual(aboutSnap.agentRunCount, 0, "what's this page about must not run BrowserAgent.")
         log.append("check_2a_whats_this_page_about: PASS (tools=\(aboutSnap.toolEvents.dropFirst(beforeAbout.toolEvents.count).map(\.name)), user=\(aboutSnap.lastUserText), reply=\(aboutSnap.lastModelText))")
 
         // ------------------------------------------------------------------
@@ -242,7 +235,7 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         saveEvidenceScreenshot(named: "voice-02b-read-it-to-me")
         XCTAssertTrue(startedReadAloud, "Expected read_aloud to answer and play; podcastState=\(readSnap.podcastState), time=\(peakPodcastTime), tools=\(readSnap.toolEvents.map { "\($0.name):\($0.status)" })")
         XCTAssertEqual(readSnap.sessionCount, 1)
-        XCTAssertEqual(readSnap.agentRunCount, 0)
+        XCTAssertEqual(readSnap.agentRunCount, beforeRead.agentRunCount, "Reading aloud is voice's own")
         log.append(String(format: "check_2b_read_it_to_me: PASS (podcastPlayed=%@, peakTime=%.2fs, user=%@, reply=%@)",
                           String(sawPodcastPlaying), peakPodcastTime, readSnap.lastUserText, readSnap.lastModelText))
 
@@ -251,7 +244,7 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
 
         // ------------------------------------------------------------------
-        // 3a. On bbc.com: "open the third link" opens it, no Agent, no URL spoken
+        // 3a. On bbc.com: "open the third link" opens it, no URL spoken
         // ------------------------------------------------------------------
         var probeSnap = try refreshProbe(in: app)
         if probeSnap.visibleLinkCount < 3 || probeSnap.thirdLinkURL == probeSnap.pageURL || probeSnap.thirdLinkURL.contains("#") {
@@ -263,17 +256,13 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         let bbcURLBeforeThird = probeSnap.pageURL
         let thirdText = probeSnap.thirdLinkText
         speak("Open the third link.", in: app, afterUtterances: probeSnap.utterancesInjected)
-        let openedThird = wait(timeout: 35) {
+        let openedThird = wait(timeout: 95) {
             guard let s = self.telemetry(in: app) else { return false }
-            let opened = s.toolEvents.dropFirst(probeSnap.toolEvents.count).contains {
-                $0.name == "open_link" && $0.status == "opened"
-            }
-            return opened && s.pageURL != bbcURLBeforeThird && s.state == "listening" && !s.isInjectingSpeech
+            return Self.answeredByAgent(s, since: probeSnap) && s.pageURL != bbcURLBeforeThird && s.state == "listening" && !s.isInjectingSpeech
         }
         let thirdSnap = try requireTelemetry(in: app)
         saveEvidenceScreenshot(named: "voice-03a-open-third-link")
-        XCTAssertTrue(openedThird, "Expected open_link #3 to open; url=\(thirdSnap.pageURL), tools=\(thirdSnap.toolEvents.map { "\($0.name):\($0.status)" })")
-        XCTAssertEqual(thirdSnap.agentRunCount, 0, "open the third link must not start an Agent run.")
+        XCTAssertTrue(openedThird, "Expected the Agent to open the third link; url=\(thirdSnap.pageURL), tools=\(thirdSnap.toolEvents.map { "\($0.name):\($0.status)" })")
         assertNoSpokenAddress(thirdSnap.lastUserText, context: "user turn for third link")
         assertNoSpokenAddress(thirdSnap.lastModelText, context: "model reply for third link")
         log.append("check_3a_open_third_link: PASS (targetText=\(thirdText), landedURL=\(thirdSnap.pageURL), user=\(thirdSnap.lastUserText), reply=\(thirdSnap.lastModelText))")
@@ -295,33 +284,13 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         let chosenPhrase = headlineProbe.headlinePhrase
         let chosenHeadline = headlineProbe.headlineText
         speak("Open the one about \(chosenPhrase).", in: app, afterUtterances: headlineProbe.utterancesInjected)
-        let headlineFirstStep = wait(timeout: 35) {
+        let headlineOpened = wait(timeout: 95) {
             guard let s = self.telemetry(in: app) else { return false }
-            let events = s.toolEvents.dropFirst(headlineProbe.toolEvents.count)
-            let handled = events.contains { $0.name == "open_link" && ($0.status == "opened" || $0.status == "choices") }
-            return handled && s.state == "listening" && !s.isInjectingSpeech
+            return Self.answeredByAgent(s, since: headlineProbe) && s.pageURL != bbcURLBeforeHeadline && s.state == "listening" && !s.isInjectingSpeech
         }
-        var headlineSnap = try requireTelemetry(in: app)
-        if headlineFirstStep,
-           headlineSnap.toolEvents.dropFirst(headlineProbe.toolEvents.count).contains(where: { $0.name == "open_link" && $0.status == "choices" }),
-           !headlineSnap.toolEvents.dropFirst(headlineProbe.toolEvents.count).contains(where: { $0.name == "open_link" && $0.status == "opened" }) {
-            let beforePick = headlineSnap
-            speak("The first one.", in: app, afterUtterances: beforePick.utterancesInjected)
-            _ = wait(timeout: 30) {
-                guard let s = self.telemetry(in: app) else { return false }
-                let opened = s.toolEvents.dropFirst(beforePick.toolEvents.count).contains {
-                    $0.name == "open_link" && $0.status == "opened"
-                }
-                return opened && s.pageURL != bbcURLBeforeHeadline && s.state == "listening" && !s.isInjectingSpeech
-            }
-            headlineSnap = try requireTelemetry(in: app)
-        }
+        let headlineSnap = try requireTelemetry(in: app)
         saveEvidenceScreenshot(named: "voice-03b-open-headline-link")
-        let headlineOpened = headlineSnap.toolEvents.dropFirst(headlineProbe.toolEvents.count).contains {
-            $0.name == "open_link" && $0.status == "opened"
-        } && headlineSnap.pageURL != bbcURLBeforeHeadline
-        XCTAssertTrue(headlineOpened, "Expected headline open_link to open; phrase=\(chosenPhrase), url=\(headlineSnap.pageURL), tools=\(headlineSnap.toolEvents.map { "\($0.name):\($0.status)" })")
-        XCTAssertEqual(headlineSnap.agentRunCount, 0, "open_link by headline must not start an Agent run.")
+        XCTAssertTrue(headlineOpened, "Expected the Agent to open the headline; phrase=\(chosenPhrase), url=\(headlineSnap.pageURL), tools=\(headlineSnap.toolEvents.map { "\($0.name):\($0.status)" })")
         assertNoSpokenAddress(headlineSnap.lastUserText, context: "user turn for headline link")
         assertNoSpokenAddress(headlineSnap.lastModelText, context: "model reply for headline link")
         log.append("check_3b_open_headline_link: PASS (phrase=\"\(chosenPhrase)\", headline=\"\(chosenHeadline)\", landedURL=\(headlineSnap.pageURL), user=\(headlineSnap.lastUserText), reply=\(headlineSnap.lastModelText))")
@@ -344,7 +313,7 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         saveEvidenceScreenshot(named: "voice-04a-back-on-forum")
         XCTAssertEqual(forumBackSnap.pageHost, Self.forumHost, "Expected go back to return to \(Self.forumHost), got \(forumBackSnap.pageHost)")
         XCTAssertTrue(forumBackSnap.isForum, "Expected recognized forum after go back.")
-        XCTAssertEqual(forumBackSnap.agentRunCount, 0)
+        XCTAssertEqual(forumBackSnap.agentRunCount, headlineSnap.agentRunCount, "Going back is voice's own")
         log.append("check_4a_go_back_to_forum: PASS (steps=\(backAttempts), host=\(forumBackSnap.pageHost), isForum=\(forumBackSnap.isForum))")
 
         // Let the settled `[Screen: … forum …]` note flush before searching.
@@ -353,15 +322,13 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
 
         let beforeSearch = try requireTelemetry(in: app)
         speak("Search for plugins.", in: app, afterUtterances: beforeSearch.utterancesInjected)
-        let showedCards = wait(timeout: 40) {
+        let showedCards = wait(timeout: 95) {
             guard let s = self.telemetry(in: app) else { return false }
-            let searched = s.toolEvents.dropFirst(beforeSearch.toolEvents.count).contains { $0.name == "search_forum" }
-            return searched && s.cardsCount > 0 && s.cardsVisible && s.state == "listening" && !s.isInjectingSpeech
+            return Self.answeredByAgent(s, since: beforeSearch) && s.cardsCount > 0 && s.cardsVisible && s.state == "listening" && !s.isInjectingSpeech
         }
         let searchSnap = try requireTelemetry(in: app)
         saveEvidenceScreenshot(named: "voice-04b-search-cards")
-        XCTAssertTrue(showedCards, "Expected search_forum cards; cardsCount=\(searchSnap.cardsCount), visible=\(searchSnap.cardsVisible), tools=\(searchSnap.toolEvents.map(\.name))")
-        XCTAssertEqual(searchSnap.agentRunCount, 0, "search_forum must not start a BrowserAgent run.")
+        XCTAssertTrue(showedCards, "Expected the Agent's cards; cardsCount=\(searchSnap.cardsCount), visible=\(searchSnap.cardsVisible), tools=\(searchSnap.toolEvents.map(\.name))")
         log.append("check_4b_search_shows_cards: PASS (query=plugins, cardsCount=\(searchSnap.cardsCount), cardsVisible=\(searchSnap.cardsVisible), reply=\(searchSnap.lastModelText))")
 
         // ------------------------------------------------------------------
@@ -369,18 +336,14 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         // ------------------------------------------------------------------
         let beforeHN = try requireTelemetry(in: app)
         speak("Open Hacker News.", in: app, afterUtterances: beforeHN.utterancesInjected)
-        let openedHN = wait(timeout: 30) {
+        let openedHN = wait(timeout: 95) {
             guard let s = self.telemetry(in: app) else { return false }
-            let opened = s.toolEvents.dropFirst(beforeHN.toolEvents.count).contains {
-                $0.name == "open_page" && $0.status == "opened"
-            }
-            return opened && s.pageHost == "news.ycombinator.com" && s.state == "listening" && !s.isInjectingSpeech
+            return Self.answeredByAgent(s, since: beforeHN) && s.pageHost == "news.ycombinator.com" && s.state == "listening" && !s.isInjectingSpeech
         }
         let hnSnap = try requireTelemetry(in: app)
         saveEvidenceScreenshot(named: "voice-05-open-hacker-news")
         XCTAssertTrue(openedHN, "Expected Hacker News by saved site name; host=\(hnSnap.pageHost), tools=\(hnSnap.toolEvents.map { "\($0.name):\($0.status)" })")
         XCTAssertFalse(hnSnap.cardsVisible, "Previous forum's search cards must hide when leaving that forum.")
-        XCTAssertEqual(hnSnap.agentRunCount, 0, "open Hacker News must not start an Agent run.")
         log.append("check_5_open_hacker_news: PASS (host=\(hnSnap.pageHost), cardsVisible=\(hnSnap.cardsVisible), user=\(hnSnap.lastUserText), reply=\(hnSnap.lastModelText))")
 
         // ------------------------------------------------------------------
@@ -388,9 +351,9 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
         // ------------------------------------------------------------------
         let beforeExample = try requireTelemetry(in: app)
         speak("Open example dot com.", in: app, afterUtterances: beforeExample.utterancesInjected)
-        let onExample = wait(timeout: 30) {
+        let onExample = wait(timeout: 95) {
             guard let s = self.telemetry(in: app) else { return false }
-            return s.pageHost.contains("example.com") && !s.isForum && s.state == "listening" && !s.isInjectingSpeech
+            return Self.answeredByAgent(s, since: beforeExample) && s.pageHost.contains("example.com") && !s.isForum && s.state == "listening" && !s.isInjectingSpeech
         }
         XCTAssertTrue(onExample, "Could not open example.com for ordinary-page dark mode check.")
         RunLoop.current.run(until: Date().addingTimeInterval(1.0))
@@ -415,14 +378,14 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
                           darkProbe.agentModel, lightProbe.pageLuminance, darkProbe.pageLuminance, darkProbe.pageBg, darkProbe.lastModelText))
 
         // ------------------------------------------------------------------
-        // 7. "open bbc.com" while a hand-off runs is refused in a sentence,
+        // 7. "open bbc.com" while a hand-off runs replaces it,
         //    and "never mind" stops the run
         // ------------------------------------------------------------------
         let beforeWiki = try requireTelemetry(in: app)
         speak("Open wikipedia dot org.", in: app, afterUtterances: beforeWiki.utterancesInjected)
-        let onWiki = wait(timeout: 30) {
+        let onWiki = wait(timeout: 95) {
             guard let s = self.telemetry(in: app) else { return false }
-            return s.pageHost.contains("wikipedia.org") && !s.isForum && s.state == "listening" && !s.isInjectingSpeech
+            return Self.answeredByAgent(s, since: beforeWiki) && s.pageHost.contains("wikipedia.org") && !s.isForum && s.state == "listening" && !s.isInjectingSpeech
         }
         XCTAssertTrue(onWiki, "Could not open wikipedia.org for Check 7.")
         RunLoop.current.run(until: Date().addingTimeInterval(1.0))
@@ -439,20 +402,14 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
 
         let whileRunning = try requireTelemetry(in: app)
         speak("Open BBC dot com.", in: app, afterUtterances: whileRunning.utterancesInjected)
-        let refusedOpen = wait(timeout: 25) {
+        let replacedOpen = wait(timeout: 95) {
             guard let s = self.telemetry(in: app) else { return false }
-            let refused = s.toolEvents.dropFirst(whileRunning.toolEvents.count).contains {
-                $0.name == "open_page" && $0.status == "unavailable"
-            }
-            let spokeRefusal = s.modelTurns.count > whileRunning.modelTurns.count
-                || (!s.lastModelText.isEmpty && s.lastModelText != whileRunning.lastModelText && s.state == "listening")
-            return refused && spokeRefusal && s.state == "listening" && !s.isInjectingSpeech
+            return Self.answeredByAgent(s, since: whileRunning) && s.pageHost.contains("bbc.") && s.state == "listening" && !s.isInjectingSpeech
         }
-        let refusedSnap = try requireTelemetry(in: app)
-        saveEvidenceScreenshot(named: "voice-07a-handoff-busy-refused")
-        XCTAssertTrue(refusedOpen, "Expected open_page refusal while hand-off runs; tools=\(refusedSnap.toolEvents.dropFirst(whileRunning.toolEvents.count).map { "\($0.name):\($0.status)" }), reply=\(refusedSnap.lastModelText)")
-        XCTAssertTrue(refusedSnap.pageHost.contains("wikipedia.org"), "Browser must stay on wikipedia.org when open_page is refused, got \(refusedSnap.pageHost)")
-        log.append("check_7a_open_refused_during_handoff: PASS (host=\(refusedSnap.pageHost), reply=\(refusedSnap.lastModelText))")
+        let replacedSnap = try requireTelemetry(in: app)
+        saveEvidenceScreenshot(named: "voice-07a-handoff-replaced")
+        XCTAssertTrue(replacedOpen, "Expected the newer request to replace the running one; host=\(replacedSnap.pageHost), tools=\(replacedSnap.toolEvents.dropFirst(whileRunning.toolEvents.count).map { "\($0.name):\($0.status)" }), reply=\(replacedSnap.lastModelText)")
+        log.append("check_7a_newer_request_replaces_handoff: PASS (host=\(replacedSnap.pageHost), reply=\(replacedSnap.lastModelText))")
 
         // Say "Never mind." while a hand-off is actively running (and after any model acknowledgement finishes playing).
         func attemptCancelActiveHandOff() throws -> (cancelled: Bool, snap: Telemetry, baseCount: Int) {
@@ -515,6 +472,13 @@ final class VoiceAnywhereLiveAcceptanceUITests: DCUITestCase {
     }
 
     // MARK: - Helpers
+
+    /// The request went to the Agent, and its answer came back.
+    private static func answeredByAgent(_ now: Telemetry, since before: Telemetry) -> Bool {
+        now.agentRunCount > before.agentRunCount
+            && now.toolEvents.dropFirst(before.toolEvents.count).contains { $0.name == "hand_off_to_agent" && $0.status == "started" }
+            && now.briefingKinds.dropFirst(before.briefingKinds.count).contains("agent answer")
+    }
 
     // The live Gemini Live budget (docs/DEVELOPMENT.md "Live Gemini Live
     // budget"): each launch gets what is left of this run's cap in

@@ -147,7 +147,7 @@ final class VoiceDeveloperLogTests: XCTestCase {
         )
         session.attach(run)
         run.handle(.cardShown(voice: true))
-        session.receive(Data(#"{"toolCall":{"functionCalls":[{"id":"c2","name":"open_chat","args":{}}]}}"#.utf8))
+        session.receive(Data(#"{"toolCall":{"functionCalls":[{"id":"c2","name":"browse_move","args":{"action":"down"}}]}}"#.utf8))
         XCTAssertEqual(log.conversations.first?.calls.last?.heldBack, .confirming)
         session.stop()
         XCTAssertEqual(log.conversations.first?.calls.last?.loss, .connectionClosed)

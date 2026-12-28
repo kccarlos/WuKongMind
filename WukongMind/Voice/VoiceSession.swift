@@ -870,7 +870,7 @@ final class VoiceSession: ObservableObject {
         let eyesFree = eyesFree
         // The user has not spoken yet, so the call can only come from what the chat note quotes. Nor can they have
         // asked for the chat.
-        let isUnasked = !userTookATurn && (!chatLines.isEmpty || call.name == VoiceOpenChat.name)
+        let isUnasked = !userTookATurn && !chatLines.isEmpty
         // The person's words are an answer to the app now, not a request to the model. Stopping stays possible.
         let mayRun = !isConfirming || call.name == VoiceTool.end.rawValue
             || (call.name == VoiceTool.handOffToAgent.rawValue && call.args["action"] == "cancel")
@@ -993,7 +993,6 @@ final class VoiceSession: ObservableObject {
     /// forum page, or the topic brief and position delta on a topic.
     func pageChanged(_ page: PageContext) {
         guard !state.isOver else { return }
-        tools.pageChanged(page)
         if let topic = page.topic, page.state == .topic {
             if let number = page.currentPost, dwell?.topicKey != topic.topicKey || dwell?.number != number {
                 dwell = (topic.topicKey, number, clock.now)

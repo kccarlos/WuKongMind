@@ -25,17 +25,11 @@ final class VoiceProtocolTests: XCTestCase {
         XCTAssertEqual(((body["systemInstruction"] as? [String: Any])?["parts"] as? [[String: Any]])?.first?["text"] as? String, "Be brief.")
 
         let declarations = try XCTUnwrap((body["tools"] as? [[String: Any]])?.first?["functionDeclarations"] as? [[String: Any]])
-        XCTAssertEqual(declarations.map { $0["name"] as? String }, ["open_page", "open_link", "search_forum", "browse_open", "browse_move", "browse_focus", "read_post", "end", "hand_off_to_agent"])
+        XCTAssertEqual(declarations.map { $0["name"] as? String }, ["browse_move", "end", "hand_off_to_agent"])
         XCTAssertTrue(declarations.allSatisfy { $0["behavior"] as? String == "NON_BLOCKING" })
-        let openPage = try XCTUnwrap(declarations.first { $0["name"] as? String == "open_page" })
-        XCTAssertEqual((openPage["parameters"] as? [String: Any])?["required"] as? [String], ["target"])
-        let openLink = try XCTUnwrap(declarations.first { $0["name"] as? String == "open_link" })
-        let openLinkProps = try XCTUnwrap((openLink["parameters"] as? [String: Any])?["properties"] as? [String: Any])
-        XCTAssertEqual(Set(openLinkProps.keys), ["words", "number"])
-        XCTAssertNil((openLink["parameters"] as? [String: Any])?["required"])
-        let find = try XCTUnwrap(declarations.first { $0["name"] as? String == "search_forum" })
-        XCTAssertEqual((find["parameters"] as? [String: Any])?["type"] as? String, "OBJECT")
-        XCTAssertEqual((find["parameters"] as? [String: Any])?["required"] as? [String], ["query"])
+        let move = try XCTUnwrap(declarations.first { $0["name"] as? String == "browse_move" })
+        XCTAssertEqual((move["parameters"] as? [String: Any])?["type"] as? String, "OBJECT")
+        XCTAssertEqual((move["parameters"] as? [String: Any])?["required"] as? [String], ["action"])
         XCTAssertNil(declarations.first { $0["name"] as? String == "end" }?["parameters"], "end takes no arguments")
 
         let detection = (body["realtimeInputConfig"] as? [String: Any])?["automaticActivityDetection"] as? [String: Any]
@@ -197,12 +191,8 @@ final class VoiceProtocolTests: XCTestCase {
             XCTAssertGreaterThan(tool.description.count, 80, tool.rawValue)
             XCTAssertFalse(tool.description.contains("\n"), "\(tool.rawValue): one paragraph")
         }
-        XCTAssertTrue(VoiceTool.handOffToAgent.description.contains("never for something another tool can do in one call"))
-        let site = VoiceSite(adapter: DiscourseAdapter())
-        let registry = ToolRegistry(tools: ToolRegistry.browseTools(browse: BrowseToolContext(navigator: nil, site: site, isOnForum: true)))
-        let search = registry.tool(named: "search_forum")?.definition.description ?? ""
-        XCTAssertTrue(search.contains("Never read out ids"))
-        XCTAssertTrue(search.contains("call browse_open with its card number right away"))
+        XCTAssertTrue(VoiceTool.handOffToAgent.description.contains("which does everything you have no tool for"))
+        let registry = ToolRegistry(tools: ToolRegistry.browseTools(browse: BrowseToolContext(navigator: nil, isOnForum: true)))
         XCTAssertEqual(registry.tool(named: "browse_move")?.definition.parameters.map(\.name), ["action", "post"])
         XCTAssertTrue(registry.definitions.allSatisfy { !$0.description.contains("\n") }, "one paragraph each")
     }
@@ -236,7 +226,7 @@ final class VoiceProtocolTests: XCTestCase {
     }
 
     static func forumDeclarations() -> [GeminiLive.FunctionDeclaration] {
-        let browse = BrowseToolContext(navigator: nil, site: VoiceSite(adapter: DiscourseAdapter()), isOnForum: true)
+        let browse = BrowseToolContext(navigator: nil, isOnForum: true)
         return VoiceDeclarations.all(registry: ToolRegistry(tools: ToolRegistry.browseTools(browse: browse)))
     }
 

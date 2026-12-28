@@ -5,9 +5,8 @@ import WebKit
 
 // MARK: - Post-level browsing (the navigation layer)
 //
-// What the voice agent's tools will call (`find`, `open`, `move`, `focus`,
-// `read`, `research`), usable without voice through the result cards and
-// the typed paths (`openLink`):
+// What voice's `browse_move`, the Agent's reader tools, the result cards and
+// the typed paths (`openLink`) call:
 //
 // - `openTopic(_:at:)`         opens a topic at a post, the solution, the last
 //                              post, the top posts or the first new post, and
@@ -104,82 +103,6 @@ enum BrowseNavigation {
     }
 }
 
-/// Pure target resolution for `open_page` (voice-review.md "Navigation"):
-/// address (query/fragment stripped, non-http(s) refused), Home site, else web search.
-enum VoicePageNavigation {
-    enum Resolution: Equatable {
-        case address(URL)
-        case site(HomeSite)
-        case multipleSites([VoiceOpenResult.Candidate])
-        case search(URL, query: String)
-        case refused(String)
-    }
-
-    static let nonWebSchemeMessage = "Only http and https addresses can be opened."
-    private static let refusedPrefixes = [
-        "javascript:", "data:", "vbscript:", "mailto:", "about:", "file:", "blob:", "tel:", "sms:", "wukongmind:"
-    ]
-
-    static func resolve(_ target: String, on page: URL? = nil, forums: [Forum], visits: [SiteVisit], webSearchURL: (String) -> URL?) -> Resolution {
-        let text = target.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return .refused("No page was named.") }
-        if let relative = relativeAddress(text, on: page) { return relative }
-        if let classified = classifyAddress(text) { return classified }
-
-        let matches = HomeSites.matches(HomeSites.tiles(forums: forums, visits: visits, limit: .max), for: text, limit: .max)
-        if matches.count == 1 { return .site(matches[0]) }
-        if matches.count > 1 {
-            let needle = text.lowercased()
-            let exact = matches.filter { $0.name.lowercased() == needle || $0.host.lowercased() == needle }
-            if exact.count == 1 { return .site(exact[0]) }
-            return .multipleSites(matches.prefix(5).map { .init(name: $0.name, host: $0.host) })
-        }
-        guard let url = webSearchURL(text) else { return .refused("Couldn't build a search address.") }
-        return .search(url, query: text)
-    }
-
-    /// "/new", "../a", "item?id=7", "docs/item.html": an address on the open page's site, not a host or search words.
-    /// One that needs its query is refused, because `open_page` drops queries and would open another page.
-    private static func relativeAddress(_ text: String, on page: URL?) -> Resolution? {
-        let pattern = #"^(?:/(?!/)|\.{1,2}/|\?[\w-]+=|[\w-]+\?[\w-]+=|(?!localhost/)(?:[\w~%-]+/)*[\w~%.-]+\.(?:html?|php|aspx?|jsp)(?:[?#]|$))\S*$"#
-        guard let page, ForumBrowserModel.isBrowsableURL(page),
-              text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil,
-              let url = URL(string: text, relativeTo: page)?.absoluteURL else { return nil }
-        guard url.query == nil else { return .refused("That address only works as a link on the page: follow it with open_link.") }
-        return strippedWebURL(url).map(Resolution.address)
-    }
-
-    private static func classifyAddress(_ text: String) -> Resolution? {
-        let lower = text.lowercased()
-        if let range = lower.range(of: "^[a-z][a-z0-9+.-]*://", options: .regularExpression) {
-            let scheme = String(lower[range].dropLast(3))
-            guard scheme == "http" || scheme == "https" else { return .refused(nonWebSchemeMessage) }
-            guard let resolved = ForumBrowserModel.resolveAddress(text, currentSiteURL: nil),
-                  let cleaned = strippedWebURL(resolved) else { return .refused("That address isn't valid.") }
-            return .address(cleaned)
-        }
-        if refusedPrefixes.contains(where: { lower.hasPrefix($0) }) { return .refused(nonWebSchemeMessage) }
-        guard !text.contains(where: \.isWhitespace) else { return nil }
-        if lower.range(of: "^[a-z][a-z0-9+.-]*:[^0-9]", options: .regularExpression) != nil
-            || lower.range(of: "^[a-z][a-z0-9+.-]*:$", options: .regularExpression) != nil {
-            return (lower.hasPrefix("http:") || lower.hasPrefix("https:"))
-                ? .refused("That address isn't valid.") : .refused(nonWebSchemeMessage)
-        }
-        guard let resolved = ForumBrowserModel.resolveAddress(text, currentSiteURL: nil) else { return nil }
-        return strippedWebURL(resolved).map(Resolution.address) ?? .refused("That address isn't valid.")
-    }
-
-    static func strippedWebURL(_ url: URL) -> URL? {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        components.query = nil
-        components.fragment = nil
-        components.user = nil
-        components.password = nil
-        guard let cleaned = components.url, ForumBrowserModel.isBrowsableURL(cleaned) else { return nil }
-        return cleaned
-    }
-}
-
 extension AppModel {
     /// Page context changes (new pages, routes, posts on screen), once the
     /// page has settled for `pageChangeDelay`: the voice layer's silent notes.
@@ -220,14 +143,23 @@ extension AppModel {
     /// text and, unless needed, the topic's facts: no extra request.
     @discardableResult
     func openTopic(_ target: BrowseTarget, at landing: BrowseLanding = .firstNew, includeContent: Bool = true) async -> BrowseResult {
+        await openTopic(target, at: landing, includeContent: includeContent, while: { true })
+    }
+
+    /// `openTopic` for an Agent run. `inFront` is asked again after each wait: a run whose
+    /// tab the user left must not move the tab they are in now (`.tabLeft`).
+    func openTopic(
+        _ target: BrowseTarget, at landing: BrowseLanding, includeContent: Bool = true, while inFront: @MainActor () -> Bool
+    ) async -> BrowseResult {
         guard let ref = resolve(target) else {
             return BrowseResult(status: .unavailable, shown: "There is no forum topic to open.")
         }
-        if landing == .top { return await focus(.top, in: ref) }
+        if landing == .top { return await focus(.top, in: ref, while: inFront) }
 
         var overview = topicOverviews[ref.topicKey]
         if landing == .last || (overview == nil && (landing == .solution || includeContent)) {
             overview = await topicOverview(siteURL: ref.siteURL, topicID: ref.topicID, refresh: landing == .last)
+            guard inFront() else { return .tabLeft }
         }
         let facts = overview?.facts
         let watched = watchedTopics.first { $0.topicKey == ref.topicKey }
@@ -248,13 +180,14 @@ extension AppModel {
         let title = ref.title ?? overview?.title ?? pageContext.topic.flatMap { $0.topicID == ref.topicID ? $0.title : nil }
         guard let number = plan.postNumber else {
             await browser.clearHighlight()
+            guard inFront() else { return .tabLeft }
             browser.load(plan.url)
             let shown = plan.status == .noSolution
                 ? "\(quoted(title)) has no accepted answer; opened at the top."
                 : "Opened \(quoted(title))."
             return BrowseResult(status: plan.status, shown: shown)
         }
-        _ = await show(post: number, in: ref, url: plan.url)
+        guard await show(post: number, in: ref, url: plan.url, while: inFront) != nil else { return .tabLeft }
         guard includeContent else {
             return BrowseResult(status: plan.status, shown: "Opened \(quoted(title)) at post \(number).")
         }
@@ -301,14 +234,18 @@ extension AppModel {
         return await openTopic(.item(item(post: number, in: ref)), at: .post(number))
     }
 
-    /// Scrolls to a rendered post or loads the topic at it, then marks it.
-    private func show(post number: Int, in ref: BrowseTopicRef, url: URL) async -> BrowseScrollOutcome {
+    /// Scrolls to a rendered post or loads the topic at it, then marks it. Nil: the user left the tab first.
+    private func show(
+        post number: Int, in ref: BrowseTopicRef, url: URL, while inFront: @MainActor () -> Bool
+    ) async -> BrowseScrollOutcome? {
         // The topic is on its way to the page: let that load finish, then scroll
         // (or load the post's address) on the document that is there.
         if pageContext.topic?.topicKey == ref.topicKey { await browser.waitUntilSettled() }
+        guard inFront() else { return nil }
         let onPage = pageContext.state == .topic && pageContext.topic?.topicKey == ref.topicKey
         if onPage {
             let outcome = await browser.scrollToPost(number, anchor: postAnchor(number, topicKey: ref.topicKey))
+            guard inFront() else { return nil }
             if outcome == .shown {
                 browser.hideForumsHome()
                     }
@@ -335,20 +272,22 @@ extension AppModel {
     /// posts. The focused posts become the current list; `.clear` shows the
     /// whole topic again.
     @discardableResult
-    func focus(_ focus: BrowseFocus) async -> BrowseResult {
+    func focus(_ focus: BrowseFocus, while inFront: @MainActor () -> Bool = { true }) async -> BrowseResult {
         guard let ref = currentTopicRef else {
             return BrowseResult(status: .unavailable, shown: "No topic is open.")
         }
-        return await self.focus(focus, in: ref)
+        return await self.focus(focus, in: ref, while: inFront)
     }
 
-    private func focus(_ focus: BrowseFocus, in ref: BrowseTopicRef) async -> BrowseResult {
+    private func focus(_ focus: BrowseFocus, in ref: BrowseTopicRef, while inFront: @MainActor () -> Bool) async -> BrowseResult {
         let overview = await topicOverview(siteURL: ref.siteURL, topicID: ref.topicID)
+        guard inFront() else { return .tabLeft }
         let slug = ref.slug ?? overview?.slug
         let title = ref.title ?? overview?.title
         switch focus {
         case .clear:
             await browser.clearHighlight()
+            guard inFront() else { return .tabLeft }
             if case .focus = browseCursor.origin { browseCursor.clear() }
             if let current = browser.currentURL, URLComponents(url: current, resolvingAgainstBaseURL: false)?.query != nil,
                let url = pageContext.currentPost.flatMap({
@@ -364,8 +303,13 @@ extension AppModel {
                 return BrowseResult(status: .notFound, shown: "None of those posts can be shown.")
             }
             let items = wanted.map { item(post: $0, in: ref, facts: overview?.facts) }
+            let before = browseCursor
             browseCursor.replace(with: items, origin: .focus, current: 0)
-            var result = await openTopic(.item(items[0]), at: .post(first))
+            var result = await openTopic(.item(items[0]), at: .post(first), while: inFront)
+            guard inFront() else {
+                if browseCursor.items == items { browseCursor = before }
+                return .tabLeft
+            }
             // A tour marks every post of the set, not just the first.
             browser.highlightAfterLoad(wanted, topicID: ref.topicID)
             if result.status == .opened {
@@ -399,6 +343,7 @@ extension AppModel {
                 return BrowseResult(status: .notFound, shown: "That topic can't be opened.")
             }
             await browser.clearHighlight()
+            guard inFront() else { return .tabLeft }
             browser.load(url)
             // The filtered JSON lists the posts (about the first 20).
             let filtered = try? await filters.overview(
@@ -406,6 +351,7 @@ extension AppModel {
                 filter: filter,
                 net: await network(for: ref.siteURL, pace: settings.forumRequestPace)
             )
+            guard inFront() else { return .tabLeft }
             let posts = filtered?.facts?.posts ?? []
             let items = posts.map {
                 BrowseItem(
@@ -606,9 +552,9 @@ extension AppModel {
         if let forum = browser.knownForumLookup?(url) {
             let name = ForumSite.displayName(siteURL: forum.siteURL, name: forum.name)
             if let cleanTitle {
-                return "\(verb) to the forum \(name) (“\(cleanTitle)” at \(host)). Forum tools work here."
+                return "\(verb) to the forum \(name) (“\(cleanTitle)” at \(host))."
             }
-            return "\(verb) to the forum \(name) at \(host). Forum tools work here."
+            return "\(verb) to the forum \(name) at \(host)."
         }
         if let cleanTitle {
             return "\(verb) to “\(cleanTitle)” at \(host)."
@@ -616,82 +562,7 @@ extension AppModel {
         return "\(verb) to \(host)."
     }
 
-    // MARK: Any-page voice navigation (`open_page` and page scroll)
-
-    static let openPageLoadWait: TimeInterval = 1.5
-
-    func openPage(_ target: String) async -> VoiceOpenResult {
-        await openPage(target, timeout: Self.openPageLoadWait)
-    }
-
-    func followLink(_ link: PageLink) async -> VoiceOpenResult {
-        await followLink(link, timeout: Self.openPageLoadWait)
-    }
-
-    func followLink(_ link: PageLink, timeout: TimeInterval) async -> VoiceOpenResult {
-        if isHandingOff { return .refused(VoiceToolBridge.handOffBusyMessage) }
-        if browserAgent.isRunning { return .refused("The Agent is busy with another request. Try again when it's done.") }
-        guard ForumBrowserModel.isBrowsableURL(link.url) else {
-            return .refused(VoicePageNavigation.nonWebSchemeMessage)
-        }
-        let previousHost = (browser.webView.url ?? browser.currentURL ?? pageContext.url)?.host?.lowercased()
-        return await loadVoicePage(link.url, kind: .link, previousHost: previousHost, timeout: timeout)
-    }
-
-    func openPage(_ target: String, timeout: TimeInterval) async -> VoiceOpenResult {
-        if isHandingOff { return .refused(VoiceToolBridge.handOffBusyMessage) }
-        if browserAgent.isRunning { return .refused("The Agent is busy with another request. Try again when it's done.") }
-        switch VoicePageNavigation.resolve(target, on: browser.showsForumsHome ? nil : browser.webView.url, forums: forums, visits: siteVisits.shownVisits, webSearchURL: webSearchURL(query:)) {
-        case .refused(let reason):
-            return .refused(reason)
-        case .multipleSites(let candidates):
-            return .choices(target: target.trimmingCharacters(in: .whitespacesAndNewlines), candidates: candidates)
-        case .address(let url):
-            return await loadVoicePage(url, kind: .address, timeout: timeout)
-        case .site(let site):
-            if let forum = site.forum, forum.hasReader {
-                guard let adapter = sites.adapter(for: forum.kind),
-                      let homeURL = adapter.links.homeURL(siteURL: forum.siteURL) else { return .failed("That site can't be opened.") }
-                recordVisit(siteURL: forum.siteURL, kind: forum.kind, name: forum.name, iconURL: forum.iconURL)
-                browser.homeSiteURL = forum.siteURL
-                panelRoute = .topic
-                return await loadVoicePage(homeURL, kind: .site, siteName: site.name, timeout: timeout)
-            }
-            guard let url = site.url else { return .failed("That site can't be opened.") }
-            siteVisits.noteVisit(siteURL: site.siteURL, name: site.name, isForum: false)
-            return await loadVoicePage(url, kind: .site, siteName: site.name, timeout: timeout)
-        case .search(let url, let query):
-            return await loadVoicePage(url, kind: .search, query: query, timeout: timeout)
-        }
-    }
-
-    private func loadVoicePage(
-        _ url: URL, kind: VoiceOpenResult.Kind, siteName: String? = nil, query: String? = nil, previousHost: String? = nil, timeout: TimeInterval
-    ) async -> VoiceOpenResult {
-        let previousURL = browser.webView.url
-        let previousTitle = BrowseText.pageTitle(browser.webView.title)
-        let fallbackHost = url.host?.lowercased() ?? ForumSite.host(of: url.absoluteString)
-        guard let outcome = try? await browser.agentLoad(url, wait: true, timeout: timeout) else {
-            return .failed("The load was cancelled.")
-        }
-        if let failure = outcome.failure {
-            let cleanFailure = failure.replacingOccurrences(of: #"https?://\S+"#, with: fallbackHost, options: .regularExpression)
-            let verb = kind == .search ? "Couldn't search the web (\(fallbackHost))" : "Couldn't open \(fallbackHost)"
-            return .failed("\(verb): \(cleanFailure)")
-        }
-        let committed = outcome.timedOut ? (browser.webView.url != previousURL ? browser.webView.url : nil) : (URL(string: outcome.url) ?? url)
-        let host = (committed ?? url).host?.lowercased() ?? fallbackHost
-        var rawTitle = (outcome.timedOut && committed == nil) ? "" : outcome.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !outcome.timedOut, rawTitle.isEmpty,
-           let docTitle = await browser.webView.bounded(.seconds(2), {
-               browser.webView.evaluateJavaScript("document.title", in: nil, in: AgentBridge.isolatedWorld, completionHandler: $0)
-           }) as? String {
-            rawTitle = BrowseText.pageTitle(docTitle)
-        }
-        rawTitle = rawTitle.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = (rawTitle.isEmpty || rawTitle == ForumBrowserModel.defaultPageTitle || (outcome.timedOut && rawTitle == previousTitle)) ? nil : rawTitle
-        return .opened(kind: kind, title: title, host: host, siteName: siteName, query: query, previousHost: previousHost, loading: outcome.timedOut)
-    }
+    // MARK: Any-page scroll
 
     @discardableResult
     func scrollPage(_ direction: VoicePageScroll) async -> BrowseResult {
@@ -831,6 +702,50 @@ extension AppModel {
                 includeContent: false
             )
         }
+    }
+
+    /// Threads or posts the Agent found, as the current list and its cards; only those of the open forum. `shapes`: what
+    /// the chat's forum tools showed, which gives the id behind a link that carries none (a WordPress permalink).
+    func showCards(_ urls: [URL], titles: [String], shapes: [ForumShape] = []) -> BrowseResult {
+        guard pageContext.isForum, let siteURL = pageContext.siteURL ?? currentForum?.siteURL else {
+            return BrowseResult(status: .unavailable, shown: "No forum is open to show cards on.")
+        }
+        let parse = linkParser(siteURL: siteURL, shapes: shapes)
+        let sources = zip(urls, titles).enumerated().map { offset, card in
+            let link = parse(card.0)
+            return AgentSources.Source(
+                number: offset + 1, title: BrowseText.oneLine(card.1, limit: 160), url: card.0,
+                topicID: link?.topicID, postNumber: link?.postNumber, cited: false
+            )
+        }
+        let items = sourceItems(sources, siteURL: siteURL)
+        guard !items.isEmpty else {
+            return BrowseResult(status: .notFound, shown: "None of those addresses is a thread of the open forum.")
+        }
+        browseCursor.replace(with: items, origin: .sources)
+        // New cards: bring the bar back so they show expanded.
+        browser.expandChrome()
+        return BrowseResult(status: .found, shown: "\(items.count) of \(urls.count) are on screen as numbered cards.")
+    }
+
+    /// The user's own sites whose name or host has `words`, then the well-known site of that name, and their search engine's
+    /// address for them (`find_site`).
+    func sitesNamed(_ words: String) -> (sites: [ReaderToolContext.Site], searchURL: String?) {
+        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        var sites = HomeSites.matches(HomeSites.tiles(forums: forums, visits: siteVisits.shownVisits, limit: .max), for: text, limit: 5)
+            .map { site -> ReaderToolContext.Site in
+                let home = site.forum.flatMap { forum in
+                    forum.hasReader ? self.sites.adapter(for: forum.kind)?.links.homeURL(siteURL: forum.siteURL) : nil
+                }
+                return .init(name: site.name, url: (home ?? site.url)?.absoluteString ?? site.siteURL)
+            }
+        if let known = WellKnownSite.named(text) {
+            func host(_ url: String) -> String { AgentSite.registrableDomain(of: URL(string: url)?.host() ?? "") ?? url }
+            // Their own site of that name stands for it (their Wikipedia may be another language's).
+            let isTheirs = sites.contains { $0.url == known.url || (host($0.url) == host(known.url) && WellKnownSite.named($0.name) == known) }
+            if !isTheirs { sites.append(.init(name: known.name, url: known.url)) }
+        }
+        return (sites, text.isEmpty ? nil : webSearchURL(query: text)?.absoluteString)
     }
 
     /// A source tapped in Ask the forum: its run's sources become the

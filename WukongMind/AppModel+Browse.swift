@@ -479,15 +479,18 @@ extension AppModel {
 
         if livePrompt != nil || hasLiveKey {
             let env = ProcessInfo.processInfo.environment
-            let apiKey = (env["ANTHROPIC_API_KEY"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let modelID = AssistantDebug.value("-dc-browser-agent-live-model") ?? "claude-haiku-5-5"
+            func key(_ name: String) -> String { (env[name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            // With only a Gemini key the Agent runs on Gemini too.
+            let provider: AIProvider = key("ANTHROPIC_API_KEY").isEmpty && !key("GEMINI_LIVE_KEY").isEmpty ? .gemini : .anthropic
+            let modelID = AssistantDebug.value("-dc-browser-agent-live-model")
+                ?? (provider == .gemini ? provider.defaultModel : "claude-haiku-5-5")
             settings.browserAgentMaxSteps = min(settings.browserAgentMaxSteps, 10)
-            var config = settings.configuration(for: .anthropic)
-            config.apiKey = apiKey
+            var config = settings.configuration(for: provider)
+            config.apiKey = key(provider == .gemini ? "GEMINI_LIVE_KEY" : "ANTHROPIC_API_KEY")
             config.model = modelID
-            settings.setConfiguration(config, for: .anthropic)
-            settings.setModel(ModelSelection(provider: .anthropic, model: modelID), for: .assistant)
-            settings.setModel(ModelSelection(provider: .anthropic, model: modelID), for: .browserAgent)
+            settings.setConfiguration(config, for: provider)
+            settings.setModel(ModelSelection(provider: provider, model: modelID), for: .assistant)
+            settings.setModel(ModelSelection(provider: provider, model: modelID), for: .browserAgent)
 
             let vertexKey = (env["VERTEX_API_KEY"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let vertexBase = (env["VERTEX_BASE_URL"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
