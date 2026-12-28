@@ -781,6 +781,22 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(handedOff, ["嗯 say goodbye to Ann in the chat"])
     }
 
+    func testNoTextWithASavedKeyGoesOut() async throws {
+        let session = try await started()
+        session.secrets = { ["sk-live-Abcd1234"] }
+        session.sendText("My key is sk-live-Abcd1234, is that right?")
+        let typed = try XCTUnwrap(transports[0].sent.last { $0.contains("My key is") })
+        XCTAssertFalse(typed.contains("Abcd1234"), typed)
+        XCTAssertTrue(typed.contains("is that right?"), typed)
+
+        // Only words are changed: a key that is also a word of the protocol breaks nothing.
+        let answer = GeminiLive.ClientMessage.toolResponse([.init(
+            id: "a", name: "function", response: ["content": .array([.object(["text": "a function, sk-live-Abcd1234"])])], scheduling: .silent
+        )]).without(secrets: ["function", "response", "sk-live-Abcd1234"])
+        let sent = try GeminiLive.encode(answer)
+        XCTAssertTrue(sent.hasPrefix(#"{"toolResponse":{"functionResponses":[{"id":"a","name":"function","response":{"content":[{"text":"a [REDACTED_API_KEY], [REDACTED_API_KEY]"#), sent)
+    }
+
     /// "Next" is no work for the Agent: the app moves, and a late call for it does not move again.
     func testABrowserActionIsDoneByTheApp() async throws {
         navigator.pageContext = FakeVoiceNavigator.topicPage(post: 3)
@@ -2188,6 +2204,10 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertTrue(vocab.contains("Quarterly Outlook at WTO"))
         XCTAssertTrue(vocab.contains("Quarterly"))
         XCTAssertTrue(vocab.contains("Outlook"))
+
+        let keyed = VoiceSession.vocabulary(page: navigator.pageContext, title: "Settings for sk-live-Abcd1234 Keys", secrets: ["sk-live-Abcd1234"])
+        XCTAssertFalse(keyed.contains { $0.contains("Abcd") || $0.contains("REDACTED") }, "\(keyed)")
+        XCTAssertTrue(keyed.contains("Settings"))
 
         // Same settled document (including a fragment jump): no duplicate note.
         navigator.pageContext.url = URL(string: "https://news.example.org/private/room/99?token=s3cr3t&session=abc#other")!

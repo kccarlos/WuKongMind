@@ -319,6 +319,7 @@ extension AppModel: VoiceNavigator {
             voiceLog.secrets = { [weak self] in self?.browserAgentRuntimeConfig.redactedSecrets ?? [] }
             voiceLog.chat = { [weak self] in self?.tabs.currentTab.conversationID }
             session.developerLog = voiceLog
+            session.secrets = voiceLog.secrets
             session.tools.registryBuilder = { [weak self] browse in
                 self?.voiceToolRegistry(browse: browse) ?? ToolRegistry(tools: ToolRegistry.browseTools(browse: browse))
             }
