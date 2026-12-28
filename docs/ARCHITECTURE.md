@@ -424,9 +424,9 @@ follow them. Search keeps its own UI.
 | `Voice/LiveProtocol.swift` | The Gemini Live wire format (setup, client frames, server messages) and the AI Studio and Vertex AI endpoints. |
 | `Voice/LiveTransport.swift` | `LiveTransport`, and its WebSocket implementation (ordered sends, receive loop, ping, close codes). |
 | `Voice/VoiceSession.swift` | The session: states, tool-response hold, scheduling, briefings, silent notes, resumption and refresh, stalls, watchdogs, idle close, minutes used. |
-| `Voice/VoiceTools.swift` | The seven tools, defined once, with the Gemini adapter; declarations are built per site (`geminiDeclarations(for:)`). |
-| `Voice/VoiceSite.swift` | `VoiceSiteProfile` (persona, search-word hint, language hint, the adapter's `voice`) and `VoiceSite` (the profile plus the focus modes the site supports: `user`/`op` only with `topicFilters`). `SiteRegistry.voiceSite(for:)` resolves it for the page's site, else the current forum's, else a fallback. A session fixes it when it connects (Gemini Live takes its declarations once). |
-| `Voice/VoiceToolBridge.swift` | `VoiceNavigator`, the tools run on the navigation layer, research briefings, and routing in code. |
+| `Voice/VoiceTools.swift` | `end` and `hand_off_to_agent`, and the converter from the registry to Gemini Live. A session declares `browse_move`, `read_aloud`, `end`, `hand_off_to_agent` and `look_up_chats`; everything else is the Agent's, whose reader tools (`find_site`, `browse_open`, `browse_focus`, `show_cards`, `open_chat`) are in `ToolRegistry+Browse.swift`. |
+| `Voice/VoiceSite.swift` | `VoiceSiteProfile` (the language hint for the Agent's page context, the adapter's `voice`) and `VoiceSite` (the platform's name for the forum screen note). `SiteRegistry.voiceSite(for:)` resolves it for the page's site, else a fallback. |
+| `Voice/VoiceToolBridge.swift` | `VoiceNavigator`, the tools run on the navigation layer, the hand-off and its briefings, and routing in code. |
 | `Voice/VoiceContext.swift` | The silent context: topic brief, position deltas, full post text, screen references. |
 | `Voice/VoiceChatRecord.swift` | What voice gets from the chat: the last typed rounds, older titles, the look-up's passages, and the filter that takes sentences with secrets out. |
 | `Voice/VoiceInstructions.swift` | The system instruction, in named parts. |
@@ -550,8 +550,8 @@ around it, a light in its background, and above it the caption and one line
 with the state, the Agent's step or why voice didn't start (`VoiceBandLayer`,
 `VoiceBarLight`, `VoiceWords`; they read the bar's frame and never lay it out).
 Sliding right on the site's name mutes, left ends (140 pt, on release); the
-ring's place opens the chat, and so does saying so (`open_chat`, only once
-the user has spoken, only about a page). The audio health (echo cancellation and what is
+ring's place opens the chat, and so does saying so (the Agent's `open_chat`,
+only about a page). The audio health (echo cancellation and what is
 missing, underruns and the buffer target, the route, the microphone rate and
 level) is in Settings › Voice. `-dc-voice-type` (DEBUG) adds a field that sends
 `realtimeInput.text`.

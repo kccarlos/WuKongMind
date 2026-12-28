@@ -2,6 +2,18 @@
 
 **Status: owner-approved, 2026-11-14.** The owner answered the five open questions ([section 4](#4-owner-decisions-2026-11-14)); question 5 changed the design, and voice now follows links itself. Task 1 (the spike) is done: results in [section 6](#6-task-1-results-routing-and-cost-spike-2026-11-15). Design only: no app code changed. Code references are to `main` at `cc3b976` (1.3.0).
 
+**Changed since, 2026-12-28 (owner decision): opening is the Agent's.** Voice keeps `browse_move`, `read_aloud` (also to stop it), `hand_off_to_agent`, `end` and `look_up_chats`. Every request to open, find, summarize or answer goes to the Agent in the user's own words, and voice says that a page is open only when the Agent's briefing does. So voice never guesses which link is meant. The Agent does the jobs of the tools that left voice:
+
+| Left voice | The Agent uses |
+|---|---|
+| `open_page` | `find_site` for a site by name or a web search, then `navigate` |
+| `open_link` | `read_page`, then `navigate` (or `click`) |
+| `browse_open`, `browse_focus`, `open_chat` | the same names, in its own list |
+| `search_forum` | `search_forum`, then `show_cards` for cards that "next" moves along |
+| `read_page`, `read_post`, `read_topic`, `summarize_topic`, `watch_topic` | `read_page`, `read_topic`, `summarize_topic`, `watch_topic` |
+
+It costs time: an Agent run instead of one call (the timing rows in [section 6](#6-task-1-results-routing-and-cost-spike-2026-11-15)). The tool set, the instructions and the busy refusal below describe the earlier design.
+
 The owner tried voice on 1.3.0 (TestFlight 113) and said: "We should re-examine the voice model's positioning; the current design still feels forum-oriented." This page checks that against the code, picks a position, and proposes a redesign.
 
 **The short answer.** The shape of today's voice is right: a fast voice model does small things itself and hands the rest to the Agent. What is wrong is that every fast thing is a forum thing, and the tool list is tied to the page the session starts on. The design: one fixed tool set that works on any page, four any-page abilities (go somewhere, follow a link, move around, listen), and page facts sent as notes. No reconnect is needed.

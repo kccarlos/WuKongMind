@@ -61,7 +61,7 @@ The same script and test (`VoiceLiveCostTests/testLiveScriptedSessionRecordsAndM
 | Thinking tokens | 251 | 258 | same |
 | Microphone audio | 0 s (typed turns) | 0 s (typed turns) | not measured live |
 
-Where the saving comes from: the fixed prompt (setup) went from 17,737 to 14,384 characters. The tool declarations went from 12,734 to 9,375 characters and the instruction stayed at about 4,300 (`VoicePromptSizeTests` prints both and fails if they grow past 4,500 and 9,800). The setup declares 14 tools (12 from the registry plus `end` and `hand_off_to_agent`), not 13. Since `look_up_chats` and `open_chat` it is 16, and the declarations may take 10,000.
+Where the saving comes from: the fixed prompt (setup) went from 17,737 to 14,384 characters. The tool declarations went from 12,734 to 9,375 characters and the instruction stayed at about 4,300 (`VoicePromptSizeTests` prints both and fails if they grow past 4,500 and 9,800). The setup declares 14 tools (12 from the registry plus `end` and `hand_off_to_agent`), not 13. Since `look_up_chats` and `open_chat` it was 16. Since 2026-12-28 it is 5 ([voice-review.md](voice-review.md)): the instruction is about 3,430 characters and the declarations about 3,350, with budgets of 3,600 and 3,500.
 
 Answers were already short in this script, so the answer-length change doesn't show here.
 
