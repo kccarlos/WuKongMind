@@ -937,6 +937,7 @@
 		F1E711E540458F593008573602BB53CF /* discourse-meta-appinn-net-t-75519-json-cf0ac6c6236f.json in Resources */ = {isa = PBXBuildFile; fileRef = 9C32F5F504B752878AC5ADEE98007859 /* discourse-meta-appinn-net-t-75519-json-cf0ac6c6236f.json */; };
 		F2B5C2EA9DE1F6A2AC2190C9987979BB /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-950935adca66.json in Resources */ = {isa = PBXBuildFile; fileRef = 70487045FCD71F6D4614F05E54B05D04 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-950935adca66.json */; };
 		F2E9A1F99EB8604C1A9E2A892F49E02C /* AskBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3302DDE3E18BFF284368ADF0CD0D7186 /* AskBox.swift */; };
+		F350136F77E0CC98D433D91852334553 /* UnansweredSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D63CBF076B9BAFAA9673FA28D5DA19C /* UnansweredSpeech.swift */; };
 		F3CD6C62EED574184D7706E5C73D3F71 /* discourse-meta-appinn-net-t-7930-json-347c3ef17c97.json in Resources */ = {isa = PBXBuildFile; fileRef = 2CF42510362DFAD511073ECD5868D983 /* discourse-meta-appinn-net-t-7930-json-347c3ef17c97.json */; };
 		F49B76EC365017D4951C878DF960C35C /* run-W5.summaries.json in Resources */ = {isa = PBXBuildFile; fileRef = 91CF5EFBDD04D26B30918FA273A52595 /* run-W5.summaries.json */; };
 		F4B2F7A0479A769BD4383FCA5BE99AD9 /* SiteRecognitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11416D49C54EDE9F1EB2BAA8E0A19CCF /* SiteRecognitionTests.swift */; };
@@ -1045,6 +1046,7 @@
 		0CF596BD0D92564AB08070ADA878831B /* ReadPageMaskingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReadPageMaskingTests.swift; sourceTree = "<group>"; };
 		0CFAA46E64F0631A6F51B6205CC7DCA8 /* HistoryStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistoryStore.swift; sourceTree = "<group>"; };
 		0D5B5DB1E25E288FD6967F774FF15716 /* discourse-meta-appinn-net-search-json-764510c031c3.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-764510c031c3.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-764510c031c3.json"; sourceTree = "<group>"; };
+		0D63CBF076B9BAFAA9673FA28D5DA19C /* UnansweredSpeech.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = UnansweredSpeech.swift; path = Voice/UnansweredSpeech.swift; sourceTree = "<group>"; };
 		0E7084DF1C6FFBC976D6885BEDF5DDCB /* ScriptRepair.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScriptRepair.swift; sourceTree = "<group>"; };
 		0E7AB068E2EEBBE37EC35754ED7BB5DB /* HTMLTextTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HTMLTextTests.swift; path = Sites/HTMLTextTests.swift; sourceTree = "<group>"; };
 		0EC6BBCB98CCAB973C590CA89C1076D3 /* VoiceSite.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = VoiceSite.swift; path = Voice/VoiceSite.swift; sourceTree = "<group>"; };
@@ -2314,6 +2316,7 @@
 				C86488F932D16925F32105739E336828 /* PlaybackQueue.swift */,
 				1CFA88962D4D54A9FABA19F71D3BA669 /* SpokenConfirmation.swift */,
 				49CB8DD372B06FF78B52A4D66D8A2E9B /* SpokenConfirmationRun.swift */,
+				0D63CBF076B9BAFAA9673FA28D5DA19C /* UnansweredSpeech.swift */,
 				0C455D46F26B218371C134EEBC5E1625 /* VoiceActivityDetector.swift */,
 				DECF51CC4B7AB6738CC762DD739A9714 /* VoiceAudio.swift */,
 				1D93E2E21D78BF6EAE5542053C25F11F /* VoiceAudioEngine.swift */,
@@ -4048,6 +4051,7 @@
 				F0112BD9678C0D2ADCE9D1247EA2A09B /* PlaybackQueue.swift in Sources */,
 				971B7B91892EAC11171E3462C84747A4 /* SpokenConfirmation.swift in Sources */,
 				E94123C677E1C40814DF0B749DC82384 /* SpokenConfirmationRun.swift in Sources */,
+				F350136F77E0CC98D433D91852334553 /* UnansweredSpeech.swift in Sources */,
 				CC68B972A41BFFA847782A575B317144 /* VoiceActivityDetector.swift in Sources */,
 				0DA6391517E2F2FCDCA67AC2486B7217 /* VoiceAudio.swift in Sources */,
 				415338D30322AB75DC4DB782B7EAF36D /* VoiceAudioEngine.swift in Sources */,

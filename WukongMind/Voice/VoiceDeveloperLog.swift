@@ -66,6 +66,8 @@ final class VoiceDeveloperLog {
             case connected, resumed, restarted
             case chatNote, pageNote, focusedPost, appNote, briefing, watchdog, typed, toolResult
             case heard, said, toolCall
+            /// The app, not the voice model, gave the user's words to the Agent.
+            case handedOver
         }
         let id = UUID()
         let at = Date()
@@ -83,7 +85,7 @@ final class VoiceDeveloperLog {
 
     struct Call: Identifiable, Equatable {
         /// Why the app did not run it.
-        enum HeldBack { case unasked, confirming }
+        enum HeldBack { case unasked, confirming, handedOver }
         /// Why no result went back.
         enum Loss { case cancelled, connectionClosed }
 
@@ -188,6 +190,13 @@ final class VoiceDeveloperLog {
         row.result = filtered(outcome.response)
         row.startedRun = outcome.effect == .handOffStarted
         current.calls[index] = row
+    }
+
+    /// The voice model did nothing for the user's words, so the app handed them to the Agent.
+    func handedOver(_ words: String, waited: TimeInterval, status: String) {
+        guard isRecording else { return }
+        conversation().growing = [:]
+        add(.handedOver, "status: \(status)\nrequest: \(words)\nwaited: \(Int((waited * 1000).rounded())) ms")
     }
 
     /// Calls of a closed connection can't be answered any more.

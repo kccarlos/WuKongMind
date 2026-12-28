@@ -6439,6 +6439,23 @@
       },
       "comment" : "Keep history option"
     },
+    "Handed over by the app: the voice model did nothing" : {
+      "comment" : "Voice model log: kind of entry, the app gave the user's words to the Agent itself",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 代为转交：语音模型没有反应"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 代為轉交：語音模型沒有反應"
+          }
+        }
+      }
+    },
     "Heard from you" : {
       "comment" : "Voice model log: kind of entry, the transcript of the user's speech",
       "localizations" : {
@@ -6469,6 +6486,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已攔下"
+          }
+        }
+      }
+    },
+    "Held back by the app: it had already handed these words to the Agent." : {
+      "comment" : "Developer mode: why a tool call of the voice model was not run",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 拦下了它：这句话 App 已经交给后台了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 攔下了它：這句話 App 已經交給後台了。"
           }
         }
       }

@@ -176,6 +176,7 @@ struct VoiceCallRow: View {
         let held: String? = switch call.heldBack {
         case .unasked: String(localized: "Held back by the app: the user had not said anything yet.", comment: "Developer mode: why a tool call of the voice model was not run")
         case .confirming: String(localized: "Held back by the app: it was asking the user to confirm something.", comment: "Developer mode: why a tool call of the voice model was not run")
+        case .handedOver: String(localized: "Held back by the app: it had already handed these words to the Agent.", comment: "Developer mode: why a tool call of the voice model was not run")
         case nil: nil
         }
         let sent: String = if let at = call.sentAt {
@@ -282,6 +283,7 @@ enum VoiceLogText {
         case .said: String(localized: "The model said", comment: "Voice model log: kind of entry, the transcript of the model's speech")
         case .toolCall: String(localized: "Tool call", comment: "Voice model log: kind of entry")
         case .toolResult: String(localized: "Tool result", comment: "Voice model log: kind of entry")
+        case .handedOver: String(localized: "Handed over by the app: the voice model did nothing", comment: "Voice model log: kind of entry, the app gave the user's words to the Agent itself")
         }
     }
 
@@ -292,6 +294,7 @@ enum VoiceLogText {
         case .heard: "mic.fill"
         case .said: "waveform"
         case .toolCall: "wrench.and.screwdriver"
+        case .handedOver: "arrow.turn.down.right"
         }
     }
 

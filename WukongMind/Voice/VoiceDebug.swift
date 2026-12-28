@@ -102,7 +102,7 @@ final class SteppedVoiceClock: VoiceClock {
 
 /// A Gemini Live server in a box: answers the setup, greets, and echoes
 /// typed text back as a model transcript. `-dc-voice-fake-hears <sentence>`: it then hears that sentence once and
-/// hands it off to the Agent. Nothing leaves the device.
+/// hands it off to the Agent; with `-dc-voice-fake-silent` it does nothing. Nothing leaves the device.
 @MainActor
 final class ScriptedLiveTransport: LiveTransport {
     let frames: AsyncStream<Data>
@@ -152,17 +152,27 @@ final class ScriptedLiveTransport: LiveTransport {
     private func hear(_ sentence: String, after delay: Duration) {
         let escaped = sentence.replacingOccurrences(of: "\"", with: "\\\"")
         deliver(#"{"serverContent":{"inputTranscription":{"text":"\#(escaped)"}}}"#, after: delay)
-        deliver(
-            #"{"toolCall":{"functionCalls":[{"id":"heard","name":"hand_off_to_agent","args":{"request":"\#(escaped)"}}]}}"#,
-            after: delay + .milliseconds(100)
-        )
+        if !AssistantDebug.has("-dc-voice-fake-silent") {
+            deliver(
+                #"{"toolCall":{"functionCalls":[{"id":"heard","name":"hand_off_to_agent","args":{"request":"\#(escaped)"}}]}}"#,
+                after: delay + .milliseconds(100)
+            )
+        }
         deliver(#"{"serverContent":{"turnComplete":true}}"#, after: delay + .milliseconds(200))
     }
 
+    /// Still to come, in the order the server says it.
+    private var due: [(at: ContinuousClock.Instant, json: String)] = []
+
+    /// Always in order: on a slow machine two timers can end the wrong way round.
     private func deliver(_ json: String, after delay: Duration) {
+        let at = ContinuousClock.now + delay
+        due.insert((at, json), at: due.firstIndex { $0.at > at } ?? due.endIndex)
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: delay)
-            self?.continuation?.yield(Data(json.utf8))
+            try? await Task.sleep(until: at, clock: .continuous)
+            while let self, let next = self.due.first, next.at <= at {
+                self.continuation?.yield(Data(self.due.removeFirst().json.utf8))
+            }
         }
     }
 }

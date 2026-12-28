@@ -77,7 +77,7 @@ final class DeveloperModeUITests: DCUITestCase {
     }
 
     /// Voice hears "Order the toffee" and hands it off; the Agent reads the page and answers.
-    private func launchVoice(developer: Bool) throws -> XCUIApplication {
+    private func launchVoice(developer: Bool, extra: [String] = []) throws -> XCUIApplication {
         let server = FixtureWordPressServer()
         try server.start()
         addTeardownBlock { server.stop() }
@@ -91,7 +91,7 @@ final class DeveloperModeUITests: DCUITestCase {
         let app = launch([
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-dc-open", server.postURL, "-dc-fixture-model", server.baseURL,
             "-dc-browse-debug", "-dc-voice-fake", "-dc-voice-fake-hears", "Order the toffee"
-        ] + (developer ? ["-dc-developer-mode"] : []), orientation: isPhone ? .portrait : .landscapeLeft)
+        ] + (developer ? ["-dc-developer-mode"] : []) + extra, orientation: isPhone ? .portrait : .landscapeLeft)
         let mic = app.buttons["voiceButton"].firstMatch
         tapBarItem(waitForBarItem(mic, timeout: 5) ? mic : app.buttons["aiButton"])
         XCTAssertTrue(waitOrDump(any(app, "voiceBand"), timeout: 10, in: app) || mic.exists, "Voice did not start.")
@@ -151,6 +151,24 @@ final class DeveloperModeUITests: DCUITestCase {
         for _ in 0..<8 where !heard.isHittable { log.swipeUp() }
         XCTAssertTrue(heard.label.contains("Order the toffee"), heard.label)
         captureIfRequested("dev-log")
+    }
+
+    /// The voice model hears him and does nothing: the app hands his words over, and the log says so.
+    func testTheLogSaysWhenTheAppHandedOverForTheVoiceModel() throws {
+        let app = try launchVoice(developer: true, extra: ["-dc-voice-fake-silent"])
+        let knows = any(app, "voiceDevKnows"), said = any(app, "agentVoiceUser"), step = any(app, "agentToolRow")
+        XCTAssertTrue(step.waitForExistence(timeout: 5))
+        XCTAssertTrue(said.exists && said.frame.minY < step.frame.minY, "The words do not stand above their run.")
+        XCTAssertFalse(any(app, "voiceDevCall").exists, "The voice model called nothing.")
+        capture("fallback-chat")
+        for _ in 0..<8 where !knows.isHittable { any(app, "agentScroll").swipeDown() }
+        knows.tap()
+        let log = any(app, "voiceDevLog"), entry = any(app, "voiceDevEntry-handedOver")
+        XCTAssertTrue(log.waitForExistence(timeout: 10))
+        for _ in 0..<8 where !entry.isHittable { log.swipeUp() }
+        XCTAssertTrue(entry.isHittable, "The log does not say that the app handed over.")
+        XCTAssertTrue(entry.label.contains("request: Order the toffee") && entry.label.contains("waited: 4"), entry.label)
+        capture("fallback-log")
     }
 
     func testWithoutDeveloperModeNothingOfTheVoiceModelShows() throws {

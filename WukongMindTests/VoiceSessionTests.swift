@@ -6,7 +6,7 @@ import XCTest
 /// The voice session with a fake transport, fake audio and a manual clock:
 /// the tool-response hold, scheduling, briefings, silent notes, grounding,
 /// resumption and refresh, stalls, idle, mute and comfort noise,
-/// typed input and the cost guard.
+/// typed input, words the model leaves unanswered and the cost guard.
 @MainActor
 final class VoiceSessionTests: XCTestCase {
     private static let sharedDataStore = WKWebsiteDataStore.nonPersistent()
@@ -486,6 +486,370 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(try lastResponse()["status"] as? String, "cancelled")
         XCTAssertFalse(agent.isRunning)
         if case .stopped = agent.runs.last?.state {} else { XCTFail("expected a stopped run, got \(String(describing: agent.runs.last?.state))") }
+    }
+
+    // MARK: Words the model leaves unanswered
+
+    /// The user says `words`. The model's turn ends (or, when `endsTurn` is false, never does) without a sound or a call.
+    private func say(_ words: String..., to session: VoiceSession, endsTurn: Bool = true) {
+        session.captureGate(open: true)
+        session.microphoneFrame(Data(count: 4))
+        for word in words { hear(word, in: session) }
+        session.captureGate(open: false)
+        if endsTurn { session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#)) }
+    }
+
+    private func hear(_ words: String, in session: VoiceSession) {
+        session.receive(frame(#"{"serverContent":{"inputTranscription":{"text":"\#(words)"}}}"#))
+    }
+
+    private func speech(milliseconds: Int, saying text: String? = nil) -> Data {
+        let audio = Data(count: 48 * milliseconds).base64EncodedString()
+        let words = text.map { #","outputTranscription":{"text":"\#($0)"}"# } ?? ""
+        return frame(#"{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"\#(audio)"}}]}\#(words)}}"#)
+    }
+
+    private func call(_ name: String, _ args: String, id: String = "late") -> Data {
+        frame(#"{"toolCall":{"functionCalls":[{"id":"\#(id)","name":"\#(name)","args":\#(args)}]}}"#)
+    }
+
+    private func pass(_ seconds: TimeInterval, in session: VoiceSession) async {
+        clock.advance(seconds)
+        session.tick()
+        await settle()
+    }
+
+    private var handedOff: [String] {
+        navigator.calls.filter { $0.hasPrefix("hand off ") }.map { String($0.dropFirst("hand off ".count)) }
+    }
+
+    /// A quiet session whose hand-offs wait for `releaseHandOff`.
+    private func startedForWords() async throws -> VoiceSession {
+        navigator.holdsHandOff = true
+        let session = try await started(settings: longIdle)
+        session.tools.progressInterval = .seconds(3_600)
+        return session
+    }
+
+    func testWordsTheModelLeavesUnansweredGoToTheAgentAfterFourSeconds() async throws {
+        let session = try await startedForWords()
+        let log = VoiceDeveloperLog()
+        log.isRecording = true
+        session.developerLog = log
+        say("What's the ", "weather in Paris?", to: session)
+        await pass(3.9, in: session)
+        XCTAssertEqual(handedOff, [])
+        await pass(0.11, in: session)
+        XCTAssertEqual(handedOff, ["What's the weather in Paris?"], "His own words, once the model was silent for 4 s")
+        XCTAssertEqual(session.state, .listening, "As after any hand-off")
+        let note = try XCTUnwrap(sent().last?.noteText)
+        XCTAssertTrue(note.contains("\"What's the weather in Paris?\""), note)
+        XCTAssertTrue(note.contains("handed it to the Agent itself"), note)
+        XCTAssertFalse(sent().contains { $0.turnText != nil }, "The model is not asked to speak")
+        let entry = try XCTUnwrap(log.conversations.first?.entries.first { $0.kind == .handedOver })
+        XCTAssertEqual(entry.text, "status: started\nrequest: What's the weather in Paris?\nwaited: 4010 ms")
+
+        await pass(3, in: session)
+        navigator.releaseHandOff()
+        try await waitUntil { self.briefing(kinds: ["agent answer"]) != nil }
+        XCTAssertEqual(briefing(kinds: ["agent answer"])?["request"] as? String, "What's the weather in Paris?")
+        session.receive(speech(milliseconds: 900, saying: "It rains."))
+        session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        await pass(5, in: session)
+        XCTAssertEqual(handedOff.count, 1)
+    }
+
+    func testNothingIsHandedOverOnceTheModelActsOrTheUserTakesTheWordsBack() async throws {
+        let correction = SpokenCorrection(heard: "Open the news", meant: "Open the views", startedRun: false)
+        let ends: [(String, (VoiceSession) -> Void)] = [
+            ("tool call", { $0.receive(self.call("browse_move", #"{"action":"next"}"#)) }),
+            ("tool call, its last words late", { $0.receive(self.call("browse_move", #"{"action":"next"}"#)); self.hear(" now", in: $0) }),
+            ("speech", { $0.receive(self.speech(milliseconds: 50)) }),
+            ("speech, its last words late", { $0.receive(self.speech(milliseconds: 300, saying: "Sure.")); self.hear(" now", in: $0) }),
+            ("mute", { $0.setMuted(true); self.hear(" now", in: $0) }),
+            ("mute and back", { $0.setMuted(true); $0.setMuted(false) }),
+            ("typing", { $0.setPausedForTyping(true) }),
+            ("typed", { $0.sendText("Open the views") }),
+            ("corrected", { $0.correct(correction, agentHasIt: false) }),
+            ("corrected at the Agent", { $0.correct(correction, agentHasIt: true) }),
+            ("ended", { $0.stop() })
+        ]
+        for (name, end) in ends {
+            navigator = FakeVoiceNavigator()
+            let session = try await startedForWords()
+            say("Open the news", to: session, endsTurn: false)
+            await pass(2, in: session)
+            end(session)
+            await pass(4.1, in: session)
+            await pass(4.1, in: session)
+            XCTAssertEqual(handedOff, [], name)
+            session.stop()
+        }
+    }
+
+    /// Speech that says nothing to the user, or that he did not ask for.
+    func testSilenceAndBriefingsAreNoAnswer() async throws {
+        let briefing = VoiceBriefing(kind: .handOffAnswer, facts: ["answer": "Four."], scheduling: .whenIdle, spokenText: "Four.")
+        let turnEnd = frame(#"{"serverContent":{"turnComplete":true}}"#)
+        let sounds: [(String, (VoiceSession) -> Void)] = [
+            ("too short", { $0.receive(self.speech(milliseconds: 49)) }),
+            ("words without sound", { $0.receive(self.frame(#"{"serverContent":{"outputTranscription":{"text":"Sure."}}}"#)) }),
+            ("placeholder", { $0.receive(self.speech(milliseconds: 300, saying: "<no speech ")); $0.receive(self.speech(milliseconds: 1, saying: "detected>")) }),
+            ("briefing", { $0.brief(briefing); $0.receive(self.speech(milliseconds: 2_000, saying: "It is four.")) }),
+            ("briefing after the turn", { $0.brief(briefing); $0.receive(turnEnd); $0.receive(self.speech(milliseconds: 2_000)) })
+        ]
+        for (name, sound) in sounds {
+            for endsTurn in [true, false] {
+                navigator = FakeVoiceNavigator()
+                let session = try await startedForWords()
+                say("Open the news", to: session, endsTurn: false)
+                await pass(1, in: session)
+                sound(session)
+                if endsTurn { session.receive(turnEnd) }
+                await pass(2.9, in: session)
+                XCTAssertEqual(handedOff, [], name)
+                await pass(0.2, in: session)
+                XCTAssertEqual(handedOff, ["Open the news"], name)
+                session.stop()
+            }
+        }
+        // The turn after the briefing's is an answer again.
+        navigator = FakeVoiceNavigator()
+        let session = try await startedForWords()
+        session.brief(briefing)
+        session.receive(speech(milliseconds: 2_000))
+        session.receive(turnEnd)
+        say("And five?", to: session, endsTurn: false)
+        session.receive(speech(milliseconds: 400))
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff, [])
+    }
+
+    func testMoreWordsStartTheWaitAnewAndGoAlong() async throws {
+        let session = try await startedForWords()
+        say("Open the news", to: session)
+        await pass(3, in: session)
+        session.captureGate(open: true)
+        await pass(3, in: session)
+        XCTAssertEqual(handedOff, [], "He is still talking")
+        hear("about tariffs", in: session)
+        session.captureGate(open: false)
+        await pass(3.9, in: session)
+        XCTAssertEqual(handedOff, [])
+        await pass(0.2, in: session)
+        XCTAssertEqual(handedOff, ["Open the news about tariffs"])
+        // What he adds later is new.
+        say("And the comments", to: session)
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff, ["Open the news about tariffs", "And the comments"])
+    }
+
+    /// The words that agree to a send are for the app, also those transcribed after it is done.
+    func testWordsForASpokenConfirmationNeverReachTheAgent() async throws {
+        let session = try await startedForWords()
+        let facts = ConfirmationFacts(site: "a.example", target: "Ann", text: "Hello")
+        let room = FakeConfirmationRoom()
+        room.facts = facts
+        let run = SpokenConfirmationRun(
+            ticket: ConfirmationTicket(id: UUID(), action: .send, facts: facts), room: room, clock: clock, runsLoop: false
+        )
+        say("Send it to Ann", to: session)
+        session.attach(run)
+        run.handle(.cardShown(voice: true))
+        try await waitUntil { if case .echoTail = run.phase { true } else { false } }
+        await pass(0.5, in: session)
+        run.handle(.tick)
+        guard case .listening = run.phase else { return XCTFail("\(run.phase)") }
+        session.captureGate(open: true)
+        session.microphoneFrame(Data(count: 4))
+        hear("确认", in: session)
+        run.handle(.hearingLost)
+        XCTAssertFalse(run.silencesModel)
+        hear("发送", in: session)
+        session.captureGate(open: false)
+        await pass(1, in: session)
+        session.captureGate(open: true)
+        hear("确认发送", in: session)
+        session.captureGate(open: false)
+        await pass(4.1, in: session)
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff, [])
+
+        say("Open the news", to: session)
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff, ["Open the news"], "Later words are requests again")
+    }
+
+    func testALateCallForWordsTheAppHandedOverRunsNothingTwice() async throws {
+        let session = try await startedForWords()
+        say("Show me the next story", to: session, endsTurn: false)
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff, ["Show me the next story"])
+        let before = navigator.calls
+        for (name, args) in [("hand_off_to_agent", #"{"request":"open the next story"}"#), ("browse_move", #"{"action":"next"}"#)] {
+            session.receive(call(name, args))
+            await settle()
+            session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+            XCTAssertEqual(try lastResponse()["status"] as? String, "already started")
+            XCTAssertEqual(sent().last { $0.isToolResponse }, .toolResponse(id: "late", name: name, scheduling: "SILENT"))
+        }
+        XCTAssertEqual(navigator.calls, before)
+
+        // He speaks on: a late call for the old words changes nothing about the new ones.
+        say("and its comments", to: session, endsTurn: false)
+        session.receive(call("hand_off_to_agent", #"{"request":"Show me the next story."}"#))
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff, ["Show me the next story", "and its comments"])
+
+        // New words the model does take up are its own again, and "never mind" always works.
+        say("Never mind", to: session, endsTurn: false)
+        session.receive(call("hand_off_to_agent", #"{"action":"cancel"}"#))
+        await settle()
+        XCTAssertEqual(navigator.calls.last, "cancel hand-off")
+        say("Open the news", to: session, endsTurn: false)
+        session.receive(call("hand_off_to_agent", #"{"request":"Open the news"}"#))
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff.suffix(2), ["and its comments", "Open the news"])
+        XCTAssertEqual(handedOff.count, 3)
+    }
+
+    /// Without a connection the words still reach the Agent, once; the next connection hears about it.
+    func testWordsAreHandedOverWhileTheConnectionIsDown() async throws {
+        let session = try await startedForWords()
+        say("Open the news", to: session, endsTurn: false)
+        await pass(2, in: session)
+        clock.holdsSleeps = true
+        transports[0].drop()
+        try await waitUntil { session.state == .reconnecting }
+        await pass(2.1, in: session)
+        XCTAssertEqual(session.state, .reconnecting)
+        XCTAssertEqual(handedOff, ["Open the news"])
+        clock.holdsSleeps = false
+        try await waitForTransports(2)
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        await pass(1.1, in: session)
+        XCTAssertEqual(sent().compactMap(\.noteText).filter { $0.contains("handed it to the Agent itself") }.count, 1)
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff.count, 1)
+        navigator.releaseHandOff()
+        try await waitUntil { self.briefing(kinds: ["agent answer"]) != nil }
+    }
+
+    /// The server is gone without a word: the answer sent there is sent again on the next connection.
+    func testAStallAfterAHandOverRepeatsNoWordsAndLosesNoAnswer() async throws {
+        let session = try await startedForWords()
+        say("Open the news", to: session, endsTurn: false)
+        await pass(1, in: session)
+        await pass(3.1, in: session)
+        XCTAssertEqual(handedOff, ["Open the news"])
+        navigator.releaseHandOff()
+        try await waitUntil { self.briefing(kinds: ["agent answer"]) != nil }
+        await pass(5, in: session)
+        XCTAssertEqual(transports.count, 1)
+        await pass(2, in: session)
+        try await waitForTransports(2)
+        XCTAssertNil(briefing(kinds: ["agent answer"]))
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        XCTAssertNotNil(briefing(kinds: ["agent answer"]))
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff.count, 1)
+    }
+
+    func testFillersAndPlaceholdersAreNoRequestAndAGoodbyeEnds() async throws {
+        for words in ["嗯。", "谢谢。", "啊", "OK.", "Uh, um", "<noise>", "...", "<no speech detected>"] {
+            navigator = FakeVoiceNavigator()
+            let session = try await startedForWords()
+            say(words, to: session)
+            await pass(4.1, in: session)
+            await pass(4.1, in: session)
+            XCTAssertEqual(navigator.calls, [], words)
+            XCTAssertEqual(session.state, .listening, words)
+            session.stop()
+        }
+        for words in ["Bye bye.", "再见！", "拜拜", "Goodbye"] {
+            let session = try await startedForWords()
+            say(words, to: session)
+            await pass(4.1, in: session)
+            await pass(0.6, in: session)
+            XCTAssertEqual(navigator.calls, [], words)
+            XCTAssertEqual(session.state, .ended(.model), words)
+        }
+        let session = try await startedForWords()
+        say("嗯", to: session)
+        say("say goodbye to Ann in the chat", to: session)
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff, ["嗯 say goodbye to Ann in the chat"])
+    }
+
+    /// "Next" is no work for the Agent: the app moves, and a late call for it does not move again.
+    func testABrowserActionIsDoneByTheApp() async throws {
+        navigator.pageContext = FakeVoiceNavigator.topicPage(post: 3)
+        let session = try await startedForWords()
+        say("Next.", to: session, endsTurn: false)
+        await pass(4.1, in: session)
+        try await waitUntil { self.sent().contains { $0.noteText?.contains("the app did it itself: ") ?? false } }
+        XCTAssertEqual(navigator.calls.filter { $0 != "read 3" }, ["next"])
+        let told = try XCTUnwrap(briefing(kinds: ["context"]), "How it went is told, not kept")
+        XCTAssertFalse((told["shown"] as? String ?? "").isEmpty)
+        session.receive(call("browse_move", #"{"action":"next"}"#))
+        await settle()
+        XCTAssertEqual(navigator.calls.filter { $0 != "read 3" }, ["next"])
+    }
+
+    func testWhatCannotStartIsSaidAndACardKeepsItsRun() async throws {
+        navigator.handOffRefusal = "The Agent is busy with another request."
+        let session = try await startedForWords()
+        say("Open the news", to: session)
+        await pass(4.1, in: session)
+        XCTAssertEqual(briefing(kinds: ["agent ended"])?["shown"] as? String, "The Agent is busy with another request.")
+        // It was not handed over, so the model may still do it.
+        navigator.handOffRefusal = nil
+        session.receive(call("hand_off_to_agent", #"{"request":"Open the news"}"#))
+        await settle()
+        XCTAssertEqual(handedOff, ["Open the news", "Open the news"])
+
+        navigator.waitingCard = HandOffWaitingCard(id: "c", asks: "Send?")
+        session.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        say("Yes, go on", to: session)
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff.count, 2, "A new request would stop the run that waits at the card")
+        say("Yes", to: session)
+        navigator.waitingCard = nil
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff.count, 2, "Said to the card, which was answered on the screen before the time was up")
+        say("Open the weather", to: session)
+        await pass(4.1, in: session)
+        XCTAssertEqual(handedOff.last, "Open the weather")
+    }
+
+    /// Whole way: the server hears him, ends its turn with nothing, and the Agent answers his own words.
+    func testASilentServerStillGetsTheUserAnAnswer() async throws {
+        let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Two boxes wore out."))])
+        let agent = Self.agentSession(client: client)
+        navigator.agentHandOff = AgentHandOff(agent: agent)
+        let session = try await started(settings: longIdle)
+        session.tools.progressInterval = .seconds(3_600)
+        session.onTranscript = { role, text, date in agent.appendVoiceTurn(role, text: text, at: date) }
+        let server = transports[0]
+        server.onSend = { [unowned server] message in
+            guard message == .audioStreamEnd else { return }
+            server.deliver(#"{"serverContent":{"inputTranscription":{"text":"Do people regret soldered eMMC?"}}}"#)
+            server.deliver(#"{"serverContent":{"turnComplete":true}}"#)
+        }
+        session.captureGate(open: true)
+        session.microphoneFrame(Data(repeating: 1, count: 1_280))
+        session.captureGate(open: false)
+        await pass(1, in: session)
+        try await waitUntil { !agent.voiceTurns.isEmpty }
+        await pass(3.9, in: session)
+        XCTAssertTrue(agent.runs.isEmpty)
+        await pass(0.2, in: session)
+        try await waitUntil(timeout: 15) { self.briefing(kinds: ["agent answer", "agent ended"]) != nil }
+        XCTAssertEqual(briefing(kinds: ["agent answer", "agent ended"])?["answer"] as? String, "Two boxes wore out.")
+        XCTAssertEqual(agent.runs.map(\.prompt), ["Do people regret soldered eMMC?"])
+        XCTAssertEqual(agent.runs.first?.origin, .voice)
+        XCTAssertEqual(agent.voiceTurns.map(\.text), ["Do people regret soldered eMMC?"])
+        XCTAssertLessThan(agent.voiceTurns[0].createdAt, agent.runs[0].startedAt)
     }
 
     /// Replaced before its request reached the model's history, the first request goes along with the new one, but
