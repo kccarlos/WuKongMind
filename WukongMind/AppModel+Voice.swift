@@ -361,17 +361,23 @@ extension AppModel: VoiceNavigator {
 
     /// The Agent's reader tools for the run in tab `tabID`.
     func readerToolContext(tabID: String) -> ReaderToolContext {
-        ReaderToolContext(
-            isInFront: { [weak self] in self?.tabs.currentTab.id == tabID },
+        let isInFront: @MainActor @Sendable () -> Bool = { [weak self] in self?.tabs.currentTab.id == tabID }
+        return ReaderToolContext(
+            isInFront: isInFront,
             findSite: { [weak self] in self?.sitesNamed($0) ?? ([], nil) },
             openTopic: { [weak self] topicID, landing in
                 guard let self, let id = topicID ?? self.pageContext.topic?.topicID else {
                     return BrowseResult(status: .unavailable, shown: "No forum thread is open; pass a topic_id.")
                 }
-                return await self.openTopic(.topic(id), at: landing)
+                return await self.openTopic(.topic(id), at: landing, while: isInFront)
             },
-            focus: { [weak self] in await self?.focus($0) ?? BrowseResult(status: .unavailable, shown: "The browser isn't available.") },
-            showCards: { [weak self] in self?.showCards($0, titles: $1) ?? BrowseResult(status: .unavailable, shown: "The browser isn't available.") },
+            focus: { [weak self] in await self?.focus($0, while: isInFront) ?? BrowseResult(status: .unavailable, shown: "The browser isn't available.") },
+            showCards: { [weak self] urls, titles in
+                guard let self else { return BrowseResult(status: .unavailable, shown: "The browser isn't available.") }
+                // Newest first: the parser keeps a limited number of links.
+                let shapes = self.browserAgent.runs.reversed().flatMap { $0.toolCalls.reversed().compactMap(\.shape) }
+                return self.showCards(urls, titles: titles, shapes: shapes)
+            },
             openChat: { [weak self] in self?.openChatForAgent() ?? false }
         )
     }

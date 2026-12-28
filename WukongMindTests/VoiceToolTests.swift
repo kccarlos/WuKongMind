@@ -616,12 +616,7 @@ final class VoiceToolTests: XCTestCase {
     /// Every card a hand-off run waits at is visible to voice, and only the user's answer takes it away.
     func testTheCardsAHandOffWaitsAtAreVisibleToVoice() async throws {
         let app = makeApp()
-        app.settings.hasCompletedOnboarding = true
-        app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
-        var configuration = app.settings.configuration(for: .anthropic)
-        configuration.apiKey = "test"
-        app.settings.setConfiguration(configuration, for: .anthropic)
-        app.settings.setModel(ModelSelection(provider: .anthropic, model: "agent-model"), for: .browserAgent)
+        configureAgent(app)
         app.settings.agentSaveScriptsWithoutAsking = false
         func call(_ name: String, _ arguments: [String: JSONValue]) -> Result<AgentModelTurnResponse, Error> {
             .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: name, name: name, arguments: arguments)]))
@@ -1047,6 +1042,82 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertTrue(app.router.wantsDrawer)
     }
 
+    /// The user goes to another tab while the thread's facts are on their way: that tab is not moved.
+    func testReaderToolsLeaveTheTabTheUserWentToWhileTheyWaited() async throws {
+        let calls: [(String, [String: JSONValue])] = [
+            ("browse_open", ["topic_id": "42", "at": "last"]), ("browse_open", ["topic_id": "42", "at": "top"]),
+            ("browse_focus", ["mode": "clear"]), ("browse_focus", ["mode": "op"]), ("browse_focus", ["mode": "posts", "posts": [3, 5]])
+        ]
+        addTeardownBlock { PostLevelURLStub.handler = nil }
+        for (name, args) in calls {
+            let app = makeApp()
+            app.recordVisit(siteURL: "https://forum.example", kind: .discourse, name: "Example", iconURL: nil)
+            Self.openForumHome(app)
+            let topic = ForumTopic(siteURL: "https://forum.example", topicID: "42", url: URL(string: "https://forum.example/t/fan-noise/42")!, title: "Fan noise")
+            app.browser.setPageContext(PageContext(url: topic.url, site: .discourse, siteURL: "https://forum.example", forumName: "Example", topic: topic, state: .topic))
+            let registry = readerRegistry(app)
+            let first = app.tabs.currentTab
+            // The thread's request is held until the user is in the other tab.
+            let asked = expectation(description: "\(name) asks the forum")
+            asked.assertForOverFulfill = false
+            let release = DispatchSemaphore(value: 0)
+            PostLevelURLStub.handler = { request in
+                guard request.url?.path().contains("/42") == true else { return (404, "missing") }
+                asked.fulfill()
+                release.wait()
+                release.signal()
+                return (200, #"{"id":42,"title":"Fan noise","slug":"fan-noise","posts_count":9,"post_stream":{"posts":[{"id":1,"post_number":1,"username":"ann","cooked":"<p>Hi</p>"}],"stream":[1]}}"#)
+            }
+            let running = Task { try await registry.dispatch(toolName: name, arguments: args) }
+            await fulfillment(of: [asked], timeout: 20)
+            let other = try XCTUnwrap(app.tabs.openTab())
+            other.browser.onPageContextChanged = nil
+            other.browser.loadSamplePage("<p>Other</p>", at: URL(string: "https://b.example/?page=1")!)
+            let cursor = app.browseCursor
+            release.signal()
+            let result = try await running.value
+
+            XCTAssertTrue(result.isError, "\(name) \(args): \(result.output)")
+            XCTAssertTrue(result.output.contains(ToolRegistry.notInFrontMessage), result.output)
+            XCTAssertEqual(app.tabs.currentTab.id, other.id)
+            XCTAssertNotEqual(first.id, other.id)
+            XCTAssertEqual(other.browser.currentURL?.host(), "b.example", "\(name) \(args) moved the other tab")
+            XCTAssertEqual(app.browseCursor, cursor, "\(name) \(args) changed the list")
+        }
+    }
+
+    /// A WordPress permalink has no id; `search_forum` in the same chat gave it, so the results become cards.
+    func testShowCardsKnowsTheIDsBehindTheSearchResultsPermalinks() async throws {
+        let posts = String(decoding: try JSONSerialization.data(withJSONObject: WordPressFixtureSite.defaultPosts), as: UTF8.self)
+        PostLevelURLStub.handler = { request in
+            request.url?.path().contains("/wp/v2/posts") == true ? (200, posts) : (404, "missing")
+        }
+        addTeardownBlock { PostLevelURLStub.handler = nil }
+        let app = makeApp()
+        configureAgent(app)
+        let site = WordPressFixtureSite.siteURL
+        app.recordVisit(siteURL: site, kind: .wordpress, name: "Example Blog", iconURL: nil)
+        app.browser.onPageContextChanged = nil
+        app.browser.setPageContext(PageContext(
+            url: URL(string: site + "/")!, site: .wordpress, siteURL: site, forumName: "Example Blog", state: .forumHome
+        ))
+        let links = ["https://example.com/2026/05/sample-cards-and-notes/", "https://example.com/2026/p1002/"]
+        app.browserAgent.configureDebugModelClient(RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "", toolCalls: [.init(id: "s", name: "search_forum", arguments: ["query": "cards"])])),
+            .success(AgentModelTurnResponse(text: "", toolCalls: [.init(id: "c", name: "show_cards", arguments: [
+                "urls": .array(links.map(JSONValue.string)), "titles": ["Sample Cards", "Hotel Points Guide"]
+            ])])),
+            .success(AgentModelTurnResponse(text: "Two threads are on the cards."))
+        ]))
+        await app.browserAgent.sendAndWait("find threads about cards")
+
+        let rows = app.browserAgent.toolCalls
+        XCTAssertEqual(rows.map(\.toolName), ["search_forum", "show_cards"])
+        XCTAssertFalse(rows.contains { $0.isError }, rows.map(\.resultText).joined(separator: "\n"))
+        XCTAssertEqual(app.browseCursor.items.map(\.topicID), ["1001", "1002"])
+        XCTAssertEqual(app.browseCursor.items.map(\.title), ["Sample Cards", "Hotel Points Guide"])
+    }
+
     private func readerRegistry(_ app: AppModel) -> ToolRegistry {
         ToolRegistry(tools: ToolRegistry.readerTools(reader: app.readerToolContext(tabID: app.tabs.currentTab.id)))
     }
@@ -1060,6 +1131,15 @@ final class VoiceToolTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    private func configureAgent(_ app: AppModel) {
+        app.settings.hasCompletedOnboarding = true
+        app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
+        var configuration = app.settings.configuration(for: .anthropic)
+        configuration.apiKey = "test"
+        app.settings.setConfiguration(configuration, for: .anthropic)
+        app.settings.setModel(ModelSelection(provider: .anthropic, model: "agent-model"), for: .browserAgent)
+    }
 
     private func makeApp() -> AppModel {
         PostLevelURLStub.requests = []

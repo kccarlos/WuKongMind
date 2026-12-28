@@ -130,7 +130,7 @@ extension ToolRegistry {
 
     // MARK: The Agent's reader tools
 
-    static let notInFrontMessage = "This run's tab is not the one the user is looking at, so nothing was moved. Say what you found instead."
+    static let notInFrontMessage = "The user is looking at another tab now, and that one was left alone. Say what you found instead."
 
     static func readerTools(reader: ReaderToolContext) -> [AgentTool] {
         [findSiteTool(reader), browseOpenTool(reader), browseFocusTool(reader), showCardsTool(reader), openChatTool(reader)]
@@ -276,8 +276,9 @@ extension ToolRegistry {
         )
     }
 
+    @MainActor
     private static func inFront(_ reader: ReaderToolContext, _ body: @MainActor () async -> BrowseResult) async -> ToolExecutionOutput {
-        guard await reader.isInFront() else {
+        guard reader.isInFront() else {
             return ToolExecutionOutput(content: "Error: \(notInFrontMessage)", summary: "Not on screen", isError: true)
         }
         return browseOutput(await body())
@@ -291,4 +292,9 @@ extension ToolRegistry {
             isError: isError
         )
     }
+}
+
+extension BrowseResult {
+    /// The user went to another tab while the Agent's reader tool was waiting.
+    static var tabLeft: BrowseResult { BrowseResult(status: .unavailable, shown: ToolRegistry.notInFrontMessage) }
 }

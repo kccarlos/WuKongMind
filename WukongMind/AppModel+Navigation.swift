@@ -143,14 +143,23 @@ extension AppModel {
     /// text and, unless needed, the topic's facts: no extra request.
     @discardableResult
     func openTopic(_ target: BrowseTarget, at landing: BrowseLanding = .firstNew, includeContent: Bool = true) async -> BrowseResult {
+        await openTopic(target, at: landing, includeContent: includeContent, while: { true })
+    }
+
+    /// `openTopic` for an Agent run. `inFront` is asked again after each wait: a run whose
+    /// tab the user left must not move the tab they are in now (`.tabLeft`).
+    func openTopic(
+        _ target: BrowseTarget, at landing: BrowseLanding, includeContent: Bool = true, while inFront: @MainActor () -> Bool
+    ) async -> BrowseResult {
         guard let ref = resolve(target) else {
             return BrowseResult(status: .unavailable, shown: "There is no forum topic to open.")
         }
-        if landing == .top { return await focus(.top, in: ref) }
+        if landing == .top { return await focus(.top, in: ref, while: inFront) }
 
         var overview = topicOverviews[ref.topicKey]
         if landing == .last || (overview == nil && (landing == .solution || includeContent)) {
             overview = await topicOverview(siteURL: ref.siteURL, topicID: ref.topicID, refresh: landing == .last)
+            guard inFront() else { return .tabLeft }
         }
         let facts = overview?.facts
         let watched = watchedTopics.first { $0.topicKey == ref.topicKey }
@@ -171,13 +180,14 @@ extension AppModel {
         let title = ref.title ?? overview?.title ?? pageContext.topic.flatMap { $0.topicID == ref.topicID ? $0.title : nil }
         guard let number = plan.postNumber else {
             await browser.clearHighlight()
+            guard inFront() else { return .tabLeft }
             browser.load(plan.url)
             let shown = plan.status == .noSolution
                 ? "\(quoted(title)) has no accepted answer; opened at the top."
                 : "Opened \(quoted(title))."
             return BrowseResult(status: plan.status, shown: shown)
         }
-        _ = await show(post: number, in: ref, url: plan.url)
+        guard await show(post: number, in: ref, url: plan.url, while: inFront) != nil else { return .tabLeft }
         guard includeContent else {
             return BrowseResult(status: plan.status, shown: "Opened \(quoted(title)) at post \(number).")
         }
@@ -224,14 +234,18 @@ extension AppModel {
         return await openTopic(.item(item(post: number, in: ref)), at: .post(number))
     }
 
-    /// Scrolls to a rendered post or loads the topic at it, then marks it.
-    private func show(post number: Int, in ref: BrowseTopicRef, url: URL) async -> BrowseScrollOutcome {
+    /// Scrolls to a rendered post or loads the topic at it, then marks it. Nil: the user left the tab first.
+    private func show(
+        post number: Int, in ref: BrowseTopicRef, url: URL, while inFront: @MainActor () -> Bool
+    ) async -> BrowseScrollOutcome? {
         // The topic is on its way to the page: let that load finish, then scroll
         // (or load the post's address) on the document that is there.
         if pageContext.topic?.topicKey == ref.topicKey { await browser.waitUntilSettled() }
+        guard inFront() else { return nil }
         let onPage = pageContext.state == .topic && pageContext.topic?.topicKey == ref.topicKey
         if onPage {
             let outcome = await browser.scrollToPost(number, anchor: postAnchor(number, topicKey: ref.topicKey))
+            guard inFront() else { return nil }
             if outcome == .shown {
                 browser.hideForumsHome()
                     }
@@ -258,20 +272,22 @@ extension AppModel {
     /// posts. The focused posts become the current list; `.clear` shows the
     /// whole topic again.
     @discardableResult
-    func focus(_ focus: BrowseFocus) async -> BrowseResult {
+    func focus(_ focus: BrowseFocus, while inFront: @MainActor () -> Bool = { true }) async -> BrowseResult {
         guard let ref = currentTopicRef else {
             return BrowseResult(status: .unavailable, shown: "No topic is open.")
         }
-        return await self.focus(focus, in: ref)
+        return await self.focus(focus, in: ref, while: inFront)
     }
 
-    private func focus(_ focus: BrowseFocus, in ref: BrowseTopicRef) async -> BrowseResult {
+    private func focus(_ focus: BrowseFocus, in ref: BrowseTopicRef, while inFront: @MainActor () -> Bool) async -> BrowseResult {
         let overview = await topicOverview(siteURL: ref.siteURL, topicID: ref.topicID)
+        guard inFront() else { return .tabLeft }
         let slug = ref.slug ?? overview?.slug
         let title = ref.title ?? overview?.title
         switch focus {
         case .clear:
             await browser.clearHighlight()
+            guard inFront() else { return .tabLeft }
             if case .focus = browseCursor.origin { browseCursor.clear() }
             if let current = browser.currentURL, URLComponents(url: current, resolvingAgainstBaseURL: false)?.query != nil,
                let url = pageContext.currentPost.flatMap({
@@ -287,8 +303,13 @@ extension AppModel {
                 return BrowseResult(status: .notFound, shown: "None of those posts can be shown.")
             }
             let items = wanted.map { item(post: $0, in: ref, facts: overview?.facts) }
+            let before = browseCursor
             browseCursor.replace(with: items, origin: .focus, current: 0)
-            var result = await openTopic(.item(items[0]), at: .post(first))
+            var result = await openTopic(.item(items[0]), at: .post(first), while: inFront)
+            guard inFront() else {
+                if browseCursor.items == items { browseCursor = before }
+                return .tabLeft
+            }
             // A tour marks every post of the set, not just the first.
             browser.highlightAfterLoad(wanted, topicID: ref.topicID)
             if result.status == .opened {
@@ -322,6 +343,7 @@ extension AppModel {
                 return BrowseResult(status: .notFound, shown: "That topic can't be opened.")
             }
             await browser.clearHighlight()
+            guard inFront() else { return .tabLeft }
             browser.load(url)
             // The filtered JSON lists the posts (about the first 20).
             let filtered = try? await filters.overview(
@@ -329,6 +351,7 @@ extension AppModel {
                 filter: filter,
                 net: await network(for: ref.siteURL, pace: settings.forumRequestPace)
             )
+            guard inFront() else { return .tabLeft }
             let posts = filtered?.facts?.posts ?? []
             let items = posts.map {
                 BrowseItem(
@@ -681,12 +704,13 @@ extension AppModel {
         }
     }
 
-    /// Threads or posts the Agent found, as the current list and its cards; only those of the open forum.
-    func showCards(_ urls: [URL], titles: [String]) -> BrowseResult {
+    /// Threads or posts the Agent found, as the current list and its cards; only those of the open forum. `shapes`: what
+    /// the chat's forum tools showed, which gives the id behind a link that carries none (a WordPress permalink).
+    func showCards(_ urls: [URL], titles: [String], shapes: [ForumShape] = []) -> BrowseResult {
         guard pageContext.isForum, let siteURL = pageContext.siteURL ?? currentForum?.siteURL else {
             return BrowseResult(status: .unavailable, shown: "No forum is open to show cards on.")
         }
-        let parse = linkParser(siteURL: siteURL)
+        let parse = linkParser(siteURL: siteURL, shapes: shapes)
         let sources = zip(urls, titles).enumerated().map { offset, card in
             let link = parse(card.0)
             return AgentSources.Source(
