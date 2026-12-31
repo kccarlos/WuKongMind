@@ -224,6 +224,8 @@ final class BrowserBarMorphUITests: DCUITestCase {
         let pillFrame = pill.frame
         pill.tap()
         XCTAssertNotNil(waitForDebug(in: app, timeout: 8) { $0.isAtRest && $0.progress <= 0.001 })
+        // The wait above ends a thousandth before the end of the morph, which is a fraction of a point in the frames.
+        XCTAssertTrue(waitUntilStill(any(app, "browserBar")), "The bar did not come to rest.")
         // Read after the round trip: until its first morph the name's accessibility frame leaves out its neighbours.
         let wholeFrame = any(app, "browserBar").frame, titleFrame = title.frame, ringFrame = ring.frame
         XCTAssertFalse(any(app, "voiceBand").exists)
@@ -262,9 +264,15 @@ final class BrowserBarMorphUITests: DCUITestCase {
 
         // Over a page's keyboard the pill floats with the band.
         controlledDrag(on: webView, fromNormalizedY: 0.3, toNormalizedY: 0.7)
-        webView.textFields.firstMatch.tap()
+        let field = webView.textFields.firstMatch
+        XCTAssertTrue(waitUntilStill(field), "The page did not come to rest.")
+        field.tap()
         expectKeyboardOnScreen(in: app)
-        XCTAssertTrue(wait(timeout: 5) { pill.exists && pill.frame.maxY <= app.keyboards.firstMatch.frame.minY }, "The pill is not above the keyboard.")
+        // While the pill changes from the bar's place to the keyboard's there is none for a moment, and `frame` fails the test then.
+        XCTAssertTrue(wait(timeout: 10) {
+            guard let pill = try? pill.snapshot(), let keyboard = try? app.keyboards.firstMatch.snapshot() else { return false }
+            return pill.frame.maxY <= keyboard.frame.minY
+        }, "The pill is not above the keyboard.")
         XCTAssertTrue(band.exists)
         XCTAssertTrue(wait(timeout: 5) { words.exists && words.frame.maxY <= band.frame.minY }, "The words are behind the keyboard.")
     }
