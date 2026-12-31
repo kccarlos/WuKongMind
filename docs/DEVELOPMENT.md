@@ -578,6 +578,7 @@ runs are labeled as Apple Intelligence runs and it is the selected provider.
 | `-dc-fixture-model <url>` | Points Ollama at a local fixture `/api/chat` server and selects it for Summaries and Agent in memory (nothing saved to disk). |
 | `-dc-show-switcher` | Opens the forum switcher. |
 | `-dc-voice-fake` | Voice without a key, microphone or network: a scripted Gemini Live session (`Voice/VoiceDebug.swift`) and silent audio. |
+| `-dc-voice-bench ws://127.0.0.1:PORT` | The voice bench drives the app (`Voice/VoiceBench.swift`): it connects out to the bench on this Mac, clips go in through the real capture gate, and both models are the bench's stand-ins. Only 127.0.0.1 is accepted; nothing is saved. |
 | `-dc-browser-agent-live-key` | The Agent, summaries and voice on real models, with keys from the environment (nothing saved): the Agent uses `ANTHROPIC_API_KEY`, or `GEMINI_LIVE_KEY` when that is the only one. `-dc-browser-agent-live-model <id>` picks its model. Costs money. |
 | `-dc-voice-mic-denied` | With `-dc-voice-fake`: the microphone is refused, so the gold ring is struck out. |
 | `-dc-voice-clock` | With `-dc-voice-fake`: voice's clock stands still until the UI test moves it on (`moveVoiceClock()`); the first step is the quiet that lets voice rest. Without it the fake session never goes quiet. |

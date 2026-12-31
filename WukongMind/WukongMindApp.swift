@@ -69,8 +69,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 private final class LiveAppHolder: ObservableObject {
     private(set) lazy var model: AppModel = {
         #if DEBUG
-        let model = AppModel(websiteDataStore: Self.uiTestWebsiteDataStore())
+        let model = AppModel(
+            websiteDataStore: Self.uiTestWebsiteDataStore(),
+            podcastDirectory: VoiceBench.podcastDirectory(),
+            podcastPlayer: VoiceBench.podcastPlayer()
+        )
         model.applyOnboardingDebugArguments()
+        VoiceBench.startIfAsked(model)
         #else
         let model = AppModel()
         #endif
@@ -87,8 +92,10 @@ private final class LiveAppHolder: ObservableObject {
     }
 
     #if DEBUG
-    /// `-ui-test-website-data`: a non-persistent store holding one cookie for seeded.example.
+    /// `-ui-test-website-data`: a non-persistent store holding one cookie for seeded.example. The voice bench gets an
+    /// empty one.
     private static func uiTestWebsiteDataStore() -> WKWebsiteDataStore? {
+        if ProcessInfo.processInfo.arguments.contains(VoiceBench.argument) { return .nonPersistent() }
         guard ProcessInfo.processInfo.arguments.contains("-ui-test-website-data") else { return nil }
         let store = WKWebsiteDataStore.nonPersistent()
         if let cookie = HTTPCookie(properties: [
