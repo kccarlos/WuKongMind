@@ -804,6 +804,7 @@ final class BrowserTabs: ObservableObject {
         tab.agentSession.runStartGate = nil
         tab.agentSession.onRunStateChanged = nil
         tab.agentSession.onRunFinished = nil
+        tab.agentSession.onRunEnded = nil
         tab.agentSession.onConversationChanged = nil
         tab.agentSession.onWillResetConversation = nil
         tab.agentSession.onConversationReset = nil

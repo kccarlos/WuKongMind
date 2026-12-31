@@ -1782,6 +1782,8 @@ final class BrowserAgentSession {
     @ObservationIgnored var onAnswer: (@MainActor (BrowserAgentAnswer) -> Void)?
     /// Called whenever a run transitions out of `.running` on its own (`.completed`, `.stepLimitReached`, `.failed`).
     @ObservationIgnored var onRunFinished: (@MainActor () -> Void)?
+    /// A run ended in any way, also when it was stopped.
+    @ObservationIgnored var onRunEnded: (@MainActor (BrowserAgentRun) -> Void)?
     /// Called when a started run ends in an error (`.failed`, `.stepLimitReached`) with its task ID,
     /// after its record's last tool result is written (failed tasks saved for feedback).
     @ObservationIgnored var onRunEndedWithError: (@MainActor (String, BrowserAgentRunState) -> Void)?
@@ -1965,14 +1967,16 @@ final class BrowserAgentSession {
     /// Adds a finished voice utterance or reply to the conversation. The
     /// next run gets the voice exchange since the last run as one context
     /// block in its user turn (`voiceContextBlock`).
-    func appendVoiceTurn(_ role: BrowserAgentMessage.Role, text: String, at date: Date = Date()) {
+    @discardableResult
+    func appendVoiceTurn(_ role: BrowserAgentMessage.Role, text: String, at date: Date = Date()) -> UUID? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard role.isVoice, !trimmed.isEmpty else { return }
+        guard role.isVoice, !trimmed.isEmpty else { return nil }
         if role == .voiceUser { takeOverConversation() } else { loadConversationIfNeeded() }
         let message = BrowserAgentMessage(role: role, text: trimmed, createdAt: date)
         messages.append(message)
         if role == .voiceUser { spokenMessageID = message.id }
         onConversationChanged?()
+        return message.id
     }
 
     /// Replaces the sentence just spoken with what the user meant. When a run came from it, the next run is told so.
@@ -2044,6 +2048,7 @@ final class BrowserAgentSession {
         let wasSessionRunning = isRunning, wasRunRunning = runs[idx].state.isRunning
         Self.finish(run: &runs[idx], as: endState, duration: duration)
         guard wasRunRunning, !runs[idx].state.isRunning else { return }
+        onRunEnded?(runs[idx])
         retry = nil
         let notTaken = runs[idx].removeWaitingAdditions()
         if case .completed = runs[idx].state { followUp = notTaken.joined(separator: "\n") } else { giveBack(notTaken) }

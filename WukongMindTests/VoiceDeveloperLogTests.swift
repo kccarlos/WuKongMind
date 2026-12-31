@@ -117,11 +117,27 @@ final class VoiceDeveloperLogTests: XCTestCase {
         XCTAssertTrue(VoiceLogText.all(log.conversations[0]).contains("(2)"))
 
         let second = log.conversations[1].id
-        log.begin()
-        log.sent(.text("third"))
-        XCTAssertEqual(log.conversations.map(\.id).first, second, "two conversations stay")
+        for _ in 1..<VoiceDeveloperLog.conversationLimit {
+            log.begin()
+            log.sent(.text("next"))
+        }
+        XCTAssertEqual(log.conversations.map(\.id).first, second, "the newest conversations stay")
         XCTAssertEqual(log.conversations.count, VoiceDeveloperLog.conversationLimit)
-        XCTAssertEqual(log.conversations[0].dropped, 1)
+        XCTAssertEqual(log.conversations[0].dropped, VoiceDeveloperLog.conversationLimit - 1)
+    }
+
+    /// The log holds more conversations than the chat has rows for.
+    func testTheChatShowsTheRowsOfTheLastTwoConversations() {
+        let log = recordingLog(), chat = UUID()
+        log.chat = { chat }
+        for number in 0..<3 {
+            log.begin()
+            log.called(GeminiLive.FunctionCall(id: "\(number)", name: "end", args: [:]), heldBack: nil)
+        }
+        XCTAssertEqual(log.conversations.count, 3)
+        XCTAssertEqual(log.rows(in: chat).map(\.id), log.conversations.suffix(2).flatMap {
+            [ConversationItem.voiceStart(id: $0.id, at: $0.startedAt).id, ConversationItem.voiceCall($0.calls[0]).id]
+        })
     }
 
     /// Called before the user said anything; while the app itself asks; taken back; and with the connection gone.

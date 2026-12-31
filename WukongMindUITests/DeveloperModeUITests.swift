@@ -171,6 +171,59 @@ final class DeveloperModeUITests: DCUITestCase {
         capture("fallback-log")
     }
 
+    /// A tap under the spoken words keeps the turn, also after voice has ended; Settings › Voice lists it, and it gets
+    /// a cause.
+    func testAVoiceTurnThatWentWrongIsKeptAndGetsACause() throws {
+        let app = try launchVoice(developer: true)
+        let wrong = app.buttons["agentVoiceWrong"], kept = any(app, "agentVoiceKept"), undo = app.buttons["agentVoiceUnkeep"]
+        // While voice runs, the fake server's next greeting may come during the tap, move the chat and cancel it.
+        let end = app.buttons["drawerVoiceEnd"]
+        XCTAssertTrue(waitForHittable(end, timeout: 5))
+        end.tap()
+        XCTAssertTrue(waitForGone(end, timeout: 5))
+        XCTAssertTrue(waitForHittable(wrong, timeout: 10), "No button under the spoken words.")
+        XCTAssertTrue(waitUntilStill(wrong), "The chat keeps moving.")
+        XCTAssertGreaterThanOrEqual(wrong.frame.height, 44)
+        captureIfRequested("mark-button")
+        wrong.tap()
+        XCTAssertTrue(kept.waitForExistence(timeout: 5), "The tap kept nothing.")
+        undo.tap()
+        XCTAssertTrue(waitForHittable(wrong, timeout: 5), "Undo did not take it back.")
+        wrong.tap()
+        XCTAssertTrue(kept.waitForExistence(timeout: 5))
+        captureIfRequested("mark-kept")
+
+        openSettings(in: app)
+        let voice = app.buttons["settingsRow-voice"], list = app.buttons["settingsRow-voiceMisses"]
+        XCTAssertTrue(reveal(voice, in: app))
+        voice.tap()
+        XCTAssertTrue(app.navigationBars["Voice"].waitForExistence(timeout: 10))
+        XCTAssertTrue(reveal(list, in: app), "Settings › Voice has no row for the kept turns.")
+        XCTAssertTrue(list.label.contains("1"), list.label)
+        captureIfRequested("mark-settings")
+        list.tap()
+        let turn = app.buttons["voiceMiss"]
+        XCTAssertTrue(waitForHittable(turn, timeout: 10), "The kept turn is not in the list.")
+        XCTAssertTrue(turn.label.contains("Order the toffee"), turn.label)
+        captureIfRequested("mark-list")
+        turn.tap()
+
+        let cause = app.buttons["voiceMissCause"], slow = app.buttons["Too slow"]
+        XCTAssertTrue(waitForHittable(cause, timeout: 10), "The turn did not open.")
+        cause.tap()
+        XCTAssertTrue(waitForHittable(slow, timeout: 5), "No causes to choose from.")
+        slow.tap()
+        XCTAssertTrue(wait(timeout: 5) { cause.exists && (cause.label + "\(cause.value ?? "")").contains("Too slow") }, cause.debugDescription)
+        captureIfRequested("mark-detail")
+        let steps = any(app, "voiceMissSteps")
+        XCTAssertTrue(reveal(steps, in: app))
+        XCTAssertTrue(steps.label.contains("read_page · done"), steps.label)
+        captureIfRequested("mark-detail-end")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(waitForHittable(turn, timeout: 10))
+        XCTAssertTrue(wait(timeout: 5) { turn.label.contains("Too slow") }, turn.label)
+    }
+
     func testWithoutDeveloperModeNothingOfTheVoiceModelShows() throws {
         let app = try launchVoice(developer: false)
         let step = any(app, "agentToolRow")
@@ -178,5 +231,7 @@ final class DeveloperModeUITests: DCUITestCase {
         XCTAssertFalse(step.label.contains("Agent called"), step.label)
         XCTAssertFalse(any(app, "voiceDevCall").exists)
         XCTAssertFalse(any(app, "voiceDevKnows").exists)
+        XCTAssertTrue(any(app, "agentVoiceUser").exists)
+        XCTAssertFalse(app.buttons["agentVoiceWrong"].exists)
     }
 }

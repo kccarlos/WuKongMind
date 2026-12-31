@@ -149,6 +149,8 @@ final class AppModel: ObservableObject {
     let pdfExport = PagePDFExport()
     /// Developer mode: what the voice model was sent and answered. In memory only.
     let voiceLog = VoiceDeveloperLog()
+    /// Developer mode: the voice turns the user marked as wrong.
+    var voiceMisses = VoiceMissStore()
     /// Edits apply at once: work that has not started yet uses them, work
     /// already running keeps the values it started with (`RunSettings`). Every
     /// change is persisted, coalesced (see `saveSettings()`).
@@ -731,6 +733,7 @@ final class AppModel: ObservableObject {
             guard let app = appBox?.value, app.settings.saveFailedTasksForFeedback else { return }
             Task { await app.saveFeedbackReport(taskID: taskID, announces: false) }
         }
+        agentSession.onRunEnded = { [weak appBox] run in appBox?.value?.voiceLog.runEnded(run) }
         agentSession.onRunFinished = { [weak appBox, weak tabBrowser, weak sessionBox] in
             guard let app = appBox?.value, let tabBrowser, let session = sessionBox?.value,
                   app.browser === tabBrowser else { return }

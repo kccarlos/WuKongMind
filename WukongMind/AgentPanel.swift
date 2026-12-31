@@ -164,10 +164,13 @@ enum ConversationItem: Identifiable, Equatable {
 }
 
 extension VoiceDeveloperLog {
-    /// The rows of one chat: where each voice conversation started, and its tool calls.
+    /// How many conversations have rows; the log holds more.
+    static let shownConversations = 2
+
+    /// The rows of one chat: where each of the last voice conversations started, and its tool calls.
     func rows(in chat: UUID?) -> [ConversationItem] {
         guard let chat else { return [] }
-        return conversations.flatMap { conversation in
+        return conversations.suffix(Self.shownConversations).flatMap { conversation in
             (conversation.chat == chat ? [.voiceStart(id: conversation.id, at: conversation.startedAt)] : [])
                 + conversation.calls.filter { $0.chat == chat }.map(ConversationItem.voiceCall)
         }
@@ -483,7 +486,8 @@ struct BrowserAgentRunsView: View {
         case .voice(let message):
             DCVoiceBubble(
                 text: message.text, isUser: message.role == .voiceUser, isEdited: message.originalText != nil,
-                onCorrect: message.id == spokenMessageID ? { app.drafts.perform(.correct(message)) } : nil
+                onCorrect: message.id == spokenMessageID ? { app.drafts.perform(.correct(message)) } : nil,
+                mark: context.developerMode && message.role == .voiceUser ? VoiceMarkButton(app: app, message: message.id) : nil
             )
         case .voiceStart(let id, _):
             VoiceKnowsRow { onShowVoiceLog(VoiceLogRequest(conversation: id)) }

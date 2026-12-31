@@ -644,6 +644,8 @@ struct DCVoiceBubble: View {
     var isEdited = false
     /// The sentence just spoken: a tap edits it.
     var onCorrect: (() -> Void)?
+    /// Developer mode: "This went wrong".
+    var mark: VoiceMarkButton?
 
     var body: some View {
         if isUser {
@@ -659,22 +661,15 @@ struct DCVoiceBubble: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(Text("You said: \(text)", comment: "Accessibility label of a voice bubble with what the user said; the placeholder is the transcript"))
                 .accessibilityIdentifier("agentVoiceUser")
-                if isEdited || onCorrect != nil {
-                    HStack(spacing: DCTheme.space2) {
-                        if isEdited {
-                            Text("Edited", comment: "Under a spoken sentence the user corrected in the conversation")
-                                .foregroundStyle(DCTheme.inkMuted)
-                                .accessibilityIdentifier("agentVoiceEdited")
-                        }
-                        if let onCorrect {
-                            Button(action: onCorrect) {
-                                Text("Misheard? Edit", comment: "Button under the sentence just spoken; opens it in the composer to correct it")
-                                    .foregroundStyle(DCTheme.goldInk)
-                                    .frame(minHeight: DCTheme.controlHeight)
-                                    .contentShape(Rectangle())
+                if isEdited || onCorrect != nil || mark != nil {
+                    Group {
+                        if mark == nil {
+                            HStack(spacing: DCTheme.space2) { actions }
+                        } else {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: DCTheme.space4) { actions }
+                                VStack(alignment: .trailing, spacing: 0) { actions }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("agentVoiceCorrect")
                         }
                     }
                     .font(.footnote.weight(.semibold))
@@ -688,6 +683,25 @@ struct DCVoiceBubble: View {
                 .accessibilityLabel(Text("Voice reply: \(text)", comment: "Accessibility label of the voice assistant's spoken reply in the conversation; the placeholder is the transcript"))
                 .accessibilityIdentifier("agentVoiceReply")
         }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if isEdited {
+            Text("Edited", comment: "Under a spoken sentence the user corrected in the conversation")
+                .foregroundStyle(DCTheme.inkMuted)
+                .accessibilityIdentifier("agentVoiceEdited")
+        }
+        if let onCorrect {
+            Button(action: onCorrect) {
+                Text("Misheard? Edit", comment: "Button under the sentence just spoken; opens it in the composer to correct it")
+                    .foregroundStyle(DCTheme.goldInk)
+                    .frame(minHeight: DCTheme.controlHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("agentVoiceCorrect")
+        }
+        mark
     }
 
     private var content: some View {
