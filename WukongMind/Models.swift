@@ -133,6 +133,8 @@ struct AppSettings: Codable, Equatable {
     /// Developer mode, the one switch (`Settings › Agent › Developer`): raw requests, tokens per step,
     /// tool code names and durations, and task export. Off by default; per device.
     var agentDeveloperMode = false
+    /// Settings › Voice › Turns that went wrong › "Keep the sound of these turns" (developer mode). Off by default; per device.
+    var keepsVoiceMissSound = false
     /// Settings › Agent › Developer › "Save failed tasks for feedback". Off by default; per device.
     var saveFailedTasksForFeedback = false
     var agentMaxTopicReads = AgentLimits.defaultMaxTopicReads
@@ -218,6 +220,7 @@ struct AppSettings: Codable, Equatable {
         case agentSaveScriptsWithoutAsking
         case agentPageToolsEnabled
         case agentDeveloperMode
+        case keepsVoiceMissSound
         case saveFailedTasksForFeedback
         case agentMaxTopicReads
         case agentReadLimit
@@ -309,6 +312,7 @@ struct AppSettings: Codable, Equatable {
         agentSaveScriptsWithoutAsking = try container.decodeIfPresent(Bool.self, forKey: .agentSaveScriptsWithoutAsking) ?? stock.agentSaveScriptsWithoutAsking
         agentPageToolsEnabled = try container.decodeIfPresent(Bool.self, forKey: .agentPageToolsEnabled) ?? stock.agentPageToolsEnabled
         agentDeveloperMode = try container.decodeIfPresent(Bool.self, forKey: .agentDeveloperMode) ?? stock.agentDeveloperMode
+        keepsVoiceMissSound = try container.decodeIfPresent(Bool.self, forKey: .keepsVoiceMissSound) ?? stock.keepsVoiceMissSound
         saveFailedTasksForFeedback = try container.decodeIfPresent(Bool.self, forKey: .saveFailedTasksForFeedback) ?? stock.saveFailedTasksForFeedback
         agentMaxTopicReads = AgentLimits.clampTopicReads(
             try container.decodeIfPresent(Int.self, forKey: .agentMaxTopicReads)

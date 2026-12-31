@@ -25,7 +25,37 @@ final class VoiceDeveloperLog {
             speaking = nil
             subject = nil
             opening = nil
+            forgetSound()
         }
+    }
+    /// "Keep the sound of these turns": the microphone's sound of the last turns, in memory only. Off: none is held.
+    @ObservationIgnored var holdsSound = false {
+        didSet {
+            if !holdsSound { forgetSound() }
+        }
+    }
+    static let soundTurns = 3
+    /// 30 s of 16 kHz PCM16; of longer speech the end stays.
+    static let soundLimit = 30 * 2 * Int(VoiceAudioFormat.captureRate)
+    /// Oldest first: those of the turns in `turnsWithSound`, and those that are no sentence in the chat yet.
+    @ObservationIgnored private var utterances: [Utterance] = []
+    @ObservationIgnored private var turnsWithSound: [UUID] = []
+    /// The model has begun its reply to words that are no sentence in the chat yet.
+    @ObservationIgnored private var isReplying = false
+
+    /// What the microphone's gate let through at one opening. Words come later and without saying where they were heard,
+    /// so it keeps every turn it can belong to: with more than one, none of them has a sound.
+    private struct Utterance {
+        var pcm = Data()
+        var turns: Set<UUID> = []
+        var isOpen = true
+        /// It began while the model replied, so it is the next sentence.
+        var cutsIn = false
+        var isUnsure = false
+        /// Its turn is a sentence in the chat.
+        var isDone = false
+        /// It was still open then: the next words can be its too.
+        var runsOn = false
     }
     /// The user's saved keys.
     @ObservationIgnored var secrets: () -> [String] = { [] }
@@ -170,6 +200,10 @@ final class VoiceDeveloperLog {
         /// The sentence in the chat; nil while it is being said.
         fileprivate(set) var message: UUID?
         fileprivate(set) var heard = ""
+        /// The same, also before it is a sentence.
+        fileprivate var words = ""
+        /// What was said in it cannot be told from another turn, or it was typed.
+        fileprivate var hasNoSound = false
         fileprivate(set) var meant: String?
         fileprivate(set) var said: [String] = []
         fileprivate(set) var calls: [UUID] = []
@@ -190,6 +224,7 @@ final class VoiceDeveloperLog {
 
     /// A new voice session starts.
     func begin() {
+        forgetSpeech()
         current = nil
         speaking = nil
         subject = nil
@@ -298,24 +333,133 @@ final class VoiceDeveloperLog {
     // MARK: Turns
 
     /// Words of the user came in. The first ones start a turn.
-    func heardWords() {
+    func heardWords(_ words: String, isTyped: Bool = false) {
         guard isRecording else { return }
         opening = nil
         let conversation = conversation()
         if conversation.turns.last.map({ $0.message != nil }) ?? true {
             conversation.turns.append(Turn(scene: scene(), firstEntry: conversation.growing[.heard] ?? conversation.entries.last?.id))
         }
-        conversation.turns[conversation.turns.count - 1].lastWordAt = now()
+        let newest = conversation.turns.count - 1
+        conversation.turns[newest].lastWordAt = now()
+        conversation.turns[newest].words += words
+        if isTyped { conversation.turns[newest].hasNoSound = true } else { findSound(of: conversation.turns[newest].id, in: conversation) }
+        // They can be late ones of the turn before, whose sound may be kept already.
+        if newest > 0 { onTurnChanged(conversation.turns[newest - 1].id) }
     }
 
     /// The user's words became a sentence in the chat.
     func finishedWords(_ text: String, message: UUID) {
         guard isRecording, let current, let turn = current.turns.last, turn.message == nil else { return }
         turnOfMessage[message] = turn.id
+        endSound(of: turn.id)
         change(turn.id) {
             $0.message = message
             $0.heard = text
         }
+    }
+
+    // MARK: Sound
+
+    /// The microphone's gate opened, its pre-roll follows; or it closed.
+    func microphone(isOpen: Bool) {
+        guard isRecording, holdsSound else { return }
+        if let last = utterances.indices.last { utterances[last].isOpen = false }
+        guard isOpen else { return }
+        utterances.append(Utterance(cutsIn: isReplying))
+        letGoOfOldTurns()
+    }
+
+    /// A frame of the user's speech.
+    func microphone(_ pcm: Data) {
+        guard isRecording, holdsSound else { return }
+        // Switched on in the middle of it: the beginning is missing.
+        if utterances.last?.isOpen != true { utterances.append(Utterance(isUnsure: true)) }
+        utterances[utterances.count - 1].pcm.append(pcm)
+        let sentence = utterances.indices.filter { !utterances[$0].isDone || $0 == utterances.count - 1 }
+        var surplus = sentence.reduce(0) { $0 + utterances[$1].pcm.count } - Self.soundLimit
+        for index in sentence where surplus > 0 {
+            let cut = min(surplus, utterances[index].pcm.count)
+            utterances[index].pcm = Data(utterances[index].pcm.dropFirst(cut))
+            surplus -= cut
+        }
+    }
+
+    /// The connection is gone, and with it the words of what it had not transcribed.
+    func forgetSpeech() {
+        utterances.removeAll { !$0.isDone }
+        for index in utterances.indices { (utterances[index].isOpen, utterances[index].runsOn) = (false, false) }
+        isReplying = false
+    }
+
+    private func forgetSound() {
+        (utterances, turnsWithSound) = ([], [])
+    }
+
+    /// Words came in: of what was said since the last sentence, else they are late ones of that sentence.
+    private func findSound(of turn: UUID, in conversation: Conversation) {
+        var sources = utterances.indices.filter { !utterances[$0].isDone || utterances[$0].runsOn }
+        if sources.isEmpty, let last = utterances.last?.turns, conversation.turns.contains(where: { last.contains($0.id) }) {
+            sources = utterances.indices.filter { !utterances[$0].turns.isDisjoint(with: last) }
+        }
+        for index in sources {
+            utterances[index].turns.insert(turn)
+            // Words of the sentence before that came late, or the first ones of this.
+            if utterances[index].cutsIn { utterances[index].isUnsure = true }
+        }
+        refuseUnsure()
+    }
+
+    /// The turn is a sentence: what was said before the model replied is its sound.
+    private func endSound(of turn: UUID) {
+        for index in utterances.indices {
+            if utterances[index].isDone {
+                utterances[index].runsOn = utterances[index].runsOn && utterances[index].isOpen
+            } else if utterances[index].cutsIn {
+                utterances[index].cutsIn = false
+            } else {
+                utterances[index].turns.insert(turn)
+                utterances[index].isDone = true
+                utterances[index].runsOn = utterances[index].isOpen
+            }
+        }
+        isReplying = false
+        if utterances.contains(where: { $0.turns.contains(turn) }) { turnsWithSound.append(turn) }
+        letGoOfOldTurns()
+        refuseUnsure()
+    }
+
+    private func refuseUnsure() {
+        let unsure = utterances.filter { $0.isUnsure || $0.turns.count > 1 }.reduce(into: Set<UUID>()) { $0.formUnion($1.turns) }
+        for turn in turns where unsure.contains(turn.id) && !turn.hasNoSound { change(turn.id) { $0.hasNoSound = true } }
+    }
+
+    /// What is being said is a turn too.
+    private func letGoOfOldTurns() {
+        turnsWithSound = turnsWithSound.suffix(utterances.contains { !$0.isDone } ? Self.soundTurns - 1 : Self.soundTurns)
+        utterances.removeAll { $0.isDone && $0.turns.isDisjoint(with: turnsWithSound) }
+    }
+
+    /// False when its sound can hold another turn's words, or a secret: a sound cannot be cleaned. Asked again whenever the
+    /// turn changes, as its last words can come late and stand in the next turn. A key can also be cut in two.
+    func allowsSound(of id: UUID) -> Bool {
+        guard let turns = conversations.first(where: { $0.turns.contains { $0.id == id } })?.turns,
+              let index = turns.firstIndex(where: { $0.id == id }), !turns[index].hasNoSound else { return false }
+        let secrets = secrets()
+        func isClean(_ range: ClosedRange<Int>) -> Bool {
+            let words = turns[range].map(\.words).joined(separator: " ")
+            return VoiceMiss.cleaned(words, secrets: secrets) == words
+        }
+        guard isClean(index...min(index + 1, turns.count - 1)) else { return false }
+        // A whole secret in the turn before is not in this one's sound.
+        return index == 0 || !isClean(index - 1...index - 1) || isClean(index - 1...index)
+    }
+
+    /// PCM16, mono, 16 kHz.
+    func sound(of id: UUID) -> Data? {
+        guard turnsWithSound.contains(id), allowsSound(of: id) else { return nil }
+        let pcm = utterances.filter { $0.turns.contains(id) }.reduce(into: Data()) { $0.append($1.pcm) }
+        return pcm.isEmpty ? nil : pcm
     }
 
     /// The app asked the model to tell the user about the work of `turn`. `isAlone`: nothing else is still to be told.
@@ -333,6 +477,7 @@ final class VoiceDeveloperLog {
         opening = nil
         guard !isGreeting else { return }
         let newest = current?.turns.last
+        isReplying = newest.map { $0.message == nil } ?? false || utterances.contains { !$0.isDone }
         speaking = Speaking(
             newest: newest?.id, newestWaits: newest.map { $0.said.isEmpty && $0.calls.isEmpty && $0.handOvers.isEmpty } ?? false,
             subject: subject, isBriefing: isBriefing
@@ -405,6 +550,7 @@ final class VoiceDeveloperLog {
     }
 
     private func forget(_ turns: [Turn]) {
+        for turn in turns { utterances.removeAll { $0.turns.contains(turn.id) } }
         let gone = Set(turns.compactMap(\.message))
         if !gone.isEmpty { turnOfMessage = turnOfMessage.filter { !gone.contains($0.key) } }
     }

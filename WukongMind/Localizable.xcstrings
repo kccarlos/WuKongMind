@@ -6741,6 +6741,23 @@
         }
       }
     },
+    "Keep the sound of these turns" : {
+      "comment" : "Developer mode, Settings › Voice › Turns that went wrong: switch",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存这些对话的声音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存這些對話的聲音"
+          }
+        }
+      }
+    },
     "Kept items stay." : {
       "localizations" : {
         "zh-Hans" : {
@@ -7786,6 +7803,40 @@
         }
       }
     },
+    "Sound" : {
+      "comment" : "A voice turn that went wrong: whether its sound was kept",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聲音"
+          }
+        }
+      }
+    },
+    "Sound that was already kept stays until you delete its turn." : {
+      "comment" : "Below the switch “Keep the sound of these turns” while it is off and some turns have sound",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的声音会一直保留，直到你删除那次对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的聲音會一直保留，直到你刪除那次對話。"
+          }
+        }
+      }
+    },
     "Started afresh: the model knows only what comes after this" : {
       "comment" : "Voice model log: kind of entry, after a reconnect",
       "localizations" : {
@@ -7833,6 +7884,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最早的記錄已經讓位給新的（%lld 則）。"
+          }
+        }
+      }
+    },
+    "The sound of what you say stays on this device until you share or delete it. If you say what looks like a password or key, that turn keeps no sound." : {
+      "comment" : "Below the switch “Keep the sound of these turns”",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你说话的声音只留在本设备上，直到你分享或删除它。如果你说了看起来像密码或密钥的内容，那次不会保留声音。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你說話的聲音只留在此裝置上，直到你分享或刪除它。如果你說了看起來像密碼或金鑰的內容，那次不會保留聲音。"
           }
         }
       }

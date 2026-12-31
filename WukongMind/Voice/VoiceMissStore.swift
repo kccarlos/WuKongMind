@@ -45,7 +45,7 @@ struct VoiceMiss: Codable, Equatable, Identifiable {
     var timing: Timing
     var cause: Cause?
     var note: String?
-    /// The sound's file name.
+    /// The sound's file name (`soundName`), when it was kept.
     var audio: String?
 
     private enum CodingKeys: String, CodingKey {
@@ -54,6 +54,8 @@ struct VoiceMiss: Codable, Equatable, Identifiable {
 
     static var currentBuild: String { "\(TaskExport.currentApp.version) (\(TaskExport.currentApp.build))" }
     @MainActor static var currentDevice: String { UIDevice.current.model }
+
+    var soundName: String { "\(id.uuidString).wav" }
 
     // MARK: Secrets
 
@@ -139,13 +141,14 @@ extension VoiceMiss {
     }
 }
 
-/// `Application Support/WukongMind/VoiceMisses/misses.json`: on this device only, not in sync or the backup. Read on first
+/// `Application Support/WukongMind/VoiceMisses/misses.json` and a WAV file for each turn with sound: on this device only, not in sync or the backup. Read on first
 /// use. A file that does not decode is moved aside, and one that cannot be read is never overwritten.
 @MainActor
 @Observable
 final class VoiceMissStore {
     static let limit = 200
     static let version = 1
+    private static let asideName = "misses-unreadable-"
 
     private struct File: Codable { var version: Int; var turns: [VoiceMiss] }
 
@@ -170,18 +173,27 @@ final class VoiceMissStore {
 
     func miss(_ id: UUID) -> VoiceMiss? { read()?.first { $0.id == id } }
 
-    /// Adds or replaces a turn; past the limit the oldest go. False when it could not be saved.
+    /// Adds or replaces a turn; past the limit the oldest go. `sound`: PCM16, mono, 16 kHz. False when it was not kept.
+    /// No sound stays without its turn: it is written before the turn, and after a crash in between `read` deletes it.
     @discardableResult
-    func put(_ miss: VoiceMiss) -> Bool {
+    func put(_ miss: VoiceMiss, sound: Data? = nil) -> Bool {
         guard var all = read() else { return false }
-        if let index = all.firstIndex(where: { $0.id == miss.id }) {
-            guard all[index] != miss else { return true }
-            all[index] = miss
-        } else {
+        let old = all.first { $0.id == miss.id }
+        if old == nil {
             all.append(miss)
+            all.sort { $0.at < $1.at }
+            all = all.suffix(Self.limit)
         }
-        all.sort { $0.at < $1.at }
-        return write(all.suffix(Self.limit))
+        guard let index = all.firstIndex(where: { $0.id == miss.id }) else { return false }
+        var miss = miss
+        if let sound, write(sound, of: miss) { miss.audio = miss.soundName }
+        guard miss != old else { return true }
+        // A sound that may not be kept any more goes, whatever becomes of the rest.
+        if old?.audio != nil, miss.audio == nil, !removeSound(of: miss) { return false }
+        all[index] = miss
+        if write(all) { return true }
+        if old?.audio == nil, miss.audio != nil { removeSound(of: miss) }
+        return false
     }
 
     @discardableResult
@@ -204,16 +216,18 @@ final class VoiceMissStore {
             data = try Data(contentsOf: file)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             loaded = []
-            return []
+            tidySounds()
+            return loaded
         } catch {
             return nil
         }
         if let found = try? Self.decoder.decode(File.self, from: data) {
             loaded = found.turns
-            return found.turns
+            tidySounds()
+            return loaded
         }
         // Its own name each time: an earlier one stays.
-        let aside = directory.appendingPathComponent("misses-unreadable-\(UUID().uuidString).json")
+        let aside = directory.appendingPathComponent("\(Self.asideName)\(UUID().uuidString).json")
         guard (try? FileManager.default.moveItem(at: file, to: aside)) != nil else { return nil }
         loaded = []
         return []
@@ -222,19 +236,92 @@ final class VoiceMissStore {
     private func write(_ all: some Collection<VoiceMiss>) -> Bool {
         let all = Array(all)
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            var folder = directory
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try folder.setResourceValues(values)
+            try makeDirectory()
             try Self.encoder.encode(File(version: Self.version, turns: all))
                 .write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             return false
         }
+        // A sound goes with its turn.
+        let left = Set(all.map(\.id))
+        for miss in loaded ?? [] where miss.audio != nil && !left.contains(miss.id) { removeSound(of: miss) }
         loaded = all
         changes += 1
         return true
+    }
+
+    private func makeDirectory() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var folder = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
+    }
+
+    // MARK: Sound
+
+    var hasSound: Bool { turns.contains { $0.audio != nil } }
+
+    func soundFile(of miss: VoiceMiss) -> URL { directory.appendingPathComponent(miss.soundName) }
+
+    /// True when the file is gone. The turn then has none, also when the next write fails.
+    @discardableResult
+    private func removeSound(of miss: VoiceMiss) -> Bool {
+        let file = soundFile(of: miss)
+        try? FileManager.default.removeItem(at: file)
+        guard !FileManager.default.fileExists(atPath: file.path) else { return false }
+        if let index = loaded?.firstIndex(where: { $0.id == miss.id }) { loaded?[index].audio = nil }
+        return true
+    }
+
+    /// After a crash: deletes sounds without a turn, and forgets those that are not there. While an unreadable file lies
+    /// aside no sound is deleted, as it can be that file's.
+    private func tidySounds() {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+        let kept = Set((loaded ?? []).filter { $0.audio != nil }.map(\.soundName))
+        if !names.contains(where: { $0.hasPrefix(Self.asideName) }) {
+            for name in names where name.hasSuffix(".wav") && UUID(uuidString: String(name.dropLast(4))) != nil && !kept.contains(name) {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+            }
+        }
+        loaded = loaded?.map { miss in
+            var miss = miss
+            if !names.contains(miss.soundName) { miss.audio = nil }
+            return miss
+        }
+    }
+
+    private func write(_ sound: Data, of miss: VoiceMiss) -> Bool {
+        do {
+            try makeDirectory()
+            try WAVFile.data(PCMAudio(samples: sound, sampleRate: Int(VoiceAudioFormat.captureRate)))
+                .write(to: soundFile(of: miss), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// `misses.json` and the sounds in one zip file.
+    func exportWithSound() async throws -> Data {
+        let json = export(), sounds = turns.filter { $0.audio != nil }.map(soundFile)
+        return try await Task.detached { try Self.zip(json, with: sounds) }.value
+    }
+
+    private nonisolated static func zip(_ json: Data, with sounds: [URL]) throws -> Data {
+        let files = FileManager.default
+        let work = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = work.appendingPathComponent("wukongmind-voice-turns", isDirectory: true)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: work) }
+        try json.write(to: folder.appendingPathComponent("misses.json"))
+        for sound in sounds { try files.copyItem(at: sound, to: folder.appendingPathComponent(sound.lastPathComponent)) }
+        var failure: NSError?, result: Result<Data, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: folder, options: .forUploading, error: &failure) { zip in
+            result = Result { try Data(contentsOf: zip, options: .alwaysMapped) }
+        }
+        if let failure { throw failure }
+        return try result?.get() ?? Data()
     }
 
     private static let encoder: JSONEncoder = {

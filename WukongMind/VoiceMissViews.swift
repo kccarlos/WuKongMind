@@ -76,12 +76,13 @@ struct VoiceMissesSection: View {
 struct VoiceMissesPage: View {
     static let title = String(localized: "Turns that went wrong", comment: "Developer mode, Settings › Voice: the voice turns the user marked with “This went wrong”")
 
-    let app: AppModel
+    @ObservedObject var app: AppModel
     @State private var asksToDelete = false
 
     var body: some View {
         let turns = app.voiceMisses.turns
         Form {
+            soundSection
             if turns.isEmpty {
                 Text("Tap “This went wrong” under something you said to keep that turn here.", comment: "Settings › Voice › Turns that went wrong, when there are none; the quoted words are the button")
                     .foregroundStyle(.secondary)
@@ -124,12 +125,34 @@ struct VoiceMissesPage: View {
         .toolbar {
             if !turns.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: VoiceMissFile { [store = app.voiceMisses] in store.export() }, preview: SharePreview(Self.title))
-                        .accessibilityIdentifier("voiceMissesShare")
+                    Group {
+                        if app.voiceMisses.hasSound {
+                            ShareLink(item: VoiceMissArchive { [store = app.voiceMisses] in try await store.exportWithSound() }, preview: SharePreview(Self.title))
+                        } else {
+                            ShareLink(item: VoiceMissFile { [store = app.voiceMisses] in store.export() }, preview: SharePreview(Self.title))
+                        }
+                    }
+                    .accessibilityIdentifier("voiceMissesShare")
                 }
             }
         }
         .accessibilityIdentifier("voiceMissesPage")
+    }
+
+    private var soundSection: some View {
+        Section {
+            Toggle(isOn: $app.settings.keepsVoiceMissSound) {
+                Text("Keep the sound of these turns", comment: "Developer mode, Settings › Voice › Turns that went wrong: switch")
+            }
+            .toggleStyle(DCSwitchStyle())
+            .accessibilityIdentifier("voiceMissesSound")
+        } footer: {
+            if !app.settings.keepsVoiceMissSound, app.voiceMisses.hasSound {
+                Text("Sound that was already kept stays until you delete its turn.", comment: "Below the switch “Keep the sound of these turns” while it is off and some turns have sound")
+            } else {
+                Text("The sound of what you say stays on this device until you share or delete it. If you say what looks like a password or key, that turn keeps no sound.", comment: "Below the switch “Keep the sound of these turns”")
+            }
+        }
     }
 }
 
@@ -140,6 +163,16 @@ struct VoiceMissFile: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .json) { file in await file.data() }
             .suggestedFileName("wukongmind-voice-turns.json")
+    }
+}
+
+/// The same with the sounds, as a zip file.
+struct VoiceMissArchive: Transferable {
+    let data: @MainActor @Sendable () async throws -> Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .zip) { file in try await file.data() }
+            .suggestedFileName("wukongmind-voice-turns.zip")
     }
 }
 
@@ -195,6 +228,9 @@ struct VoiceMissPage: View {
                         row(String(localized: "Web page", comment: "A voice turn that went wrong: the page that was open"), [miss.page.title, miss.page.url].filter { !$0.isEmpty }.joined(separator: "\n"), id: "voiceMissPage")
                     }
                     row(String(localized: "Time", comment: "A voice turn that went wrong: when it was"), miss.at.formatted(date: .abbreviated, time: .standard), id: "voiceMissTime")
+                    if miss.audio != nil {
+                        row(String(localized: "Sound", comment: "A voice turn that went wrong: whether its sound was kept"), String(localized: "Kept", comment: "Developer mode, under a spoken sentence: this turn was kept as one that went wrong"), id: "voiceMissSound")
+                    }
                 }
                 Section {
                     if miss.calls.isEmpty, miss.agentSteps.isEmpty {

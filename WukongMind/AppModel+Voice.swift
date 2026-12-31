@@ -318,6 +318,7 @@ extension AppModel: VoiceNavigator {
                 usage: usageStore
             )
             voiceLog.isRecording = settings.agentDeveloperMode
+            voiceLog.holdsSound = settings.agentDeveloperMode && settings.keepsVoiceMissSound
             voiceLog.secrets = { [weak self] in self?.browserAgentRuntimeConfig.redactedSecrets ?? [] }
             voiceLog.chat = { [weak self] in self?.tabs.currentTab.conversationID }
             followTurns(clock: clock, voiceModel: configuration.model)

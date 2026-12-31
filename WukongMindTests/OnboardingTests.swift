@@ -148,8 +148,10 @@ final class OnboardingTests: XCTestCase {
         XCTAssertFalse(stock.agentShareCookieValues)
         XCTAssertFalse(stock.agentSaveScriptsWithoutAsking)
         XCTAssertFalse(stock.agentDeveloperMode)
+        XCTAssertFalse(stock.keepsVoiceMissSound)
         XCTAssertTrue(stock.agentPageToolsEnabled)
         XCTAssertTrue(SyncSettings.deviceLocalKeys.contains("agentDeveloperMode"))
+        XCTAssertTrue(SyncSettings.deviceLocalKeys.contains("keepsVoiceMissSound"))
         XCTAssertTrue(SyncSettings.deviceLocalKeys.contains("didMigrateAgentConfirmBeforeWritesDefault"))
         XCTAssertFalse(SyncSettings.deviceLocalKeys.contains("searchEngine"))
         XCTAssertFalse(SyncSettings.deviceLocalKeys.contains("agentConfirmBeforeWrites"))
@@ -184,12 +186,14 @@ final class OnboardingTests: XCTestCase {
         edited.agentShareCookieValues = true
         edited.agentSaveScriptsWithoutAsking = true
         edited.agentDeveloperMode = true
+        edited.keepsVoiceMissSound = true
         let roundTrip = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(edited))
         XCTAssertEqual(roundTrip.searchEngine, .duckDuckGo)
         XCTAssertFalse(roundTrip.agentConfirmBeforeWrites)
         XCTAssertTrue(roundTrip.agentShareCookieValues)
         XCTAssertTrue(roundTrip.agentSaveScriptsWithoutAsking)
         XCTAssertTrue(roundTrip.agentDeveloperMode)
+        XCTAssertTrue(roundTrip.keepsVoiceMissSound)
     }
 
     func testConfirmBeforeWritesUpgradeMigrationTurnsOnOnceAndPreservesLaterOffChoice() throws {

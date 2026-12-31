@@ -140,6 +140,7 @@ enum SyncSettings {
         "browserBarPosition",
         "didMigrateAgentConfirmBeforeWritesDefault",
         "agentDeveloperMode",
+        "keepsVoiceMissSound",
         "saveFailedTasksForFeedback",
         "hasCompletedOnboarding",
         "syncAPIKeys",
