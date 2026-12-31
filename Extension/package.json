@@ -28,6 +28,7 @@
     "voice-bench:chrome": "pnpm build && playwright test -c test/bench/voice/adapters/chrome/playwright.voice.config.ts",
     "voice-bench:trial": "node --disable-warning=ExperimentalWarning test/bench/voice/trial/run.ts",
     "voice-bench:diagnose": "node --disable-warning=ExperimentalWarning test/bench/voice/diagnose/cli.ts",
+    "voice-bench:misses": "node --disable-warning=ExperimentalWarning test/bench/voice/misses/cli.ts",
     "bench:perf": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/perf/cli.ts run",
     "bench:perf:compare": "node --disable-warning=ExperimentalWarning test/bench/perf/cli.ts compare"
   },

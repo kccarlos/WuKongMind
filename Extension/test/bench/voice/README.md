@@ -5,8 +5,9 @@ when something is unclear, hand the right words to the backend agent, and report
 measure how clever the backend model is.
 
 **State, December 2026.** 13 tasks, 35 variants. With scripted models every reference passes, in Node and in the real
-extension in Chromium (the bench workflow runs it on each pull request), and all 143 near misses fail in Node. Not done
-yet: real speech, and any run with a real model. So there is **no score for WukongMind yet**.
+extension in Chromium (the bench workflow runs it on each pull request), and all 143 near misses fail in Node. The iPhone app
+runs the same tasks with scripted models; what it cannot do is a finding about the app. Not done yet: real speech, and any run
+with a real model. So there is **no score for WukongMind yet**.
 
 Read this page first if you are new here. To find out why a run failed: [diagnose/GUIDE.md](diagnose/GUIDE.md).
 
@@ -59,9 +60,11 @@ with the quiet twin tells whether the noise or the harness is to blame.
 | `core/` | Knows no platform: tasks, runner, event log, grader, noise, word times, `adapter.ts`. |
 | `tasks/`, `sites/` | The 13 tasks and their pages. |
 | `adapters/chrome/` | The real extension in Chromium, with a scripted microphone. |
+| `adapters/ios/` | The iPhone app, a debug build in the simulator: adapter, runner, report. |
 | `adapters/node/` | A stand-in for tests: the real `VoiceController`, resampler and Live client around a simulated page. |
 | `servers/` | The local address that the product takes for Gemini Live, and the gate in front of the backend model. |
 | `fake/` | Both models played by a script. Free and exact; proves the bench, says nothing about the product. |
+| `misses/` | Turns misses from real use into drafts of tasks. |
 | `trial/` | The paid trial: plan, spending cap, retries, report. |
 | `diagnose/` | Timeline, Perfetto export, sound inspector, and the guide. |
 
@@ -79,6 +82,33 @@ pnpm voice-bench:trial --cap 10 --dry-run  # what the paid trial would do and co
 `voice-bench:chrome` needs a Chromium; set `CHROMIUM_PATH` as for the other suites. A script that does not get through
 the real extension is a **finding about the product** and is listed, not a failed job. Logs and sound go to
 `test-results/voice-bench/`.
+
+### The iPhone app
+
+`scripts/voice-bench-ios-cloud.sh` builds the app on a Grok cloud Mac, starts it in a simulator and plays every variant three
+times, with every script that has to pass. Free. The app (`WukongMind/Voice/VoiceBench.swift`, debug builds only) connects out
+to the bench with `-dc-voice-bench ws://127.0.0.1:PORT` and takes its commands; both models are the bench's.
+`scripts/voice-bench-ios.env` can hold `VOICE_BENCH_ONLY=milk-tea/stop` and `VOICE_BENCH_RUNS=1`.
+
+- **Real:** voice session, capture gate, playback buffer, tools, Agent, web view. **Not measured:** echo canceller, loudspeaker,
+  microphone, network and a real phone's speed.
+- "Said" counts from the app's player, not from the wire.
+- `results.json` and `report.md` keep three things apart: right or wrong, how long, how it stopped. Nothing is added up.
+- Scripts use the extension's tool names, and so does the app where it has the tool. Its voice has no `read_page`. A run whose
+  script calls a tool that the app's voice does not have is `no counterpart`: never a pass, whatever its grade.
+- Two more scripts (`probes.ts`) only measure how fast a text that is read aloud falls silent. They get no verdict.
+- Here the run also waits for an open step of the Agent, up to 20 s, so that a slow machine does not end it.
+- The scripted voice hears a clip only when its script has come that far. On a very slow start a step of the page can still be
+  open then, the clip is missed, and the run fails by the time limit. That is the script, not the app.
+- A script does not try again as a model would. A step that the app refused once is listed with the app's own words.
+
+### Misses from real use
+
+`pnpm voice-bench:misses <file.json>` turns a file of misses, exported by the app, into drafts: the words, the page, and what
+should have happened left open. Nothing plays or grades a draft; a person who fills it in writes a task from it.
+
+**Such a file holds somebody's own words and pages.** Keep it and its drafts in `Extension/test-results/voice-misses/`, which
+git ignores. Never commit one. `misses/example.json` is invented.
 
 ### The paid trial
 
@@ -128,17 +158,8 @@ expect. Scripts act with the extension's own tools (`run.clicks`, `run.types`, `
 Write one `VoiceAdapter` (`core/adapter.ts`); tasks, clips, log and grading stay as they are. Four jobs: put sound in, open
 a page, read the page, record what the product said and did. `servers/stage.ts` has everything around it.
 
-For the iPhone app (not started; it has to be built on a Mac), from reading the Swift code:
-
-| Job | Already there, in debug builds | Missing |
-|---|---|---|
-| Sound in | `VoiceDebug.swift`: `injectSamples`, 16 kHz PCM16 | a way in for our clips and noise from outside the app |
-| Open a page | the app's own tab | a command from outside, such as a launch argument or a local socket |
-| Read the page | the page bridge can run JavaScript | read-only access from outside |
-| Record | `LiveTransport` is a protocol, `VoiceAcceptanceProbe` keeps some telemetry | the Live address is fixed in `LiveProtocol.swift`; a debug override would let `servers/live-endpoint.ts` do the recording |
-
-The app has no tools of its own for clicking and typing. Tasks 1 to 4, 9 and 10 have to go through `run_js` there and may
-score low for that reason. That is a result about the app, not a reason to change the tasks.
+`servers/stage.ts` takes a second tap for a product that reports its own playback, and `core/measure.ts` reads the
+times of a run from the log, for any platform.
 
 ## What it cannot show
 

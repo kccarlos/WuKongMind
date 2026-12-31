@@ -14,7 +14,8 @@ const VOICE_RATE = 24_000;
 /** How fast the fake voice speaks. Slow enough that there is time to cut in, fast enough to keep a run short. */
 const MS_PER_CHARACTER = { zh: 120, en: 40 };
 
-const END_OF_TURN_MS = 300;
+/** How long the fake voice waits after the user's last word before it acts. */
+export const END_OF_TURN_MS = 300;
 
 /** The placeholder sound of a clip: three tones that no other clip of the variant has. */
 export function placeholderClip(ids: readonly string[], id: string): Clip {

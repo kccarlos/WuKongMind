@@ -2,7 +2,8 @@
 // /v1/messages is written to `<dir>/request-N.json` (system prompt, tool schemas, messages with page context and tool
 // results) and a readable `<dir>/request-N.md`. The reply comes from a ReplySource: by default the relay waits for
 // `<dir>/reply-N.json` (a person or an outside model plays the model); the bench also plugs in replay and live
-// sources (../model-sources.ts). The reply is streamed back as Anthropic SSE.
+// sources (../model-sources.ts). The reply is streamed back as Anthropic SSE, or sent as one JSON message when the
+// request does not ask for a stream, as the real API does.
 //
 // reply-N.json: { "text"?: string, "tool_calls"?: [{ "name": string, "arguments": object }],
 //                 "error"?: { "status": number, "type": string, "message": string } }
@@ -190,6 +191,25 @@ function streamReply(res: ServerResponse, model: string, reply: RelayReply, n: n
   res.end();
 }
 
+/** The whole reply as one JSON message, for a client that did not ask for a stream (the iPhone app's Agent). */
+function wholeReply(model: string, reply: RelayReply, n: number): unknown {
+  const calls = reply.tool_calls ?? [];
+  const { input_tokens = 1000, output_tokens = 200, ...cache } = reply.usage ?? {};
+  return {
+    id: `msg_relay_${n}`,
+    type: 'message',
+    role: 'assistant',
+    model,
+    content: [
+      ...(reply.text ? [{ type: 'text', text: reply.text }] : []),
+      ...calls.map((call, i) => ({ type: 'tool_use', id: `toolu_relay_${n}_${i}`, name: call.name, input: call.arguments }))
+    ],
+    stop_reason: calls.length > 0 ? 'tool_use' : 'end_turn',
+    stop_sequence: null,
+    usage: { input_tokens, output_tokens, ...cache }
+  };
+}
+
 export async function startRelayServer(dir: string, port = 0, source: ReplySource = fileReplySource): Promise<RelayServer> {
   mkdirSync(dir, { recursive: true });
   let count = 0;
@@ -228,6 +248,8 @@ export async function startRelayServer(dir: string, port = 0, source: ReplySourc
     writeFileSync(join(dir, `request-${n}.json`), `${JSON.stringify(json, null, 2)}\n`);
     writeFileSync(join(dir, `request-${n}.md`), renderRequestMarkdown(json));
     const model = isRecord(json) && typeof json.model === 'string' ? json.model : 'relay-model';
+    // As the real API: a stream only when the client asks for one.
+    const streams = !isRecord(json) || json.stream === true;
 
     let settled: RelayReply | null = null;
     const client = new AbortController();
@@ -248,7 +270,7 @@ export async function startRelayServer(dir: string, port = 0, source: ReplySourc
     let headersSent = false;
     let lastPing = Date.now();
     while (settled === null && !client.signal.aborted) {
-      if (!headersSent && Date.now() - started > HOLD_HEADERS_MS) {
+      if (streams && !headersSent && Date.now() - started > HOLD_HEADERS_MS) {
         res.writeHead(200, { ...CORS, 'Content-Type': 'text/event-stream; charset=utf-8' });
         headersSent = true;
       }
@@ -269,6 +291,11 @@ export async function startRelayServer(dir: string, port = 0, source: ReplySourc
     if (!headersSent && reply.error) {
       res.writeHead(reply.error.status, { ...CORS, 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ type: 'error', error: { type: reply.error.type, message: reply.error.message } }));
+      return;
+    }
+    if (!streams) {
+      res.writeHead(200, { ...CORS, 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(wholeReply(model, reply, n)));
       return;
     }
     if (!headersSent) {
