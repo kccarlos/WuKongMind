@@ -352,6 +352,18 @@ class DCUITestCase: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
+    /// Waits until the element has stopped moving: the same frame in five reads in a row, about a second.
+    func waitUntilStill(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        var last: CGRect?, same = 0
+        return wait(timeout: timeout) {
+            guard element.exists else { last = nil; same = 0; return false }
+            let frame = element.frame
+            same = frame == last ? same + 1 : 0
+            last = frame
+            return same >= 4
+        }
+    }
+
     func pressBarItem(_ element: XCUIElement, duration: TimeInterval) {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: duration)
     }

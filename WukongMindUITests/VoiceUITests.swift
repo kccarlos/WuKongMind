@@ -343,6 +343,8 @@ final class VoiceUITests: DCUITestCase {
         for _ in 0..<8 where !(correct.exists && chat.frame.contains(CGPoint(x: correct.frame.midX, y: correct.frame.midY))) {
             chat.swipeDown(velocity: .slow)
         }
+        // A list that still scrolls takes the tap as "stop".
+        XCTAssertTrue(waitUntilStill(correct), "The list did not come to rest.")
         tapBarItem(correct)
         XCTAssertTrue(waitOrDump(any(app, "correctionBanner"), timeout: 5, in: app), "The box did not open.")
         let input = app.textViews["agentPromptInput"]
@@ -352,6 +354,8 @@ final class VoiceUITests: DCUITestCase {
 
     /// The keyboard's first letters can reach the box after `typeText` returns, so what follows waits for the whole sentence.
     private func typeCorrection(into input: XCUIElement) {
+        // The box takes the keyboard after the update that shows it.
+        XCTAssertTrue(wait(timeout: 10) { input.value(forKey: "hasKeyboardFocus") as? Bool == true }, "The box did not get the keyboard.")
         input.typeText(", no, coffee")
         XCTAssertTrue(
             wait(timeout: 10) { input.value as? String == "Order the toffee, no, coffee" },
