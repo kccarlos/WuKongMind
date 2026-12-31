@@ -233,6 +233,7 @@
 		3AAF6FD8E65717A78F4010FE53E83634 /* discourse-meta-appinn-net-t-47457-json-3427de03663a.json in Resources */ = {isa = PBXBuildFile; fileRef = 24AB9180B995205D5351DB950D4A632C /* discourse-meta-appinn-net-t-47457-json-3427de03663a.json */; };
 		3BB15BBD4AD493D8B3A85E9920CB7D6D /* ForumToolService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A9B5133B1BC0358662960E760C2F859 /* ForumToolService.swift */; };
 		3BD88005C32986645C5BA2A3A6DBF9F9 /* AppleIntelligenceClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ACC8307C9B1A2B8F5BECD1610072AE6 /* AppleIntelligenceClient.swift */; };
+		3DB2EAEA620A478258B0E85C199E4F73 /* PageActionNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CED151D94168D7DAF25166EB286F8CAA /* PageActionNavigationTests.swift */; };
 		3BDDDD4F056162D65ED4F208EDF24BCA /* PageActionToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C7604A5B36FA3D394C28FF569439752 /* PageActionToolsTests.swift */; };
 		3C13E4D6DADE0A8715C7D152EB59CA57 /* discourse-meta-appinn-net-raw-76677-4e4ed7cfac5e.json in Resources */ = {isa = PBXBuildFile; fileRef = 481E1B0E63E8A00C9E7197E65139B3E8 /* discourse-meta-appinn-net-raw-76677-4e4ed7cfac5e.json */; };
 		3C2622F158CB1AD1FC4F1C5448FC1341 /* HistoryArchiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5609F15234AC8AEEDBC3DD817F8844BD /* HistoryArchiveTests.swift */; };
@@ -1222,6 +1223,7 @@
 		3BCD72EF2B7DE2BF44CB420439D5C80A /* acceptance-partial-file-read.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "acceptance-partial-file-read.json"; path = "Fixtures/OneLoopAcceptance/runs/acceptance-partial-file-read.json"; sourceTree = "<group>"; };
 		3C31DD017E2B791002E7AF4F33020DC5 /* BrowserAgent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BrowserAgent.swift; sourceTree = "<group>"; };
 		3C6DB6050C22BC6A56887A6EA8CD49A2 /* ToolRegistry.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ToolRegistry.swift; sourceTree = "<group>"; };
+		CED151D94168D7DAF25166EB286F8CAA /* PageActionNavigationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PageActionNavigationTests.swift; sourceTree = "<group>"; };
 		3C7604A5B36FA3D394C28FF569439752 /* PageActionToolsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PageActionToolsTests.swift; sourceTree = "<group>"; };
 		3C90D68035402677E4A4CB487C4D6663 /* run-D5.summaries.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "run-D5.summaries.json"; path = "Fixtures/Comparison/runs/run-D5.summaries.json"; sourceTree = "<group>"; };
 		3D18CBA89F15CBDB7229D7B29735F517 /* BookmarksUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BookmarksUITests.swift; sourceTree = "<group>"; };
@@ -2500,6 +2502,7 @@
 				120D7DA36418876DD2AFDFDCAA2F1681 /* OnboardingTests.swift */,
 				CE1261A35E1CC3DCA9622DEE50950A02 /* OneLoopAcceptanceTests.swift */,
 				45E5BDE7FAC3F83C4D98FDA5DACFF79B /* OneLoopComparisonTests.swift */,
+				CED151D94168D7DAF25166EB286F8CAA /* PageActionNavigationTests.swift */,
 				3C7604A5B36FA3D394C28FF569439752 /* PageActionToolsTests.swift */,
 				DE3AF62051909582D1FBFB1B98C6B7DB /* PageActionsTests.swift */,
 				6573B3C082932F953A1BDEF72C5B7741 /* PageFeedbackTests.swift */,
@@ -3696,6 +3699,7 @@
 				2703BF8521B51CFA5C93DB702CFAAB10 /* OnboardingTests.swift in Sources */,
 				5FEDB0CF39C10F94F56F27CB0A9512BC /* OneLoopAcceptanceTests.swift in Sources */,
 				A023F887AAE2BDC0C8884399050C9B43 /* OneLoopComparisonTests.swift in Sources */,
+				3DB2EAEA620A478258B0E85C199E4F73 /* PageActionNavigationTests.swift in Sources */,
 				3BDDDD4F056162D65ED4F208EDF24BCA /* PageActionToolsTests.swift in Sources */,
 				15F09D72BC4FB186E6E3E6F47EF544EC /* PageActionsTests.swift in Sources */,
 				AB700387B963121F63239A96B37BE6FF /* PageFeedbackTests.swift in Sources */,

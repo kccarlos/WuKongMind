@@ -323,6 +323,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
     private var savedCanOpenWindows = false
     private var pendingAgentPopupTabs: [OpenedBrowserTab] = []
     private var pageDialogNotes: [String] = []
+    /// Ends the wait of each page action call still without an answer (`documentCommitted`).
+    var pageCalls: [String: () -> Void] = [:]
     /// True while the Agent's `run_js` tool is executing on this bridge.
     var isRunningAgentJS: Bool { agentJSCallDepth > 0 }
     /// Answers `wukong.fetch(url)` (the native HTTP client, with its cookie, pacing and site rules).
@@ -1169,11 +1171,13 @@ final class AgentBridge: NSObject, AgentPageDriving {
         }
     }
 
+    /// `onWait` gets a closure that ends the wait with nil; a later answer is then dropped.
     func callAsyncJS(
         script: String,
         arguments: [String: Any],
         world: WKContentWorld,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        onWait: ((_ end: @escaping () -> Void) -> Void)? = nil
     ) async throws -> Any? {
         try Task.checkCancellation()
         guard let webView else {
@@ -1184,6 +1188,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
                 box.install(continuation)
+                onWait? { box.resume(returning: nil) }
 
                 let timeoutTask = Task { @MainActor in
                     let milliseconds = max(1, Int((timeout * 1_000).rounded()))
