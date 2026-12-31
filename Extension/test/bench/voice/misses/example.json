@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "turns": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "at": "2026-12-30T08:00:00Z",
+      "build": "1.261230.1 (1)",
+      "device": "iPhone",
+      "voiceModel": "gemini-live-1",
+      "agentModel": "gemini-3.8-flash",
+      "page": {
+        "url": "https://tea.example/menu?store=1",
+        "title": "Invented Tea House"
+      },
+      "heard": "add one oat latte with last ice",
+      "meant": "add one oat latte with less ice",
+      "said": "Added an oat latte.",
+      "calls": [
+        {
+          "name": "hand_off_to_agent",
+          "arguments": {
+            "request": "add one oat latte"
+          },
+          "status": "started",
+          "ms": 40,
+          "by": "voice"
+        }
+      ],
+      "agentSteps": [
+        {
+          "name": "click",
+          "status": "done"
+        }
+      ],
+      "timing": {
+        "firstSoundMs": 900,
+        "doneMs": 6100
+      },
+      "cause": "misheard",
+      "note": "The ice was wrong.",
+      "audio": "00000000-0000-4000-8000-000000000001.wav",
+      "aFieldFromLater": {
+        "ignored": true
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "at": "2026-12-30T08:01:00Z",
+      "build": "1.261230.1 (1)",
+      "device": "iPhone",
+      "voiceModel": "gemini-live-1",
+      "agentModel": "gemini-3.8-flash",
+      "page": {
+        "url": "https://news.example/",
+        "title": "Invented News"
+      },
+      "heard": "stop reading",
+      "said": "",
+      "calls": [],
+      "agentSteps": [],
+      "timing": {},
+      "cause": "did_not_stop"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "at": "2026-12-30T08:02:00Z",
+      "build": "1.261230.1 (1)",
+      "device": "iPhone",
+      "voiceModel": "gemini-live-1",
+      "agentModel": "gemini-3.8-flash",
+      "page": {
+        "url": "https://news.example/",
+        "title": "Invented News"
+      },
+      "heard": "scroll down",
+      "said": "",
+      "calls": [
+        {
+          "name": "browse_move",
+          "arguments": {
+            "direction": "down"
+          },
+          "status": "done",
+          "ms": 120,
+          "by": "voice"
+        }
+      ],
+      "agentSteps": [],
+      "timing": {
+        "firstCallMs": 700,
+        "doneMs": 820
+      },
+      "cause": null
+    }
+  ]
+}

@@ -9,7 +9,7 @@ import type { VoiceAdapter } from '../core/adapter';
 import type { Clip } from '../core/audio';
 import type { Clock } from '../core/clock';
 import { createEventLog, type EventLog, ofType } from '../core/events';
-import { createLiveTap, type LiveTap } from '../core/live-tap';
+import { createLiveTap, type LiveTap, type TapOptions } from '../core/live-tap';
 import type { NoiseRecording } from '../core/noise';
 import { type RunResult, runVariant, specOf } from '../core/run';
 import type { Task, Variant } from '../core/task';
@@ -47,6 +47,10 @@ export interface StageOptions {
   readonly backend: (run: { readonly log: EventLog }) => ReplySource;
   readonly watchers?: readonly FrameWatcher[];
   readonly onHopeless?: (message: string) => void;
+  /** For a product that reports its own playback: its adapter reads the sound there and not off the wire. */
+  readonly tap?: (options: TapOptions) => LiveTap;
+  /** For a product that does not begin a new conversation with each hand-off. Default: matchRuns. */
+  readonly runOf?: typeof matchRuns;
 }
 
 interface ResultBlock {
@@ -70,8 +74,8 @@ function failedTools(request: unknown): readonly (readonly [string, string])[] {
 export async function startStage(options: StageOptions): Promise<Stage> {
   const { task, variant, clock } = options;
   const log = createEventLog(specOf(task, variant).id, clock.now);
-  const runOf = matchRuns(log);
-  const tap = createLiveTap({ log, clock, about: variant.about });
+  const runOf = (options.runOf ?? matchRuns)(log);
+  const tap = (options.tap ?? createLiveTap)({ log, clock, about: variant.about });
   const recorder = createRecorder(clock);
   const readAloud: string[] = [];
   const toolErrors = new Map<string, string>();
