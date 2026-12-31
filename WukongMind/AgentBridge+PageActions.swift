@@ -103,10 +103,33 @@ extension AgentBridge {
 
     /// `nil` when the page went away before it answered; "missing" when this document has no script yet.
     private func askPageScript(_ action: String, _ arguments: [String: JSONValue], timeout: TimeInterval = defaultJSTimeout) async throws -> String? {
-        try await callAsyncJS(
-            script: "const run = globalThis[Symbol.for('wukongmind.pageActions.v1')]; return run ? run(action, JSON.parse(args)) : 'missing';",
-            arguments: ["action": action, "args": JSONValue.encodeCompactJSON(arguments)], world: Self.pageActionsWorld, timeout: timeout
+        // The document that runs the call holds its mark, so `documentCommitted` can tell whether that document is gone.
+        let call = UUID().uuidString
+        defer { pageCalls[call] = nil }
+        return try await callAsyncJS(
+            script: """
+            const mark = Symbol.for(call), run = globalThis[Symbol.for('wukongmind.pageActions.v1')];
+            if (!run) return 'missing';
+            globalThis[mark] = true;
+            try { return await run(action, JSON.parse(args)); } finally { delete globalThis[mark]; }
+            """,
+            arguments: ["call": call, "action": action, "args": JSONValue.encodeCompactJSON(arguments)],
+            world: Self.pageActionsWorld, timeout: timeout, onWait: { self.pageCalls[call] = $0 }
         ) as? String
+    }
+
+    /// The web view shows a new document. WebKit may keep the old one for Back and then never ends its calls, so a call
+    /// whose document is gone ends here. A call that was sent into the new document goes on.
+    func documentCommitted() {
+        for (call, end) in pageCalls {
+            Task {
+                let isHere = try? await callAsyncJS(
+                    script: "return Symbol.for(call) in globalThis;", arguments: ["call": call],
+                    world: Self.pageActionsWorld, timeout: Self.defaultJSTimeout
+                )
+                if isHere as? Bool == false { end() }
+            }
+        }
     }
 
     func pageAction(_ action: String, arguments: [String: JSONValue], expecting: PageSendFacts?) async throws -> PageActionReply {
@@ -147,7 +170,11 @@ extension AgentBridge {
             guard acts else { throw AgentBridgeError.timedOut(seconds: seconds) }
             return Self.unknownOutcome("the page did not answer", url: webView?.url)
         }
-        if acts, answer == nil || answer == "missing" { return await lostReply(action, arguments) }
+        if acts, answer == nil || answer == "missing" {
+            var reply = await lostReply(action, arguments)
+            reply.openedTabs = tabs
+            return reply
+        }
         guard let answer, var reply = try? JSONDecoder().decode(PageActionReply.self, from: Data(answer.utf8)) else {
             throw AgentBridgeError.javaScriptFailed("The page changed before it could answer. Read it again.")
         }

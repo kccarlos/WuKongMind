@@ -66,6 +66,10 @@ final class PageActionPage: NSObject, WKNavigationDelegate {
         return try XCTUnwrap(line.firstMatch(of: #/\[(\d+)\]/#).flatMap { Int($0.1) })
     }
 
+    nonisolated func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        MainActor.assumeIsolated { bridge.documentCommitted() }
+    }
+
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         MainActor.assumeIsolated { continuation?.resume(); continuation = nil }
     }

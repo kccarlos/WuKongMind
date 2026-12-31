@@ -1937,6 +1937,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if webView === agentBridge.webView { agentBridge.documentCommitted() }
         pageIsDead = false
         restoredScrollAwaitsFrame = false
         cancelPageDialog()
