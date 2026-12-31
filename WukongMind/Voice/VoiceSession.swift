@@ -310,8 +310,8 @@ final class VoiceSession: ObservableObject {
     private var noiseSeed: UInt64 = 0x9E37_79B9_7F4A_7C15
 
     // Watchdogs.
-    private var acknowledgementWatch: Date?
-    private var unspokenWatch: (since: Date, text: String)?
+    private var acknowledgementWatch: (since: Date, turn: UUID?)?
+    private var unspokenWatch: (since: Date, text: String, turn: UUID?)?
     private var suppressingModelTurn = false
     private var markupCorrectionDue = false
     /// The last answer sent, until the model speaks.
@@ -674,8 +674,9 @@ final class VoiceSession: ObservableObject {
         }
         // Calls of the old connection can't be answered on the new one.
         pendingResponses = []
-        if let briefing = unspokenBriefing, reason == .stalled || reason == .dropped {
+        if var briefing = unspokenBriefing, reason == .stalled || reason == .dropped {
             unspokenWatch = nil
+            briefing.isRepeat = true
             briefingQueue.insert(briefing, at: 0)
         }
         developerLog?.connectionClosed()
@@ -757,6 +758,7 @@ final class VoiceSession: ObservableObject {
                 unanswered.modelSpoke(seconds: Double(bytes / 2) / VoiceAudioFormat.playbackRate)
             }
             message.audio.forEach(audio.play)
+            developerLog?.sounded()
         }
         if let output = message.outputTranscription { modelTranscribed(output.text, at: now) }
         if !message.toolCalls.isEmpty { message.toolCalls.forEach(toolCalled) }
@@ -839,6 +841,7 @@ final class VoiceSession: ObservableObject {
             lastUserText = text
         }
         heardThisTurn = true
+        developerLog?.heardWords()
         let startsSentence = uncommittedUser.isEmpty
         if startsSentence { userTurnAt = Date() }
         uncommittedUser += text
@@ -854,14 +857,23 @@ final class VoiceSession: ObservableObject {
     private func modelOutput(at now: Date) {
         if modelTurnAt == nil {
             modelTurnAt = Date()
-            turnIsBriefing = briefedAt.map { now.timeIntervalSince($0) <= timing.unspokenGrace } ?? false
+            turnIsBriefing = isBriefed(at: now)
             briefedAt = nil
+            developerLog?.modelBegan(isBriefing: turnIsBriefing, isUserSpeaking: gateOpen)
         }
         unspokenBriefing = nil
         modelSpeaking = true
         lastModelOutputAt = now
         lastActivityAt = now
         awaitingReplySince = nil
+    }
+
+    private func isBriefed(at now: Date) -> Bool { briefedAt.map { now.timeIntervalSince($0) <= timing.unspokenGrace } ?? false }
+
+    /// The model was asked to tell the user something about the work of `turn`.
+    private func briefed(about turn: UUID?, isRepeat: Bool = false) {
+        developerLog?.briefed(about: turn, isAlone: !isBriefed(at: clock.now), isRepeat: isRepeat)
+        briefedAt = clock.now
     }
 
     private func modelTranscribed(_ text: String, at now: Date) {
@@ -929,17 +941,18 @@ final class VoiceSession: ObservableObject {
         if !isLate, !isUnasked { unanswered.modelCalledTool() }
         // After `turnCallAt`: its row in the chat stands under the words that announced it and above the run it starts.
         developerLog?.called(call, heldBack: !mayRun ? .confirming : isUnasked ? .unasked : isLate ? .handedOver : nil)
+        let turn = developerLog?.newestTurn
         Task { @MainActor [weak self] in
             guard let self else { return }
             var outcome = Self.confirmingOutcome
             if mayRun, isUnasked || isLate {
                 outcome = isUnasked ? VoiceToolBridge.unaskedOutcome : Self.handedOverOutcome
             } else if mayRun {
-                outcome = await self.tools.handle(call, eyesFree: eyesFree)
+                outcome = await self.tools.handle(call, eyesFree: eyesFree, turn: turn)
             }
             guard let index = self.pendingResponses.firstIndex(where: { $0.id == call.id && $0.serial == serial }) else { return }
             self.pendingResponses[index].outcome = outcome
-            self.toolFinished(call, outcome: outcome, calledAt: now)
+            self.toolFinished(call, outcome: outcome, calledAt: now, turn: turn)
             self.releaseResponses()
             self.updateState()
         }
@@ -980,10 +993,14 @@ final class VoiceSession: ObservableObject {
         commitUser()
         lastActivityAt = now
         handedOver = (words, now, false)
+        let turn = developerLog?.newestTurn
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let outcome = await self.tools.handOver(words, eyesFree: self.eyesFree)
-            self.developerLog?.handedOver(words, waited: now.timeIntervalSince(last), status: outcome.response["status"]?.stringValue ?? "")
+            let outcome = await self.tools.handOver(words, eyesFree: self.eyesFree, turn: turn)
+            self.developerLog?.handedOver(
+                words, waited: now.timeIntervalSince(last), status: outcome.response["status"]?.stringValue ?? "",
+                in: turn, at: now, startedRun: outcome.effect == .handOffStarted
+            )
             guard !self.state.isOver else { return }
             let shown = outcome.response["shown"]?.stringValue ?? ""
             let hasStarted = outcome.effect == .handOffStarted
@@ -992,7 +1009,7 @@ final class VoiceSession: ObservableObject {
             #endif
             guard hasStarted || outcome.response["routed"] != nil else {
                 self.handedOver = nil
-                self.brief(VoiceToolBridge.handOffBriefing(.failed(shown), request: words))
+                self.brief(VoiceToolBridge.handOffBriefing(.failed(shown), request: words, turn: turn))
                 return
             }
             let note = "[WukongMind: you did not react when the user said \"\(words)\", so the app "
@@ -1006,7 +1023,7 @@ final class VoiceSession: ObservableObject {
             }
             // Nothing watches a browser action: how it went is told now.
             if !hasStarted {
-                self.brief(VoiceBriefing(kind: .context, facts: outcome.response, scheduling: outcome.scheduling, spokenText: nil))
+                self.brief(VoiceBriefing(kind: .context, facts: outcome.response, scheduling: outcome.scheduling, turn: turn))
             }
             self.updateState()
         }
@@ -1031,7 +1048,7 @@ final class VoiceSession: ObservableObject {
         unanswered = UnansweredSpeech()
     }
 
-    private func toolFinished(_ call: GeminiLive.FunctionCall, outcome: VoiceToolOutcome, calledAt: Date) {
+    private func toolFinished(_ call: GeminiLive.FunctionCall, outcome: VoiceToolOutcome, calledAt: Date, turn: UUID?) {
         developerLog?.finished(call, outcome: outcome)
         #if DEBUG
         debugToolEvents.append(DebugToolEvent(
@@ -1043,7 +1060,7 @@ final class VoiceSession: ObservableObject {
         if call.name == "read_aloud", outcome.response["status"] == "started" { readAloudStartedAt = clock.now }
         switch outcome.effect {
         case .handOffStarted:
-            acknowledgementWatch = lastUserSpeechAt.map { min($0, calledAt) } ?? calledAt
+            acknowledgementWatch = (lastUserSpeechAt.map { min($0, calledAt) } ?? calledAt, turn)
         case .end:
             endRequestedAt = clock.now
         case .none:
@@ -1114,9 +1131,9 @@ final class VoiceSession: ObservableObject {
         if scheduling != .silent {
             // A reply owed for longer keeps its time, or a dead connection would be noticed later.
             if awaitingReplySince == nil { awaitingReplySince = clock.now }
-            briefedAt = clock.now
+            briefed(about: briefing.turn, isRepeat: briefing.isRepeat)
             if let text = briefing.spokenText, !text.isEmpty {
-                unspokenWatch = (clock.now, text)
+                unspokenWatch = (clock.now, text, briefing.turn)
                 unspokenBriefing = briefing
             }
         }
@@ -1267,6 +1284,7 @@ final class VoiceSession: ObservableObject {
         let spoken = (suppressingModelTurn ? lastModelText : modelTurnText).trimmingCharacters(in: .whitespacesAndNewlines)
         let call = turnCallAt
         var at = [modelTurnAt, call].compactMap { $0 }.min() ?? Date()
+        if modelTurnAt != nil { developerLog?.modelEnded(spoken) }
         modelTurnAt = nil
         turnCallAt = nil
         guard !spoken.isEmpty else { return }
@@ -1307,6 +1325,7 @@ final class VoiceSession: ObservableObject {
         groundIfNeeded(text)
         userTookATurn = true
         send(.text(text))
+        developerLog?.heardWords()
         awaitingReplySince = now
         updateState()
     }
@@ -1463,14 +1482,14 @@ final class VoiceSession: ObservableObject {
 
         if !isConfirming, !briefingQueue.isEmpty { flushBriefings() }
         // Watchdog: a hand-off started, the model said nothing.
-        if !isConfirming, let since = acknowledgementWatch, now.timeIntervalSince(since) >= timing.acknowledgementGrace {
-            if let spoke = lastModelOutputAt, spoke >= since {
+        if !isConfirming, let watch = acknowledgementWatch, now.timeIntervalSince(watch.since) >= timing.acknowledgementGrace {
+            if let spoke = lastModelOutputAt, spoke >= watch.since {
                 acknowledgementWatch = nil
             } else if !isSpeaking, !gateOpen {
                 acknowledgementWatch = nil
                 send(.content(VoiceWatchdog.acknowledgementPrompt, turnComplete: true))
                 awaitingReplySince = now
-                briefedAt = now
+                briefed(about: watch.turn)
             }
         }
         // Watchdog: a result the model hasn't voiced.
@@ -1481,7 +1500,7 @@ final class VoiceSession: ObservableObject {
                 unspokenWatch = nil
                 send(.content(VoiceWatchdog.unspokenPrompt(watch.text), turnComplete: true))
                 if awaitingReplySince == nil { awaitingReplySince = now }
-                briefedAt = now
+                briefed(about: watch.turn)
             }
         }
 

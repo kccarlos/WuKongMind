@@ -25,7 +25,7 @@ extension AgentHandOff {
         let hasStarted = start(correction.meant, corrects: true) == nil
         guard let live else { return hasStarted }
         let told = forVoice(correction)
-        if hasStarted { live.tools.watchCorrectedHandOff(told.meant) }
+        if hasStarted { live.tools.watchCorrectedHandOff(told.meant, turn: live.developerLog?.turnOfMessage[id]) }
         // A refused hand-off (the run limit) is voice's to explain.
         live.correct(told, agentHasIt: hasStarted)
         return true
@@ -78,7 +78,9 @@ extension AppModel: VoiceNavigator {
     func correctSpoken(_ id: UUID, to text: String) -> Bool {
         // The sentence may have been the yes itself: what is about to be sent waits for a new answer.
         confirmationsInterrupted()
-        return agentHandOff.correctSpoken(id, to: text, in: browserAgent, live: voice.isActive ? voice.session : nil)
+        let isCorrected = agentHandOff.correctSpoken(id, to: text, in: browserAgent, live: voice.isActive ? voice.session : nil)
+        if isCorrected { voiceLog.corrected(id, to: text) }
+        return isCorrected
     }
 
     var handOffWaitingCard: HandOffWaitingCard? {
@@ -318,6 +320,7 @@ extension AppModel: VoiceNavigator {
             voiceLog.isRecording = settings.agentDeveloperMode
             voiceLog.secrets = { [weak self] in self?.browserAgentRuntimeConfig.redactedSecrets ?? [] }
             voiceLog.chat = { [weak self] in self?.tabs.currentTab.conversationID }
+            followTurns(clock: clock, voiceModel: configuration.model)
             session.developerLog = voiceLog
             session.secrets = voiceLog.secrets
             session.tools.registryBuilder = { [weak self] browse in
@@ -329,7 +332,10 @@ extension AppModel: VoiceNavigator {
             }
             attachChat(to: session, goingOnWith: previous?.chat)
             // Voice turns join the one conversation (design-one-loop.md "Voice").
-            session.onTranscript = { [weak self] role, text, date in self?.browserAgent.appendVoiceTurn(role, text: text, at: date) }
+            session.onTranscript = { [weak self] role, text, date in
+                guard let self, let message = self.browserAgent.appendVoiceTurn(role, text: text, at: date), role == .voiceUser else { return }
+                self.voiceLog.finishedWords(text, message: message)
+            }
             let subscription = pageChanges.sink { [weak session] page in session?.pageChanged(page) }
             voicePageSubscription = subscription
             // The topic brief wants the post count and the solution.

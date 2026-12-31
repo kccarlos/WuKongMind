@@ -3980,6 +3980,23 @@
         }
       }
     },
+    "App" : {
+      "comment" : "A voice turn that went wrong: the app itself made this call, not the voice model",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App"
+          }
+        }
+      }
+    },
     "App language (%@)" : {
       "comment" : "Reading language option; the placeholder is the app's language name",
       "localizations" : {
@@ -6192,6 +6209,23 @@
         }
       }
     },
+    "Delete all turns that went wrong?" : {
+      "comment" : "Question before all kept voice turns are deleted",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除所有出错的对话吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除所有出錯的對話嗎？"
+          }
+        }
+      }
+    },
     "Delete items" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7145,6 +7179,23 @@
         }
       }
     },
+    "Nothing was done." : {
+      "comment" : "A voice turn that went wrong: no tool was called",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "什么也没做。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "什麼也沒做。"
+          }
+        }
+      }
+    },
     "On %@, delete %@: %@" : {
       "comment" : "Read out before the user agrees to a deletion by voice. Placeholders: website, what is deleted, its whole text",
       "localizations" : {
@@ -7939,6 +7990,40 @@
         }
       }
     },
+    "What was done" : {
+      "comment" : "A voice turn that went wrong: section with the tool calls and the Agent's steps",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "做了什么"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "做了什麼"
+          }
+        }
+      }
+    },
+    "What went wrong" : {
+      "comment" : "A voice turn that went wrong: label of the choice of a cause",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "哪里不对"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "哪裡不對"
+          }
+        }
+      }
+    },
     "You typed" : {
       "comment" : "Voice model log: kind of entry",
       "localizations" : {
@@ -8301,6 +8386,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "能用你的金鑰進行語音對話的模型，已向 Google 逐一確認。變更從下次對話起生效。"
+          }
+        }
+      }
+    },
+    "The newest %lld are kept, on this device only. Saved keys and what looks like a password or code are left out." : {
+      "comment" : "Settings › Voice › Turns that went wrong, below the list; the placeholder is a number",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The newest %lld are kept, on this device only. Saved keys and what looks like a password or code are left out."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The newest %lld are kept, on this device only. Saved keys and what looks like a password or code are left out."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "只保留最近 %lld 次，仅存于本设备。已保存的密钥以及看起来像密码或验证码的内容不会写入。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "只保留最近 %lld 次，僅存於此裝置。已儲存的金鑰以及看起來像密碼或驗證碼的內容不會寫入。"
+                }
+              }
+            }
           }
         }
       }
@@ -8925,6 +9057,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除所有書籤"
+          }
+        }
+      }
+    },
+    "Delete all" : {
+      "comment" : "Settings › Voice › Turns that went wrong: button",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部刪除"
           }
         }
       }
@@ -11084,6 +11233,57 @@
         }
       }
     },
+    "Did nothing" : {
+      "comment" : "Why a voice turn went wrong",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有反应"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有反應"
+          }
+        }
+      }
+    },
+    "Did the wrong thing" : {
+      "comment" : "Why a voice turn went wrong",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "做错了事"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "做錯了事"
+          }
+        }
+      }
+    },
+    "Didn’t stop" : {
+      "comment" : "Why a voice turn went wrong: it went on when it should have stopped",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有停下"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有停下"
+          }
+        }
+      }
+    },
     "Disable" : {
       "comment" : "Script card button to turn off this saved userscript",
       "localizations" : {
@@ -11253,7 +11453,7 @@
       }
     },
     "Done" : {
-      "comment" : "Closes the audit log sheet\nCloses the full-size screenshot sheet\nFirst-run step 3: close the first run\nKeyboard toolbar button to dismiss the code keyboard",
+      "comment" : "A voice turn that went wrong: time until the work ended\nCloses the audit log sheet\nCloses the full-size screenshot sheet\nFirst-run step 3: close the first run\nKeyboard toolbar button to dismiss the code keyboard",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -12264,6 +12464,23 @@
         }
       }
     },
+    "First sound" : {
+      "comment" : "A voice turn that went wrong: time until voice began to answer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始出声"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始出聲"
+          }
+        }
+      }
+    },
     "First time only: swipe the row of apps to the end, tap **More**, turn on **WukongMind** and add it to Favorites." : {
       "localizations" : {
         "zh-Hans" : {
@@ -12276,6 +12493,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "僅首次需要：將 App 列滑到最後，點一下**更多**，開啟 **WukongMind** 並加入「個人收藏」。"
+          }
+        }
+      }
+    },
+    "First tool call" : {
+      "comment" : "A voice turn that went wrong: time until something was started",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次调用工具"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次呼叫工具"
           }
         }
       }
@@ -13799,7 +14033,7 @@
       }
     },
     "Kept" : {
-      "comment" : "Badge: the user chose to keep this summary (not cleared automatically)",
+      "comment" : "Badge: the user chose to keep this summary (not cleared automatically)\nDeveloper mode, under a spoken sentence: this turn was kept as one that went wrong",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -14947,6 +15181,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "收合結果"
+          }
+        }
+      }
+    },
+    "Misheard" : {
+      "comment" : "Why a voice turn went wrong",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听错了"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聽錯了"
           }
         }
       }
@@ -16150,6 +16401,23 @@
         }
       }
     },
+    "Not chosen" : {
+      "comment" : "A voice turn that went wrong: no cause was chosen yet",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未选择"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未選擇"
+          }
+        }
+      }
+    },
     "Not constant" : {
       "comment" : "Verification step 6",
       "localizations" : {
@@ -16379,6 +16647,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未同步"
+          }
+        }
+      }
+    },
+    "Note" : {
+      "comment" : "A voice turn that went wrong: field for the user's own words",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备注"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "備註"
           }
         }
       }
@@ -17527,6 +17812,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "或切換到已就緒的模型"
+          }
+        }
+      }
+    },
+    "Other" : {
+      "comment" : "Why a voice turn went wrong: another reason",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他"
           }
         }
       }
@@ -24699,6 +25001,23 @@
         }
       }
     },
+    "Tap “This went wrong” under something you said to keep that turn here." : {
+      "comment" : "Settings › Voice › Turns that went wrong, when there are none; the quoted words are the button",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你说的话下面点“这次不对”，那次对话就会保存在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你說的話下面點「這次不對」，那次對話就會保存在這裡。"
+          }
+        }
+      }
+    },
     "Tapped links stay in WukongMind instead of jumping to the site’s app. Pages that ask to open an app show a prompt first." : {
       "localizations" : {
         "zh-Hans" : {
@@ -26031,6 +26350,23 @@
         }
       }
     },
+    "This went wrong" : {
+      "comment" : "Developer mode: button under a spoken sentence; keeps the turn in Settings › Voice › Turns that went wrong",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这次不对"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這次不對"
+          }
+        }
+      }
+    },
     "Thread sanity" : {
       "comment" : "Verification step 4",
       "localizations" : {
@@ -26077,6 +26413,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "透過 iCloud 鑰匙圈同步，只需貼上一次金鑰，所有裝置都能使用。在 App 中刪除金鑰也會在你的其他裝置上刪除。"
+          }
+        }
+      }
+    },
+    "Time" : {
+      "comment" : "A voice turn that went wrong: when it was",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "时间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "時間"
+          }
+        }
+      }
+    },
+    "Time after your last word" : {
+      "comment" : "A voice turn that went wrong: section with durations",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你说完后的用时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你說完後的用時"
           }
         }
       }
@@ -26293,6 +26663,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "內容太長，無法一次處理；正在分成更小的部分重試…"
+          }
+        }
+      }
+    },
+    "Too slow" : {
+      "comment" : "Why a voice turn went wrong",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "太慢"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "太慢"
           }
         }
       }
@@ -26836,6 +27223,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "一次關閉所有指令碼。共 %1$lld 個指令碼，%2$lld 個已開啟。"
+          }
+        }
+      }
+    },
+    "Turns that went wrong" : {
+      "comment" : "Developer mode, Settings › Voice: the voice turns the user marked with “This went wrong”",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出错的对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出錯的對話"
           }
         }
       }
@@ -28327,6 +28731,23 @@
         }
       }
     },
+    "Voice turn" : {
+      "comment" : "Title of the page about one kept voice turn",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語音對話"
+          }
+        }
+      }
+    },
     "Waited for page" : {
       "localizations" : {
         "zh-Hans" : {
@@ -28423,6 +28844,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已追蹤"
+          }
+        }
+      }
+    },
+    "Web page" : {
+      "comment" : "A voice turn that went wrong: the page that was open",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網頁"
           }
         }
       }
@@ -29012,6 +29450,23 @@
         }
       }
     },
+    "Wrong answer" : {
+      "comment" : "Why a voice turn went wrong",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答错误"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答錯誤"
+          }
+        }
+      }
+    },
     "Wrote file" : {
       "localizations" : {
         "zh-Hans" : {
@@ -29175,6 +29630,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "You meant" : {
+      "comment" : "A voice turn that went wrong: what the user corrected the sentence to",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的意思是"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的意思是"
           }
         }
       }

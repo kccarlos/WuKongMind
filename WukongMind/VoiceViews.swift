@@ -237,6 +237,8 @@ struct SettingsVoicePage: View {
                 Text("Automatic reads pages aloud while headphones are connected; otherwise the voice points at the screen. Voice names and styles are Google’s.")
             }
 
+            if app.settings.agentDeveloperMode { VoiceMissesSection(app: app) }
+
             if let engine = voice.audioEngine {
                 Section {
                     VoiceHealthRows(engine: engine)

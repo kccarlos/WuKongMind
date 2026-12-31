@@ -321,6 +321,10 @@ struct VoiceBriefing: Equatable {
     var scheduling: GeminiLive.Scheduling
     /// Text to re-send as a turn if the model doesn't voice it in time.
     var spokenText: String?
+    /// The user's turn whose work it is about, for the developer log; nil when that is not known.
+    var turn: UUID?
+    /// Sent once more after a reconnect.
+    var isRepeat = false
 }
 
 /// Runs the voice session's tools through the registry (`.voice` tools),
@@ -373,8 +377,8 @@ final class VoiceToolBridge {
         return declarations
     }
 
-    func handle(_ call: GeminiLive.FunctionCall, eyesFree: Bool) async -> VoiceToolOutcome {
-        var outcome = await perform(call, eyesFree: eyesFree)
+    func handle(_ call: GeminiLive.FunctionCall, eyesFree: Bool, turn: UUID? = nil) async -> VoiceToolOutcome {
+        var outcome = await perform(call, eyesFree: eyesFree, turn: turn)
         guard let status = outcome.response["status"]?.stringValue, ["unavailable", "notFound", "failed"].contains(status) else {
             failedCall = nil
             return outcome
@@ -387,7 +391,7 @@ final class VoiceToolBridge {
         return outcome
     }
 
-    private func perform(_ call: GeminiLive.FunctionCall, eyesFree: Bool) async -> VoiceToolOutcome {
+    private func perform(_ call: GeminiLive.FunctionCall, eyesFree: Bool, turn: UUID?) async -> VoiceToolOutcome {
         if let declaredNames, !declaredNames.contains(call.name) {
             return refusal("There is no tool called \(call.name).")
         }
@@ -405,7 +409,7 @@ final class VoiceToolBridge {
                 )
             case .handOffToAgent:
                 guard let navigator else { return refusal("The browser isn't available.") }
-                return await handOff(call.args, navigator: navigator, eyesFree: eyesFree)
+                return await handOff(call.args, navigator: navigator, eyesFree: eyesFree, turn: turn)
             }
         }
         guard let navigator else { return refusal("The browser isn't available.") }
@@ -520,7 +524,7 @@ final class VoiceToolBridge {
 
     // MARK: Hand-off
 
-    private func handOff(_ args: [String: JSONValue], navigator: VoiceNavigator, eyesFree: Bool) async -> VoiceToolOutcome {
+    private func handOff(_ args: [String: JSONValue], navigator: VoiceNavigator, eyesFree: Bool, turn: UUID?) async -> VoiceToolOutcome {
         if args["action"]?.stringValue == "cancel" {
             // A run that just ended still briefs its answer.
             guard let done = navigator.cancelHandOff() else { return refusal("No hand-off is running, so nothing was cancelled.") }
@@ -551,7 +555,7 @@ final class VoiceToolBridge {
         if let reason = navigator.startHandOff(request) {
             return refusal(reason)
         }
-        watchHandOff(request, navigator: navigator)
+        watchHandOff(request, navigator: navigator, turn: turn)
         return VoiceToolOutcome(
             response: [
                 "status": "started",
@@ -564,9 +568,9 @@ final class VoiceToolBridge {
     }
 
     /// The voice model left these words of the user unanswered, so the app hands them off itself.
-    func handOver(_ words: String, eyesFree: Bool) async -> VoiceToolOutcome {
+    func handOver(_ words: String, eyesFree: Bool, turn: UUID? = nil) async -> VoiceToolOutcome {
         guard let navigator else { return refusal("The browser isn't available.") }
-        return await handOff(["request": .string(words)], navigator: navigator, eyesFree: eyesFree)
+        return await handOff(["request": .string(words)], navigator: navigator, eyesFree: eyesFree, turn: turn)
     }
 
     static let waitingCardMessage = """
@@ -578,7 +582,7 @@ final class VoiceToolBridge {
 
     /// Watches one hand-off at a time: progress goes out silently, a card
     /// waiting for the user once, WHEN_IDLE, and so does the end. A newer hand-off drops the older one's briefing.
-    private func watchHandOff(_ request: String, navigator: VoiceNavigator) {
+    private func watchHandOff(_ request: String, navigator: VoiceNavigator, turn: UUID?) {
         handOffTask?.cancel()
         handOffSequence += 1
         let sequence = handOffSequence
@@ -594,7 +598,7 @@ final class VoiceToolBridge {
                     self.onBriefing?(VoiceBriefing(
                         kind: .handOffProgress,
                         facts: ["status": "waiting for the user", "request": .string(request), "asked": .string(card.asks), "message": .string(Self.waitingCardMessage)],
-                        scheduling: .whenIdle
+                        scheduling: .whenIdle, turn: turn
                     ))
                 }
                 announcedCard = card?.id
@@ -603,7 +607,7 @@ final class VoiceToolBridge {
                 self.onBriefing?(VoiceBriefing(
                     kind: .handOffProgress,
                     facts: ["request": .string(request), "step": .string(step), "message": "Progress only, not done yet; say nothing unless the user asks how it's going."],
-                    scheduling: .silent
+                    scheduling: .silent, turn: turn
                 ))
             }
         }
@@ -613,16 +617,16 @@ final class VoiceToolBridge {
             let outcome = await navigator.handOffOutcome()
             guard let self, self.handOffSequence == sequence, !Task.isCancelled else { return }
             self.handOffTask = nil
-            self.onBriefing?(Self.handOffBriefing(outcome, request: request))
+            self.onBriefing?(Self.handOffBriefing(outcome, request: request, turn: turn))
         }
     }
 
     /// The app itself handed off the sentence the user corrected; its answer is briefed like any other.
-    func watchCorrectedHandOff(_ request: String) {
-        if let navigator { watchHandOff(request, navigator: navigator) }
+    func watchCorrectedHandOff(_ request: String, turn: UUID?) {
+        if let navigator { watchHandOff(request, navigator: navigator, turn: turn) }
     }
 
-    static func handOffBriefing(_ outcome: VoiceHandOffOutcome, request: String) -> VoiceBriefing {
+    static func handOffBriefing(_ outcome: VoiceHandOffOutcome, request: String, turn: UUID? = nil) -> VoiceBriefing {
         switch outcome {
         case .answered(let text):
             let answer = VoiceText.spokenAnswer(text)
@@ -632,12 +636,12 @@ final class VoiceToolBridge {
                 "answer": .string(answer),
                 "message": "The Agent you handed this to has answered. Open straight with the answer: restate it in about two sentences in the user's language, and say the full answer and its sources are in the panel. Say the exact date when the Agent worked one out from the user's words. If it needs something from the user, end with that as a direct question naming each choice. Don't read it out."
             ])
-            return VoiceBriefing(kind: .handOffAnswer, facts: facts, scheduling: .whenIdle, spokenText: facts["answer"]?.stringValue)
+            return VoiceBriefing(kind: .handOffAnswer, facts: facts, scheduling: .whenIdle, spokenText: facts["answer"]?.stringValue, turn: turn)
         case .cancelled:
             return VoiceBriefing(
                 kind: .handOffEnded,
                 facts: ["status": "cancelled", "request": .string(request), "message": "The Agent's run stopped. Say nothing unless the user asks."],
-                scheduling: .silent
+                scheduling: .silent, turn: turn
             )
         case .failed(let reason):
             return VoiceBriefing(
@@ -645,7 +649,7 @@ final class VoiceToolBridge {
                 facts: ["status": "failed", "request": .string(request), "shown": .string(reason),
                         "message": "The Agent couldn't finish. Tell the user in a few words; don't hand it off again unless they ask."],
                 scheduling: .whenIdle,
-                spokenText: reason
+                spokenText: reason, turn: turn
             )
         }
     }

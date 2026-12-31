@@ -11,8 +11,9 @@ import Observation
 @MainActor
 @Observable
 final class VoiceDeveloperLog {
-    static let entryLimit = 500
-    static let conversationLimit = 2
+    /// Over all conversations. The oldest entries go first, and with a turn's first entry the turn (`Turn`).
+    static let entryLimit = 5_000
+    static let conversationLimit = 20
 
     /// Off: nothing is recorded, and what was recorded goes.
     @ObservationIgnored var isRecording = false {
@@ -20,12 +21,46 @@ final class VoiceDeveloperLog {
             guard !isRecording, !conversations.isEmpty else { return }
             conversations = []
             current = nil
+            turnOfMessage = [:]
+            speaking = nil
+            subject = nil
+            opening = nil
         }
     }
     /// The user's saved keys.
     @ObservationIgnored var secrets: () -> [String] = { [] }
     /// The conversation of the chat in front, where a tool call's row belongs.
     @ObservationIgnored var chat: () -> UUID? = { nil }
+    /// The session's clock.
+    @ObservationIgnored var now: () -> Date = { Date() }
+    /// The page and the models when the user begins to speak.
+    @ObservationIgnored var scene: () -> Scene = { Scene() }
+    /// The newest run voice handed to the Agent.
+    @ObservationIgnored var newestRun: () -> BrowserAgentRun? = { nil }
+    /// Something was added to a turn.
+    @ObservationIgnored var onTurnChanged: (UUID) -> Void = { _ in }
+
+    /// The turns that are still whole, by the user's sentence in the chat.
+    private(set) var turnOfMessage: [UUID: UUID] = [:]
+    /// The model's turn under way.
+    @ObservationIgnored private var speaking: Speaking?
+    /// What the app asked the model to tell the user next; its turn is nil when that is not known.
+    @ObservationIgnored private var subject: Subject?
+    /// What the model got on this connection, while nothing there asked for a reply yet. Nil from its first turn on.
+    @ObservationIgnored private var opening: Opening?
+
+    private struct Subject { var turn: UUID? }
+    private enum Opening { case nothing, speech }
+    private struct Speaking {
+        /// The user's newest turn when it began, and whether that had got no reaction yet.
+        var newest: UUID?
+        var newestWaits: Bool
+        var subject: Subject?
+        /// Soon after the app asked.
+        var isBriefing: Bool
+        var soundAt: Date?
+        var isCut = false
+    }
 
     /// Oldest first.
     private(set) var conversations: [Conversation] = []
@@ -46,6 +81,7 @@ final class VoiceDeveloperLog {
         fileprivate(set) var dropped = 0
         /// The entry that the next words of the user, or of the model, belong to.
         @ObservationIgnored fileprivate var growing: [Entry.Kind: UUID] = [:]
+        @ObservationIgnored fileprivate(set) var turns: [Turn] = []
 
         fileprivate init(chat: UUID?) { self.chat = chat }
     }
@@ -95,6 +131,8 @@ final class VoiceDeveloperLog {
         let chat: UUID?
         let name: String
         let arguments: [Field]
+        /// The same as JSON.
+        let input: [String: JSONValue]
         let heldBack: HeldBack?
         fileprivate let callID: String
         fileprivate(set) var result: [Field] = []
@@ -113,17 +151,57 @@ final class VoiceDeveloperLog {
         }
     }
 
+    struct Scene: Equatable {
+        var url = ""
+        var title = ""
+        var voiceModel = ""
+        var agentModel = ""
+    }
+
+    /// One sentence of the user and what came of it, until their next one. Times by the session's clock.
+    struct Turn: Identifiable {
+        struct HandOver { var request: String; var status: String; var milliseconds: Int }
+
+        let id = UUID()
+        let at = Date()
+        let scene: Scene
+        /// The log's entry it starts with.
+        fileprivate let firstEntry: UUID?
+        /// The sentence in the chat; nil while it is being said.
+        fileprivate(set) var message: UUID?
+        fileprivate(set) var heard = ""
+        fileprivate(set) var meant: String?
+        fileprivate(set) var said: [String] = []
+        fileprivate(set) var calls: [UUID] = []
+        fileprivate(set) var handOvers: [HandOver] = []
+        /// The Agent's runs it started, as they were last seen.
+        fileprivate(set) var runs: [BrowserAgentRun] = []
+        fileprivate(set) var lastWordAt: Date?
+        fileprivate(set) var firstSoundAt: Date?
+        fileprivate(set) var firstCallAt: Date?
+        fileprivate(set) var doneAt: Date?
+        /// The model spoke before the last word came in: when it answered is not known.
+        fileprivate var soundCameEarly = false
+    }
+
     func conversation(_ id: UUID) -> Conversation? { conversations.first { $0.id == id } }
 
     // MARK: Recording
 
     /// A new voice session starts.
-    func begin() { current = nil }
+    func begin() {
+        current = nil
+        speaking = nil
+        subject = nil
+        opening = nil
+    }
 
     func sent(_ message: GeminiLive.ClientMessage) {
         guard isRecording else { return }
         switch message {
-        case .audio, .audioStreamEnd:
+        case .audio:
+            if opening != nil { opening = .speech }
+        case .audioStreamEnd:
             break
         case .setup(let setup):
             let conversation = conversation()
@@ -132,10 +210,14 @@ final class VoiceDeveloperLog {
             kept.vocabulary = cleaned(vocabulary: kept.vocabulary)
             conversation.setup = kept
             conversation.growing = [:]
+            subject = nil
+            opening = .nothing
             add(setup.sessionResumption.handle != nil ? .resumed : isFirst ? .connected : .restarted, "")
         case .text(let text):
+            opening = nil
             add(.typed, text)
         case .content(let text, let asksForReply):
+            if asksForReply { opening = nil }
             for note in Self.notes(in: text, asksForReply: asksForReply) { add(note.kind, note.text) }
         case .toolResponse(let responses):
             for response in responses {
@@ -161,7 +243,10 @@ final class VoiceDeveloperLog {
     /// Called for every frame of audio too: those change nothing here.
     func received(_ message: GeminiLive.ServerMessage) {
         guard isRecording else { return }
-        if message.interrupted { current?.growing[.said] = nil }
+        if message.interrupted {
+            current?.growing[.said] = nil
+            speaking?.isCut = true
+        }
         if let heard = message.inputTranscription { append(heard.text, to: .heard) }
         if let said = message.outputTranscription { append(said.text, to: .said) }
         for id in message.cancelledCalls { lose(.cancelled) { $0.callID == id } }
@@ -173,11 +258,15 @@ final class VoiceDeveloperLog {
         let conversation = conversation()
         conversation.growing = [:]
         let row = Call(
-            conversation: conversation.id, chat: chat(), name: call.name, arguments: filtered(call.args),
+            conversation: conversation.id, chat: chat(), name: call.name, arguments: filtered(call.args), input: VoiceMiss.cleaned(call.args, secrets: secrets()),
             heldBack: heldBack, callID: call.id
         )
         conversation.calls.append(row)
         add(.toolCall, text(call.name, row.arguments), call: row.id)
+        change(conversation.turns.last?.id) {
+            $0.calls.append(row.id)
+            $0.firstCallAt = $0.firstCallAt ?? now()
+        }
     }
 
     func finished(_ call: GeminiLive.FunctionCall, outcome: VoiceToolOutcome) {
@@ -190,13 +279,165 @@ final class VoiceDeveloperLog {
         row.result = filtered(outcome.response)
         row.startedRun = outcome.effect == .handOffStarted
         current.calls[index] = row
+        change(current.turns.last { $0.calls.contains(row.id) }?.id) { work(on: &$0, startedRun: row.startedRun) }
     }
 
     /// The voice model did nothing for the user's words, so the app handed them to the Agent.
-    func handedOver(_ words: String, waited: TimeInterval, status: String) {
+    func handedOver(_ words: String, waited: TimeInterval, status: String, in turn: UUID? = nil, at start: Date? = nil, startedRun: Bool = false) {
         guard isRecording else { return }
         conversation().growing = [:]
         add(.handedOver, "status: \(status)\nrequest: \(words)\nwaited: \(Int((waited * 1000).rounded())) ms")
+        change(turn) {
+            let start = start ?? now()
+            $0.handOvers.append(.init(request: words, status: status, milliseconds: Self.milliseconds(from: start, to: now())))
+            $0.firstCallAt = $0.firstCallAt ?? start
+            work(on: &$0, startedRun: startedRun)
+        }
+    }
+
+    // MARK: Turns
+
+    /// Words of the user came in. The first ones start a turn.
+    func heardWords() {
+        guard isRecording else { return }
+        opening = nil
+        let conversation = conversation()
+        if conversation.turns.last.map({ $0.message != nil }) ?? true {
+            conversation.turns.append(Turn(scene: scene(), firstEntry: conversation.growing[.heard] ?? conversation.entries.last?.id))
+        }
+        conversation.turns[conversation.turns.count - 1].lastWordAt = now()
+    }
+
+    /// The user's words became a sentence in the chat.
+    func finishedWords(_ text: String, message: UUID) {
+        guard isRecording, let current, let turn = current.turns.last, turn.message == nil else { return }
+        turnOfMessage[message] = turn.id
+        change(turn.id) {
+            $0.message = message
+            $0.heard = text
+        }
+    }
+
+    /// The app asked the model to tell the user about the work of `turn`. `isAlone`: nothing else is still to be told.
+    func briefed(about turn: UUID?, isAlone: Bool, isRepeat: Bool) {
+        guard isRecording else { return }
+        if let subject, !isAlone, subject.turn != turn { self.subject = Subject() } else { subject = Subject(turn: turn) }
+        // After a reconnect the model greets before it comes back to what it had not said.
+        if !isRepeat { opening = nil }
+    }
+
+    /// The model begins a turn. A greeting after connecting answers nothing, so it belongs to no turn of the user.
+    func modelBegan(isBriefing: Bool, isUserSpeaking: Bool) {
+        guard isRecording else { return }
+        let isGreeting = opening == .nothing || opening == .speech && isUserSpeaking
+        opening = nil
+        guard !isGreeting else { return }
+        let newest = current?.turns.last
+        speaking = Speaking(
+            newest: newest?.id, newestWaits: newest.map { $0.said.isEmpty && $0.calls.isEmpty && $0.handOvers.isEmpty } ?? false,
+            subject: subject, isBriefing: isBriefing
+        )
+        subject = nil
+    }
+
+    /// Its sound goes to the speaker.
+    func sounded() {
+        if speaking?.soundAt == nil { speaking?.soundAt = now() }
+    }
+
+    /// The model's turn is over. The words go to the turn they are about; to none when that is not known.
+    func modelEnded(_ said: String) {
+        guard let speaking else { return }
+        self.speaking = nil
+        change(turn(of: speaking)) {
+            if !said.isEmpty { $0.said.append(said) }
+            guard let soundAt = speaking.soundAt, $0.firstSoundAt == nil, !$0.soundCameEarly else { return }
+            if soundAt >= $0.lastWordAt ?? .distantFuture { $0.firstSoundAt = soundAt } else { $0.soundCameEarly = true }
+        }
+    }
+
+    private func turn(of speaking: Speaking) -> UUID? {
+        // Words that came in late are what it answered, unless they cut it off.
+        let newest = speaking.isCut ? speaking.newest : current?.turns.last { $0.message != nil }?.id
+        guard let subject = speaking.subject, subject.turn != newest else { return newest }
+        guard speaking.newestWaits || newest != speaking.newest else { return subject.turn }
+        // The user has asked something since: soon after the briefing it can be either.
+        return speaking.isBriefing ? nil : newest
+    }
+
+    /// The Agent's run ended, maybe long after the conversation.
+    func runEnded(_ run: BrowserAgentRun) {
+        change(turns.last { $0.runs.contains { $0.id == run.id } }?.id) {
+            $0.runs = $0.runs.map { $0.id == run.id ? run : $0 }
+            // From the user's edit on, the time since they spoke says nothing.
+            if $0.meant == nil { $0.doneAt = now() }
+        }
+    }
+
+    /// The user edited the sentence; a new run may have started for it.
+    func corrected(_ message: UUID, to meant: String) {
+        change(turnOfMessage[message]) {
+            $0.meant = meant
+            if let run = newestRun(), run.startedAt >= $0.at, !$0.runs.contains(where: { $0.id == run.id }) { $0.runs.append(run) }
+        }
+    }
+
+    var newestTurn: UUID? { current?.turns.last?.id }
+
+    private var turns: [Turn] { conversations.flatMap(\.turns) }
+
+    private func change(_ id: UUID?, _ edit: (inout Turn) -> Void) {
+        for conversation in conversations {
+            guard let index = conversation.turns.firstIndex(where: { $0.id == id }) else { continue }
+            edit(&conversation.turns[index])
+            onTurnChanged(conversation.turns[index].id)
+        }
+    }
+
+    /// A call or a hand-over is through. When it started a run, the work ends with that.
+    private func work(on turn: inout Turn, startedRun: Bool) {
+        if startedRun, let run = newestRun() {
+            turn.runs.append(run)
+            turn.doneAt = run.state.isRunning ? nil : now()
+        } else if turn.meant == nil, !turn.runs.contains(where: \.state.isRunning) {
+            turn.doneAt = now()
+        }
+    }
+
+    private func forget(_ turns: [Turn]) {
+        let gone = Set(turns.compactMap(\.message))
+        if !gone.isEmpty { turnOfMessage = turnOfMessage.filter { !gone.contains($0.key) } }
+    }
+
+    static func milliseconds(from start: Date, to end: Date) -> Int { Int((end.timeIntervalSince(start) * 1000).rounded()) }
+
+    /// A turn as it is kept, without the saved keys and what looks like a secret; nil when the log no longer holds it whole.
+    func miss(_ id: UUID, run live: (UUID) -> BrowserAgentRun? = { _ in nil }) -> VoiceMiss? {
+        guard let conversation = conversations.first(where: { $0.turns.contains { $0.id == id } }),
+              let turn = conversation.turns.first(where: { $0.id == id }), turn.message != nil else { return nil }
+        let calls = conversation.calls.filter { turn.calls.contains($0.id) }.map { call in
+            VoiceMiss.Call(
+                name: call.name, arguments: call.input,
+                status: call.heldBack != nil ? "held_back" : call.finishedAt != nil ? call.status : call.loss != nil ? "no_result" : "running",
+                ms: call.duration.map { Int(($0 * 1000).rounded()) }, by: .voice
+            )
+        } + turn.handOvers.map {
+            VoiceMiss.Call(name: VoiceTool.handOffToAgent.rawValue, arguments: ["request": .string($0.request)], status: $0.status, ms: $0.milliseconds, by: .app)
+        }
+        let steps = turn.runs.flatMap { run in
+            (live(run.id) ?? run).toolCalls.map { VoiceMiss.Step(name: $0.toolName, status: $0.isRunning ? "running" : $0.isError ? "failed" : "done") }
+        }
+        func time(_ at: Date?) -> Int? {
+            guard let at, let from = turn.lastWordAt, at >= from else { return nil }
+            return Self.milliseconds(from: from, to: at)
+        }
+        return VoiceMiss(
+            id: turn.id, at: turn.at, build: VoiceMiss.currentBuild, device: VoiceMiss.currentDevice,
+            voiceModel: conversation.setup?.model ?? turn.scene.voiceModel, agentModel: turn.scene.agentModel,
+            page: .init(url: turn.scene.url, title: turn.scene.title), heard: turn.heard, meant: turn.meant,
+            said: turn.said.joined(separator: "\n"), calls: calls, agentSteps: steps,
+            timing: .init(firstSoundMs: time(turn.firstSoundAt), firstCallMs: time(turn.firstCallAt), doneMs: time(turn.doneAt))
+        ).cleaned(secrets: secrets())
     }
 
     /// Calls of a closed connection can't be answered any more.
@@ -211,7 +452,9 @@ final class VoiceDeveloperLog {
         if let current { return current }
         let new = Conversation(chat: chat())
         current = new
-        conversations = (conversations + [new]).suffix(Self.conversationLimit)
+        let all = conversations + [new]
+        all.dropLast(Self.conversationLimit).forEach { forget($0.turns) }
+        conversations = all.suffix(Self.conversationLimit)
         return new
     }
 
@@ -224,6 +467,12 @@ final class VoiceDeveloperLog {
             let entry = oldest.entries.removeFirst()
             oldest.dropped += 1
             if entry.kind == .toolCall { oldest.calls.removeAll { $0.id == entry.call } }
+            // Never half a turn.
+            let cut = oldest.turns.filter { $0.firstEntry == entry.id }
+            if !cut.isEmpty {
+                forget(cut)
+                oldest.turns.removeAll { $0.firstEntry == entry.id }
+            }
         }
     }
 
@@ -242,6 +491,8 @@ final class VoiceDeveloperLog {
         guard let current else { return }
         for index in current.calls.indices where current.calls[index].sentAt == nil && current.calls[index].loss == nil && matches(current.calls[index]) {
             current.calls[index].loss = loss
+            let id = current.calls[index].id
+            if let turn = current.turns.last(where: { $0.calls.contains(id) }) { onTurnChanged(turn.id) }
         }
     }
 
