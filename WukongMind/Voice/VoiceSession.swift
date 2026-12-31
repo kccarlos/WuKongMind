@@ -714,7 +714,9 @@ final class VoiceSession: ObservableObject {
     }
 
     private func resetTurn() {
+        developerLog?.microphone(isOpen: false)
         commitTranscripts()
+        developerLog?.forgetSpeech()
         modelSpeaking = false
         gateOpen = false
         sentAudioThisTurn = false
@@ -841,7 +843,7 @@ final class VoiceSession: ObservableObject {
             lastUserText = text
         }
         heardThisTurn = true
-        developerLog?.heardWords()
+        developerLog?.heardWords(text)
         let startsSentence = uncommittedUser.isEmpty
         if startsSentence { userTurnAt = Date() }
         uncommittedUser += text
@@ -1325,7 +1327,7 @@ final class VoiceSession: ObservableObject {
         groundIfNeeded(text)
         userTookATurn = true
         send(.text(text))
-        developerLog?.heardWords()
+        developerLog?.heardWords(text, isTyped: true)
         awaitingReplySince = now
         updateState()
     }
@@ -1378,6 +1380,7 @@ final class VoiceSession: ObservableObject {
     func microphoneFrame(_ pcm: Data) {
         guard !isMuted, gateOpen, !state.isOver else { return }
         if isConfirming, confirmation?.listens != true { return }
+        developerLog?.microphone(pcm)
         guard setupDone, state.isActive else {
             keepEarlySpeech(pcm)
             return
@@ -1413,6 +1416,7 @@ final class VoiceSession: ObservableObject {
         guard open != gateOpen else { return }
         if open { flushNotesBeforeUserTurn() }
         gateOpen = open
+        developerLog?.microphone(isOpen: open)
         noteTicket(orCard: true)
         confirmation?.handle(open ? .speechBegan : .speechEnded)
         let now = clock.now

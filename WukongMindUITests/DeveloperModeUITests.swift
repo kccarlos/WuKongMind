@@ -205,6 +205,8 @@ final class DeveloperModeUITests: DCUITestCase {
         let turn = app.buttons["voiceMiss"]
         XCTAssertTrue(waitForHittable(turn, timeout: 10), "The kept turn is not in the list.")
         XCTAssertTrue(turn.label.contains("Order the toffee"), turn.label)
+        let sound = app.switches["voiceMissesSound"]
+        XCTAssertEqual(sound.value as? String, "0", "Sound is kept only when the user switches it on.")
         captureIfRequested("mark-list")
         turn.tap()
 

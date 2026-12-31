@@ -31,8 +31,10 @@ extension AppModel {
             self.tabs.tabs.lazy.compactMap { $0.agentSession.runs.first { $0.id == id } }.first
         }) else { return false }
         let kept = voiceMisses.miss(id)
-        (miss.cause, miss.note, miss.audio) = (kept?.cause, kept?.note, kept?.audio)
-        return voiceMisses.put(miss)
+        (miss.cause, miss.note) = (kept?.cause, kept?.note)
+        // Words that came late can forbid a sound that was kept.
+        miss.audio = voiceLog.allowsSound(of: id) ? kept?.audio : nil
+        return voiceMisses.put(miss, sound: miss.audio == nil ? voiceLog.sound(of: id) : nil)
     }
 
     /// The user's own words about it; a saved key in them goes too.

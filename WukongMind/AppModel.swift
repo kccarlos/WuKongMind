@@ -3646,6 +3646,7 @@ final class AppModel: ObservableObject {
         if let role = needsProviderSetup, isProviderReady(for: role) { needsProviderSetup = nil }
         contentBlockingSettingsDidChange(from: old)
         voiceLog.isRecording = settings.agentDeveloperMode
+        voiceLog.holdsSound = settings.agentDeveloperMode && settings.keepsVoiceMissSound
         let currentLinkSettings = linkSettings
         for tab in tabs.tabs {
             tab.browser.linkSettings = currentLinkSettings
