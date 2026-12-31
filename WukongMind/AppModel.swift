@@ -287,6 +287,7 @@ final class AppModel: ObservableObject {
             || arguments.contains("-dc-store-tabs")
             || value("-dc-fixture-model") != nil
             || arguments.contains("-dc-no-provider")
+            || arguments.contains(VoiceBench.argument)
     }
     #endif
 

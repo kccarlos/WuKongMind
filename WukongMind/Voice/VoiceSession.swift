@@ -765,6 +765,9 @@ final class VoiceSession: ObservableObject {
             pendingResponses.removeAll { cancelled.contains($0.id) }
         }
         if message.turnComplete { turnCompleted() }
+        #if DEBUG
+        if message.turnComplete { (audio as? VoiceBenchAudio)?.turnOver() }
+        #endif
         updateState()
     }
 
@@ -867,6 +870,9 @@ final class VoiceSession: ObservableObject {
         if !turnIsBriefing { unanswered.modelSaid(text) }
         modelTurnText += text
         lastModelText = modelTurnText
+        #if DEBUG
+        (audio as? VoiceBenchAudio)?.said(text)
+        #endif
         if VoiceWatchdog.markupStart(in: modelTurnText) != nil {
             // Tool markup spoken as text: nothing ran. Cut it off.
             audio.flushPlayback()
@@ -981,6 +987,9 @@ final class VoiceSession: ObservableObject {
             guard !self.state.isOver else { return }
             let shown = outcome.response["shown"]?.stringValue ?? ""
             let hasStarted = outcome.effect == .handOffStarted
+            #if DEBUG
+            if hasStarted { (self.audio as? VoiceBenchAudio)?.handedOver(words) }
+            #endif
             guard hasStarted || outcome.response["routed"] != nil else {
                 self.handedOver = nil
                 self.brief(VoiceToolBridge.handOffBriefing(.failed(shown), request: words))

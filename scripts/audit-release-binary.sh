@@ -46,7 +46,7 @@ RUNTIME_IMPORTS=(_dlopen _method_setImplementation _method_exchangeImplementatio
 # Types and functions that exist only under `#if DEBUG`. A Release build that
 # kept its local symbols (xcodebuild's product, before the App Store strip)
 # must have none of them.
-DEBUG_SYMBOLS='AssistantDebug|OnboardingDebug|swizzleWebKitScreenTime|disableWebKitScreenTimeForTesting|TabAccessibilityDebugOverlay|VoiceDebug'
+DEBUG_SYMBOLS='AssistantDebug|OnboardingDebug|swizzleWebKitScreenTime|disableWebKitScreenTimeForTesting|TabAccessibilityDebugOverlay|VoiceDebug|VoiceBench'
 
 # Every "-dc-..." and "-ui-test-..." literal in the app and extension sources.
 DEBUG_ARGS=()

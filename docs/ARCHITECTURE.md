@@ -442,6 +442,7 @@ follow them. Search keeps its own UI.
 | `Voice/VoiceSettings.swift` | Voice settings, the voice list, minutes per day. |
 | `Voice/VoiceController.swift` | Starts and ends sessions for the UI: the microphone and the bar. |
 | `Voice/VoiceDebug.swift` | The typed-input switch and the scripted session for UI tests (`-dc-voice-fake`). |
+| `Voice/VoiceBench.swift`, `VoiceBenchAudio.swift` | Debug builds only: the voice bench measures the app (`-dc-voice-bench`). Commands and events over one socket on this Mac; the capture gate and the playback queue are the app's own, the audio hardware is missing. |
 | `Voice/VoiceDeveloperLog.swift`, `VoiceDeveloperViews.swift` | Developer mode for voice: every text sent to and received from the model and each tool call, in memory only; their rows in the chat and the sheet "What the voice model knows". `VoiceSession` feeds the log and never reads it. |
 | `VoiceBandViews.swift`, `Voice/VoiceBand.swift` | Voice around the address bar: the band, the light, the slide and the words above; and their rules as plain values. |
 | `Voice/VoiceBreath.swift` | How the band breathes and follows the voices (`VoiceBreath`, `VoicePulse`), and what a session means for the band and Wukong (`VoiceMood`). |
