@@ -212,6 +212,67 @@ final class BrowserTabsUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(guideHeading, timeout: 20, in: app), "Choosing a tab from the menu must switch to it.")
     }
 
+    /// Search in the overview: only matching cards, a clear "nothing found", a closed tab comes back from it; then the
+    /// address bar offers the other open tab.
+    func testSearchFindsOpenAndClosedTabsAndTheAddressBarSwitchesToATab() throws {
+        let server = LocalTabsUIFixture()
+        try server.start()
+        defer { server.stop() }
+        let app = launch(
+            ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-dc-open", server.guideURL,
+             "-dc-seed-open-tabs", "1", "-dc-drawer-first-run"],
+            orientation: isPhone ? .portrait : .landscapeLeft
+        )
+        let blankLink = app.webViews.links["Open Companion Schedule in New Tab"].firstMatch
+        XCTAssertTrue(waitForHittable(blankLink, timeout: Self.webKitLimit), "The new-tab link cannot be tapped.")
+        blankLink.tap()
+        let companionHeading = app.webViews.staticTexts["Companion Ferry Schedule"].firstMatch
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: Self.webKitLimit, in: app), "The link opened no new tab.")
+
+        tapTabsButton(in: app)
+        let guide = any(app, "tabOverviewCard-t1")
+        let companion = any(app, "tabOverviewCard-t2")
+        let search = app.buttons["tabOverviewSearch"].firstMatch
+        XCTAssertTrue(waitOrDump(search, timeout: 20, in: app), "The overview has no search button.")
+        XCTAssertTrue(waitForBarItem(search, timeout: 20), "The search button cannot be tapped.")
+        tapBarItem(search)
+        let field = app.textFields["tabSearchField"].firstMatch
+        XCTAssertTrue(waitOrDump(field, timeout: 20, in: app), "No search field.")
+        type("companion", into: field)
+        XCTAssertTrue(waitForGone(guide, timeout: 20), "A tab that does not match still shows.")
+        XCTAssertTrue(companion.exists, "The matching tab does not show.")
+        XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY : app.frame.maxY,
+                                 "The keyboard covers the field.")
+        field.typeText("zzz")
+        XCTAssertTrue(waitOrDump(app.staticTexts["No tabs found"].firstMatch, timeout: 20, in: app), "Nothing says that no tab matches.")
+
+        // Close the tab, then find it among the closed ones.
+        tapBarItem(app.buttons["tabSearchCancel"].firstMatch)
+        XCTAssertTrue(waitOrDump(companion, timeout: 20, in: app), "Cancel does not bring all tabs back.")
+        XCTAssertTrue(waitUntilStill(companion, timeout: 20), "The card does not come to rest after Cancel.")
+        tapCardClose(on: companion)
+        XCTAssertTrue(waitForGone(companion, timeout: 20), "The tab did not close.")
+        XCTAssertTrue(waitForBarItem(search, timeout: 20), "The search button cannot be tapped after a tab was closed.")
+        tapBarItem(search)
+        type("companion", into: field)
+        let closedRow = any(app, "tabSearchClosedRow-t2")
+        XCTAssertTrue(waitOrDump(closedRow, timeout: 20, in: app), "The search does not find the closed tab.")
+        closedRow.tap()
+        XCTAssertTrue(waitForGone(any(app, "tabOverview"), timeout: 20), "The reopened tab is not shown.")
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: Self.webKitLimit, in: app), "The reopened tab has no page.")
+
+        let title = app.buttons["browserTitle"]
+        XCTAssertTrue(waitForBarItem(title, timeout: 20), "No address bar.")
+        tapBarItem(title)
+        let address = app.textFields["addressField"]
+        XCTAssertTrue(waitOrDump(address, timeout: 20, in: app), "The address bar did not open.")
+        address.typeText("harbor")
+        let row = app.buttons["addressSuggestion-tab-t1"].firstMatch
+        XCTAssertTrue(waitOrDump(row, timeout: 20, in: app), "The address bar does not offer the open tab.")
+        row.tap()
+        XCTAssertTrue(waitOrDump(app.webViews.staticTexts["Harbor Ferry Field Guide"].firstMatch, timeout: 20, in: app), "The row did not switch to the tab.")
+    }
+
 }
 
 private final class LocalTabsUIFixture: @unchecked Sendable {

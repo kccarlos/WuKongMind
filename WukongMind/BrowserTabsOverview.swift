@@ -507,6 +507,7 @@ struct BrowserTabsButton: UIViewRepresentable {
 struct TabOverviewView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var tabs: BrowserTabs
+    @ObservedObject private var router: PresentationRouter
     let containerWidth: CGFloat
     let safeAreaBottom: CGFloat
 
@@ -517,6 +518,18 @@ struct TabOverviewView: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @State private var draggingTabID: String?
     @State private var lastDropTargetID: String?
+    @State private var searchText = ""
+
+    init(app: AppModel, tabs: BrowserTabs, containerWidth: CGFloat, safeAreaBottom: CGFloat) {
+        self.app = app
+        self.tabs = tabs
+        router = app.router
+        self.containerWidth = containerWidth
+        self.safeAreaBottom = safeAreaBottom
+    }
+
+    /// The typed words; empty when there is no search.
+    private var searchWords: [String] { router.isSearchingTabs ? TabSearch.words(searchText) : [] }
 
     private var isPadOverview: Bool {
         UIDevice.current.userInterfaceIdiom == .pad && containerWidth >= 680
@@ -626,18 +639,22 @@ struct TabOverviewView: View {
 
     private var cardsScrollView: some View {
         let grid = grid
+        let words = searchWords
+        let isFiltering = !words.isEmpty
+        let shown = isFiltering ? tabs.tabs.filter { TabSearch.matches(title: $0.title, url: $0.url, words: words) } : tabs.tabs
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVGrid(columns: gridColumns, alignment: .leading, spacing: grid.rowSpacing) {
-                    ForEach(Array(tabs.tabs.enumerated()), id: \.element.id) { index, tab in
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, tab in
                         TabOverviewCard(
                             app: app,
                             tab: tab,
                             browser: tab.browser,
                             isCurrent: tabs.isCurrent(tab),
                             isAgentWorking: tabs.runningTabIDs.contains(tab.id),
-                            index: index,
-                            totalCount: tabs.tabs.count,
+                            // Among search results there is no order to change.
+                            index: isFiltering ? 0 : index,
+                            totalCount: isFiltering ? 1 : tabs.tabs.count,
                             previewHeight: grid.previewHeight,
                             reduceTransparency: reduceTransparency,
                             increasedContrast: colorSchemeContrast == .increased,
@@ -666,7 +683,7 @@ struct TabOverviewView: View {
                                 }
                             },
                             onDropReorder: { sourceID in
-                                guard sourceID != tab.id,
+                                guard !isFiltering, sourceID != tab.id,
                                       lastDropTargetID != tab.id,
                                       let targetIndex = tabs.index(of: tab.id) else { return }
                                 lastDropTargetID = tab.id
@@ -683,8 +700,20 @@ struct TabOverviewView: View {
                 }
                 .padding(.horizontal, grid.horizontalPadding)
                 .padding(.top, grid.topPadding)
-                .padding(.bottom, grid.bottomPadding)
+                .padding(.bottom, isFiltering ? grid.rowSpacing : grid.bottomPadding)
+                if isFiltering {
+                    TabSearchClosedResults(
+                        query: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
+                        rows: app.recentlyClosedRows(matching: words),
+                        hasOpenMatches: !shown.isEmpty,
+                        canOpenTab: tabs.canOpenTab,
+                        onOpen: { app.openClosedTabFromSearch(id: $0, reduceMotion: reduceMotion) }
+                    )
+                    .padding(.horizontal, grid.horizontalPadding)
+                    .padding(.bottom, grid.bottomPadding)
+                }
             }
+            .scrollDismissesKeyboard(.immediately)
             .accessibilityIdentifier("tabOverview")
             .onAppear {
                 // Before the first frame: the zoom was aimed at where the card sits once scrolled here.
@@ -697,7 +726,31 @@ struct TabOverviewView: View {
         }
     }
 
+    @ViewBuilder
     private func overviewBar(height: CGFloat) -> some View {
+        Group {
+            if router.isSearchingTabs {
+                TabSearchField(text: $searchText) {
+                    searchText = ""
+                    router.isSearchingTabs = false
+                }
+            } else {
+                overviewButtons
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.horizontal, 6)
+        .frame(height: height)
+        .modifier(
+            TabGlassCapsuleSurface(
+                reduceTransparency: reduceTransparency,
+                increasedContrast: colorSchemeContrast == .increased
+            )
+        )
+        .accessibilityElement(children: .contain)
+    }
+
+    private var overviewButtons: some View {
         let count = tabs.tabs.count
         return HStack(spacing: 8) {
             Button {
@@ -737,6 +790,8 @@ struct TabOverviewView: View {
 
             Spacer(minLength: 4)
 
+            searchButton
+
             Button {
                 DCHaptics.tap()
                 app.dismissTabOverview(reduceMotion: reduceMotion)
@@ -753,16 +808,26 @@ struct TabOverviewView: View {
             .accessibilityShowsLargeContentViewer()
             .accessibilityIdentifier("tabOverviewDone")
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(.horizontal, 6)
-        .frame(height: height)
-        .modifier(
-            TabGlassCapsuleSurface(
-                reduceTransparency: reduceTransparency,
-                increasedContrast: colorSchemeContrast == .increased
-            )
-        )
-        .accessibilityElement(children: .contain)
+    }
+
+    private var searchButton: some View {
+        let title = Text("Search tabs", comment: "Tab overview: button that starts a search, and the search field's placeholder")
+        return Button {
+            DCHaptics.tap()
+            router.isSearchingTabs = true
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(DCTheme.ink)
+                .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityShowsLargeContentViewer {
+            Label { title } icon: { Image(systemName: "magnifyingglass") }
+        }
+        .accessibilityIdentifier("tabOverviewSearch")
     }
 
     /// Required at accessibility sizes, where the Tabs long-press menu does not open (design-recently-closed.md §6).

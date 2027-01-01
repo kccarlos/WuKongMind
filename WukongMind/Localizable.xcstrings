@@ -11009,6 +11009,91 @@
         }
       }
     },
+    "Search tabs" : {
+      "comment" : "Tab overview: button that starts a search, and the search field's placeholder",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋分頁"
+          }
+        }
+      }
+    },
+    "No tabs found" : {
+      "comment" : "Tab overview search: no open or recently closed tab matches",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到分頁"
+          }
+        }
+      }
+    },
+    "No open or recently closed tab matches “%@”." : {
+      "comment" : "Tab overview search without a match; the argument is what was typed",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有与“%@”匹配的已打开或最近关闭的标签页。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有符合「%@」的已開啟或最近關閉的分頁。"
+          }
+        }
+      }
+    },
+    "Switch to tab · %@" : {
+      "comment" : "Second line of an address bar suggestion for a page that is open in another tab; the argument is its site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到标签页 · %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換到分頁 · %@"
+          }
+        }
+      }
+    },
+    "Switch to tab: %@, %@" : {
+      "comment" : "VoiceOver label of an address bar suggestion for an open tab: the page title, then its site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到标签页：%1$@，%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換到分頁：%1$@，%2$@"
+          }
+        }
+      }
+    },
     "Reopened %@." : {
       "comment" : "VoiceOver announcement after a closed tab was reopened from Recently Closed; the argument is the tab title",
       "localizations" : {

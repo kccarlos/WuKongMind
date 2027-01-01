@@ -309,7 +309,8 @@ private struct ContentWorkspaceStage: View {
             pageSize: CGSize(width: liveWidth, height: containerSize.height),
             grid: grid
         )
-        let usesZoom = TabOverviewTransitionMetrics.usesZoom(reduceMotion: reduceMotion)
+        // A search moves the cards, so the page cannot zoom into its own: it fades.
+        let usesZoom = TabOverviewTransitionMetrics.usesZoom(reduceMotion: reduceMotion) && !router.isSearchingTabs
         let isSplit = router.splitLayout ?? ContentView.usesSplitLayout(width: liveWidth)
         let barPosition = isSplit ? BrowserBarPosition.top : app.settings.browserBarPosition.resolved(isSplit: false)
         let activeBrowser = tabs.currentTab.browser

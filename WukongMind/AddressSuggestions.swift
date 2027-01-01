@@ -169,6 +169,7 @@ final class AddressEditState: ObservableObject {
 /// One row in the local address suggestion list. Row 1 is always what Return runs.
 enum AddressSuggestionRow: Identifiable, Equatable {
     case action(AddressInput.Action)
+    case tab(OpenTabSuggestion)
     case site(HomeSite)
     case bookmark(BookmarkSuggestion)
     case history(HistorySuggestion)
@@ -178,6 +179,7 @@ enum AddressSuggestionRow: Identifiable, Equatable {
         case .action(.open(let url)): "action-open-\(url.absoluteString)"
         case .action(.askAgent): "action-ask"
         case .action(.webSearch(let url)): "action-web-\(url.absoluteString)"
+        case .tab(let tab): "tab-\(tab.id)"
         case .site(let site): "site-\(site.id)"
         case .bookmark(let page): "bookmark-\(page.id)"
         case .history(let page): "history-\(page.id)"
@@ -189,12 +191,13 @@ enum AddressSuggestionsBuilder {
     static let limit = 6
     static let historyLimit = 3
     static let bookmarkLimit = 2
+    static let tabLimit = 2
 
     /// The one place bookmark and history rows join the list (the list view and the iPhone bar's Return both call it,
     /// so the highlighted index and the committed row are the same). They only fill the slots left under `limit`,
     /// after every existing row, so nothing already on screen moves: at most `bookmarkLimit` bookmarks, then at most
-    /// `historyLimit` history rows. A bookmark is not repeated as a site row, nor its page as a history row; an empty
-    /// `rows` (nothing typed) stays empty.
+    /// `historyLimit` history rows. A bookmark is not repeated as a site row, nor its page as a history row, nor a tab
+    /// row's page as either; an empty `rows` (nothing typed) stays empty.
     static func merging(
         _ rows: [AddressSuggestionRow],
         bookmarks: [BookmarkSuggestion],
@@ -203,7 +206,13 @@ enum AddressSuggestionsBuilder {
     ) -> [AddressSuggestionRow] {
         guard !rows.isEmpty, rows.count < limit, !(bookmarks.isEmpty && history.isEmpty) else { return rows }
         var result = rows
-        var shown = Set(rows.compactMap { if case .site(let site) = $0 { pageIdentity(site.siteURL) } else { nil } })
+        var shown = Set(rows.compactMap {
+            switch $0 {
+            case .site(let site): pageIdentity(site.siteURL)
+            case .tab(let tab): pageIdentity(tab.url)
+            default: nil
+            }
+        })
         var taken = 0
         for page in bookmarks where taken < bookmarkLimit && result.count < limit {
             guard shown.insert(pageIdentity(page.url)).inserted else { continue }
@@ -230,11 +239,13 @@ enum AddressSuggestionsBuilder {
     }
 
     /// Builds at most `limit` local suggestion rows: classified actions first,
-    /// followed by matching sites from `HomeSites.matches`. Never hits the network.
+    /// followed by open tabs (`tabs`, at most `tabLimit`) and matching sites from `HomeSites.matches`. Never hits the
+    /// network.
     static func rows(
         for rawText: String,
         context: AddressInput.Context,
         tiles: [HomeSite],
+        tabs: [OpenTabSuggestion] = [],
         limit: Int = limit
     ) -> [AddressSuggestionRow] {
         // A long paste: the one Ask row, and no site search over it.
@@ -246,6 +257,7 @@ enum AddressSuggestionsBuilder {
 
         let actions = AddressInput.actions(for: text, context: context)
         var result: [AddressSuggestionRow] = actions.prefix(limit).map { .action($0) }
+        result.append(contentsOf: tabs.prefix(min(tabLimit, limit - result.count)).map { .tab($0) })
         let remaining = limit - result.count
         guard remaining > 0 else { return result }
 
@@ -296,7 +308,8 @@ struct AddressSuggestionsList: View {
             AddressSuggestionsBuilder.rows(
                 for: editState.draft,
                 context: app.addressInputContext(for: browser),
-                tiles: tiles
+                tiles: tiles,
+                tabs: app.openTabSuggestions(for: editState.draft)
             ),
             bookmarks: editState.bookmarkRows,
             history: editState.historyRows
@@ -427,6 +440,12 @@ struct AddressSuggestionsList: View {
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityIdentifier("addressSuggestion-site-\(site.host)")
 
+        case .tab(let tab):
+            pageRow(row, title: tab.title, host: tab.host, isSaved: false, isSelected: isSelected,
+                    detail: String(localized: "Switch to tab · \(tab.host)", comment: "Second line of an address bar suggestion for a page that is open in another tab; the argument is its site"),
+                    label: { String(localized: "Switch to tab: \($0), \(tab.host)", comment: "VoiceOver label of an address bar suggestion for an open tab: the page title, then its site") },
+                    identifier: "addressSuggestion-tab-\(tab.id)")
+
         case .history(let page):
             pageRow(row, title: page.title, host: page.host, isSaved: false, isSelected: isSelected,
                     label: { String(localized: "Open \($0), \(page.host)", comment: "Address bar suggestion: open a page from history; the page title, then its site") },
@@ -446,6 +465,7 @@ struct AddressSuggestionsList: View {
         host: String,
         isSaved: Bool,
         isSelected: Bool,
+        detail: String? = nil,
         label: (String) -> String,
         identifier: String
     ) -> some View {
@@ -469,12 +489,18 @@ struct AddressSuggestionsList: View {
                                 .foregroundStyle(DCTheme.inkMuted)
                         }
                     }
-                    Text(verbatim: host)
+                    Text(verbatim: detail ?? host)
                         .font(.footnote)
                         .foregroundStyle(DCTheme.inkMuted)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if detail != nil {
+                    Image(systemName: "square.on.square")
+                        .font(.footnote)
+                        .foregroundStyle(DCTheme.inkMuted)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge) // the text needs the room
+                }
             }
             .padding(.vertical, 2)
             .contentShape(Rectangle())
@@ -543,6 +569,10 @@ extension AppModel {
         switch row {
         case .action(let action):
             performAddressAction(action, in: browser)
+        case .tab(let tab):
+            browser.setEditingAddress(false)
+            router.addressEditRevision &+= 1
+            switchToTabFromUI(id: tab.id)
         case .history(let page):
             openSuggestedPage(page.url, in: browser)
         case .bookmark(let page):

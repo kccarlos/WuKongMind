@@ -1560,6 +1560,7 @@ final class AppModel: ObservableObject {
             }
         }
         guard !router.isTabOverviewPresented else { return }
+        router.isSearchingTabs = false
         withAnimation(DCMotion.respecting(resolvedReduceMotion, DCMotion.standard)) {
             router.isTabOverviewPresented = true
         }
