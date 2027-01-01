@@ -254,6 +254,32 @@ final class ResearchPlanTests: XCTestCase {
         XCTAssertEqual(it.asked, ["plan"])
     }
 
+    /// Both tabs show their plan; the one whose yes comes second is told to wait.
+    func testOfTwoPlansOnScreenOnlyTheFirstYesStarts() async throws {
+        let model = start(.planIsApproval, [ResearchModel.plan(["tablets test"])])
+        let other = try XCTUnwrap(it.app.tabs.openTab(inFront: false))
+        let second = ResearchModel([ResearchModel.plan(["more"])])
+        other.agentSession.configureDebugModelClient(second)
+        let shown = expectation(description: "the second plan")
+        other.confirmations.onAsk = { _ in shown.fulfill() }
+        other.agentSession.send("Research more")
+        await fulfillment(of: [shown], timeout: 20)
+        let count = it.app.tabs.tabs.count
+        model.onTurn = { [it] number in
+            guard number == 2 else { return }
+            await MainActor.run {
+                let gate = it!.app.tabs.tab(id: other.id)!.confirmations
+                gate.resolve(gate.current!.id, allow: true)
+            }
+            await it!.app.tabs.tab(id: other.id)!.agentSession.waitForActiveRun()
+        }
+        await it.session.sendAndWait("Research the best tablets")
+        XCTAssertEqual(it.session.runs[0].research?.pageLimit, 20)
+        XCTAssertTrue(second.results[0].content.contains("Another research is going on"), second.results[0].content)
+        XCTAssertNil(other.agentSession.runs[0].research)
+        XCTAssertEqual(it.app.tabs.tabs.count, count - 1, "Its tab is closed.")
+    }
+
     func testThePersonClosesTheResearchTabAndGetsAReportOfWhatIsThere() async {
         let model = start(.planIsApproval, [
             ResearchModel.plan(["tablets test"]), ResearchModel.read(searches: ["tablets test"]), ResearchModel.read(urls: ["https://a.example/1", "https://b.example/2"]),
