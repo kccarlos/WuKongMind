@@ -2,6 +2,8 @@
 
 Build status: BM3b built (Bookmarks list, View, Delete All); section 4.5 screenshots are mapped in the PR #426 comment.
 
+**Changed 2027-01-01:** folders, editing, order by hand, search in the list and ⌘D are built: see [section 11](#11-folders-editing-order-and-search). Where it differs from the text above it (non-goals, sections 4.2 and 8, open questions 5 and 8), section 11 holds.
+
 Status: proposal (DS7, plan phase B7; follows G1's [gaps page](gaps-b5-b10.md)). Design only; no app code. The screens are described in text below and drawn as the design canvas boards **PhoneBookmarks** and **PhoneBookmarksDark** ([design canvas](https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK)); the owner reviewed the design with those boards, and the review fixes below are applied.
 
 What G1 found in the running app (main at `a0d02875`): B7 is **partly there**. Home's Sites grid pins *sites* (origins), but a *page* cannot be saved: the page menu has no Add Bookmark, there is no list, and the address bar never suggests a saved page.
@@ -218,3 +220,13 @@ Order: BM1 first; BM2, BM3, BM4 side by side (they touch different files, except
 8. **Left out of v1 to keep builds small (each is a later task if people ask):** search inside the list, Open in New Tab and Copy Link on a row (a context menu), keyboard shortcuts (⌘D, ⌘⌥B; a `keyboardShortcut` inside a `Menu` is unverified), bookmarking a link by long-press. Recommended: ship without; add search first, since a list of hundreds needs it. (Delete All is in v1.)
 9. **A forum topic at two post positions is two bookmarks** (the key drops only the fragment). Recommended: accept in v1. Using the site adapter's `topicPageURL` (as history does) would need the tab's site links at add time; not worth the lines until someone asks.
 10. **Should Clear browsing data delete `bookmarks.json.corrupt`?** Recommended: no; it is not browsing data. It is one file, replaced by the next corruption.
+
+## 11. Folders, editing, order and search
+
+- **List.** Each level shows its folders, then its bookmarks. A tap on a folder opens it. Bottom bar: **New Folder** and **Edit**. While editing, rows are dragged into order and a tap changes the row. A long press on a row has Open in New Tab, Edit and Delete; swipe Delete stays.
+- **Top level.** A bookmark in no folder stands here, newest first. After a reorder by hand that order holds, and new bookmarks come on top. Add Bookmark always saves here.
+- **Folders** go up to 10 deep and there can be 1,000. Deleting a folder that holds something asks first and says how many bookmarks go with it.
+- **Editor.** Title, address and folder. Only http(s) addresses; an address that another bookmark has is refused. The date stays, so Home shows the same pages in the same order as before.
+- **Search** is on the top level and covers everything: each word anywhere in the title or address, and folder names.
+- **⌘D** saves the page, as Add Bookmark does.
+- **Files.** `bookmarks.json` keeps its form. Folders and order are in `bookmarks.folders.json`: folders with a parent, and the page keys of each folder in order. An older build reads and writes `bookmarks.json` and loses nothing. A page that no folder lists is at the top level, so a lost or broken folder file costs the folders, never a bookmark. It is read with the list, not for Home or launch.
