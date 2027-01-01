@@ -275,4 +275,45 @@ final class TabGroupsTests: XCTestCase {
         XCTAssertTrue(tabs.showGroup(work))
         XCTAssertEqual(try listed(), 3)
     }
+
+    // MARK: Moving and finding
+
+    func testMoveMenuListsTheOtherGroupsAndANewGroupTakesTheTab() throws {
+        let work = try makeWork()
+        let menu = app.moveToGroupMenu(tabID: "t3", staysInFront: false)
+        XCTAssertEqual(menu.children.compactMap { ($0 as? UIAction)?.title }, ["Tabs"])
+        XCTAssertEqual(app.moveTargets(forTabID: "t1").map(\.name), ["Work"])
+        XCTAssertEqual((menu.children.last as? UIMenu)?.children.map(\.title), ["New Group"])
+
+        app.moveTabFromUI(id: "t1", toGroup: work, staysInFront: false)
+        XCTAssertEqual(ids(tabs.tabs(in: work)), ["t3", "t4", "t1"])
+        XCTAssertEqual(app.tabClosedToast?.message, "Moved to “Work”.")
+
+        app.saveTabGroup(.forTab("t3", staysInFront: false), name: "Trip")
+        XCTAssertEqual(ids(tabs.tabs(in: tabs.groups.last?.id)), ["t3"])
+        app.saveTabGroup(.forTab("t99", staysInFront: false), name: "Late")
+        XCTAssertEqual(tabs.groups.map(\.name), ["Work", "Trip"], "No empty group for a tab that was closed meanwhile.")
+    }
+
+    /// Searches go over all groups and name the group of a hit; a question's list of tabs stays in the group shown.
+    func testAHitInAnotherGroupNamesIt() throws {
+        let work = try makeWork()
+        func open(_ name: String, after: String) throws -> BrowserTab {
+            let tab = try XCTUnwrap(tabs.openTab(after: after, inFront: false))
+            tab.browser.hideForumsHome()
+            tab.browser.loadSamplePage("<title>\(name)</title>", at: URL(string: "https://\(name).example.com/harbour")!)
+            return tab
+        }
+        let here = try open("here", after: "t2")
+        let there = try open("there", after: "t3")
+        XCTAssertEqual(app.openTabSuggestions(for: "there").map(\.place), ["there.example.com · Work"])
+        XCTAssertEqual(app.openTabSuggestions(for: "here").map(\.place), ["here.example.com"])
+        XCTAssertEqual(app.pickableTabs.map(\.id), [here.id])
+
+        XCTAssertTrue(app.closeTabWithUndo(id: there.id))
+        XCTAssertEqual(app.recentlyClosedRows(matching: ["there"]).map(\.subtitle), ["there.example.com · Work"])
+        XCTAssertTrue(tabs.showGroup(work))
+        XCTAssertEqual(app.recentlyClosedRows.map(\.subtitle), ["there.example.com"])
+        XCTAssertEqual(app.otherGroupName(of: nil), "Tabs")
+    }
 }

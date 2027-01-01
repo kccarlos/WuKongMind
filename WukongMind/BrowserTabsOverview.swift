@@ -82,7 +82,8 @@ enum TabOverviewTransitionMetrics {
         host: String?,
         isHome: Bool,
         isCurrent: Bool,
-        isAgentWorking: Bool
+        isAgentWorking: Bool,
+        groupName: String? = nil
     ) -> String {
         var parts: [String] = [title]
         if !isHome,
@@ -91,6 +92,7 @@ enum TabOverviewTransitionMetrics {
            host.caseInsensitiveCompare(title) != .orderedSame {
             parts.append(host)
         }
+        if let groupName { parts.append(groupName) }
         if isCurrent {
             parts.append(
                 String(
@@ -482,7 +484,8 @@ struct BrowserTabsButton: UIViewRepresentable {
             _ = app.closeTabWithUndo(id: app.tabs.currentTabID)
         }
 
-        let topSection = UIMenu(title: "", options: .displayInline, children: [newTabAction, closeTabAction])
+        let moveMenu = app.moveToGroupMenu(tabID: tabs.currentTabID, staysInFront: true)
+        let topSection = UIMenu(title: "", options: .displayInline, children: [newTabAction, moveMenu, closeTabAction])
 
         let tabItems: [UIMenuElement] = tabs.shownTabs.map { tab in
             let subtitle = menuSubtitle(for: tab, isWorking: tabs.runningTabIDs.contains(tab.id))
@@ -655,6 +658,8 @@ struct TabOverviewView: View {
                             // Among search results there is no order to change.
                             index: isFiltering ? 0 : index,
                             totalCount: isFiltering ? 1 : shown.count,
+                            // A search goes over all groups: a hit in another one names it.
+                            groupName: isFiltering ? app.otherGroupName(of: tab.groupID) : nil,
                             previewHeight: grid.previewHeight,
                             reduceTransparency: reduceTransparency,
                             increasedContrast: colorSchemeContrast == .increased,
@@ -905,6 +910,7 @@ private struct TabOverviewCard: View {
     let isAgentWorking: Bool
     let index: Int
     let totalCount: Int
+    let groupName: String?
     let previewHeight: CGFloat
     let reduceTransparency: Bool
     let increasedContrast: Bool
@@ -943,7 +949,8 @@ private struct TabOverviewCard: View {
             host: hostText,
             isHome: tab.showsHome,
             isCurrent: isCurrent,
-            isAgentWorking: isAgentWorking
+            isAgentWorking: isAgentWorking,
+            groupName: groupName
         )
     }
 
@@ -1002,19 +1009,29 @@ private struct TabOverviewCard: View {
 
             HStack(alignment: .center, spacing: 6) {
                 TabCardSiteBadge(app: app, tab: tab)
-                Text(titleText)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(DCTheme.ink)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(titleText)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(DCTheme.ink)
+                        .lineLimit(groupName == nil ? 2 : 1)
+                    if let groupName {
+                        Label { Text(verbatim: groupName) } icon: { Image(systemName: "square.stack") }
+                            .labelStyle(.titleAndIcon)
+                            .font(.caption2)
+                            .foregroundStyle(DCTheme.inkMuted)
+                            .lineLimit(1)
+                    }
+                }
+                .truncationMode(.tail)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 2)
         }
         .accessibilityHidden(true)
         .overlay {
             TabCardTouchLayer(
+                app: app,
                 tabID: tab.id,
                 voiceOverLabel: voiceOverLabel,
                 index: index,
@@ -1108,6 +1125,7 @@ private struct TabOverviewCard: View {
 // MARK: - Unified Card Touch Layer (Tap, Close Tap, Horizontal Swipe, Long-Press Drag Reorder)
 
 private struct TabCardTouchLayer: UIViewRepresentable {
+    let app: AppModel
     let tabID: String
     let voiceOverLabel: String
     let index: Int
@@ -1152,6 +1170,8 @@ private struct TabCardTouchLayer: UIViewRepresentable {
 
         let dropInteraction = UIDropInteraction(delegate: context.coordinator)
         view.addInteraction(dropInteraction)
+        // Long press: the menu; moving the finger from there drags the card.
+        view.addInteraction(UIContextMenuInteraction(delegate: context.coordinator))
 
         configureAccessibility(on: view)
         return view
@@ -1196,6 +1216,17 @@ private struct TabCardTouchLayer: UIViewRepresentable {
                     name: String(localized: "Move later", comment: "VoiceOver custom action on a tab card to move it one position later")
                 ) { [onMoveLater] _ in
                     onMoveLater()
+                    return true
+                }
+            )
+        }
+        // VoiceOver: one action per group, straight from the card. Nothing without groups.
+        for target in app.tabs.groups.isEmpty ? [] : app.moveTargets(forTabID: tabID) {
+            customActions.append(
+                UIAccessibilityCustomAction(
+                    name: String(localized: "Move to \(target.name)", comment: "VoiceOver custom action on a tab card to move it to another tab group; the argument is the group's name")
+                ) { [app, tabID] _ in
+                    app.moveTabFromUI(id: tabID, toGroup: target.id, staysInFront: false)
                     return true
                 }
             )
@@ -1248,7 +1279,7 @@ private struct TabCardTouchLayer: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate, UIDragInteractionDelegate, UIDropInteractionDelegate {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate, UIDragInteractionDelegate, UIDropInteractionDelegate, UIContextMenuInteractionDelegate {
         var parent: TabCardTouchLayer
 
         init(_ parent: TabCardTouchLayer) {
@@ -1314,9 +1345,8 @@ private struct TabCardTouchLayer: UIViewRepresentable {
         // MARK: UIDragInteractionDelegate
 
         func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
+            // The card counts as dragged only from `sessionWillBegin`: a long press can end in the menu, without a drag.
             let id = parent.tabID
-            parent.draggingTabID = id
-            parent.lastDropTargetID = nil
             let provider = NSItemProvider(object: id as NSString)
             let item = UIDragItem(itemProvider: provider)
             item.localObject = id
@@ -1334,6 +1364,7 @@ private struct TabCardTouchLayer: UIViewRepresentable {
         func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: any UIDragSession) {
             DCHaptics.selection()
             parent.draggingTabID = parent.tabID
+            parent.lastDropTargetID = nil
         }
 
         func dragInteraction(_ interaction: UIDragInteraction, session: any UIDragSession, didEndWith operation: UIDropOperation) {
@@ -1341,6 +1372,35 @@ private struct TabCardTouchLayer: UIViewRepresentable {
                 parent.draggingTabID = nil
                 parent.lastDropTargetID = nil
             }
+        }
+
+        // MARK: UIContextMenuInteractionDelegate
+
+        func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+            UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+                guard let parent = self?.parent else { return nil }
+                let close = UIAction(
+                    title: String(localized: "Close", comment: "VoiceOver custom action on a tab card to close the tab"),
+                    image: UIImage(systemName: "xmark"), attributes: .destructive
+                ) { _ in parent.onTapClose() }
+                return UIMenu(children: [parent.app.moveToGroupMenu(tabID: parent.tabID, staysInFront: false), close])
+            }
+        }
+
+        /// This view is clear, over the card: what lifts is a picture of the card from the scroll view, which has nothing
+        /// of the bar over it, with a small margin.
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+            highlightPreviewForItemWithIdentifier identifier: any NSCopying
+        ) -> UITargetedPreview? {
+            guard let view = interaction.view, view.window != nil,
+                  let cards = sequence(first: view, next: \.superview).first(where: { $0 is UIScrollView }),
+                  let card = cards.resizableSnapshotView(from: view.convert(view.bounds.insetBy(dx: -6, dy: -6), to: cards), afterScreenUpdates: false, withCapInsets: .zero)
+            else { return nil }
+            let shape = UIPreviewParameters()
+            shape.backgroundColor = DCTheme.groundUIColor
+            shape.visiblePath = UIBezierPath(roundedRect: card.bounds, cornerRadius: DCTheme.radiusLg + 6)
+            return UITargetedPreview(view: card, parameters: shape, target: UIPreviewTarget(container: view, center: CGPoint(x: view.bounds.midX, y: view.bounds.midY)))
         }
 
         // MARK: UIDropInteractionDelegate

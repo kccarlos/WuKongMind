@@ -17995,6 +17995,57 @@
         }
       }
     },
+    "Moved to “%@”." : {
+      "comment" : "Toast after a tab was moved to another tab group; the argument is the group's name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已移到“%@”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已移到「%@」。"
+          }
+        }
+      }
+    },
+    "Move to Group" : {
+      "comment" : "Tab menu: the list of tab groups this tab can go to",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到标签页组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到分頁群組"
+          }
+        }
+      }
+    },
+    "Move to %@" : {
+      "comment" : "VoiceOver custom action on a tab card to move it to another tab group; the argument is the group's name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到「%@」"
+          }
+        }
+      }
+    },
     "Mute" : {
       "localizations" : {
         "zh-Hans" : {

@@ -159,7 +159,7 @@ Tabs are a milestone of their own: design-m3 moved them out of M3 ("Not in M3").
   - Two columns of cards. Each card is a snapshot at radius-lg with a hairline edge, then the site icon and title, then a close button (24 pt disc, 44 pt target) at the top-trailing corner. The disc is dark ink in light mode and light ink in dark mode, so it shows on both.
   - The current tab has a 3 pt **ink** edge. It isn't gold, because gold means only the Agent.
   - A tab whose Agent is working shows a glass "Agent working" chip with the turning ring on its card.
-  - Swipe a card sideways to close it. Long-press and drag to reorder.
+  - Swipe a card sideways to close it. Long-press for its menu, or long-press and drag to reorder.
   - The bottom glass bar holds `+ (new tab) | N tabs | Done`.
   - A new tab opens Home, the start page.
   - Opening the overview zooms the current page down into its card, and choosing a card zooms it up (0.25 s, the system's standard curve). With Reduce Motion, both are a 0.2 s cross-fade.
@@ -181,6 +181,7 @@ Tabs are a milestone of their own: design-m3 moved them out of M3 ("Not in M3").
   - At most **3** runs go at once. Starting a fourth (by sending in a fourth tab) shows "3 runs are going. Wait for one or stop it" under the input box and doesn't send.
 - **Tab groups** (`TabGroups.swift`, 2027-01): a group is a name that tabs carry; the tabs stay one list, and the browser shows the group of the tab in front.
   - The count in the overview's bar is the menu of the groups: show one, New Group, New Group from N Tabs, Rename, Delete (asks first). Tabs without a group are in **Tabs**.
+  - Long-pressing a card, or the Tabs button, has **Move to Group**: another group, or a new one. VoiceOver has the same as actions on the card. A search over all tabs says which group a hit is in.
   - New tabs, links and pop-ups join the group of the tab they come from. ⌃Tab and ⌘1 to ⌘9 stay in the group shown. Closing its last tab leaves a Home tab there.
   - At most 20 groups; the 30 tabs are for all groups together. Groups are not synced.
 - **Undo after closing a tab** brings back the tab, its page and its conversation. A run that closing stopped stays stopped: its last turn reads "Stopped", and Undo doesn't resume it.

@@ -49,6 +49,11 @@ struct OpenTabSuggestion: Equatable {
     let title: String
     let url: String
     let host: String
+    /// Its group, when that is not the one shown.
+    var groupName: String?
+
+    /// Its site, and its group.
+    var place: String { [host, groupName].compactMap { $0 }.joined(separator: " · ") }
 }
 
 extension AppModel {
@@ -62,15 +67,19 @@ extension AppModel {
             guard let url = tab.url else { continue }
             let title = tab.title
             guard TabSearch.matches(title: title, url: url, words: words, atWordStart: true) else { continue }
-            found.append(OpenTabSuggestion(id: tab.id, title: title, url: url.absoluteString, host: BrowserAddress.host(url)))
+            found.append(OpenTabSuggestion(id: tab.id, title: title, url: url.absoluteString, host: BrowserAddress.host(url), groupName: otherGroupName(of: tab.groupID)))
         }
         return found
+    }
+
+    func recentlyClosedRow(_ entry: ClosedBrowserTabSnapshot) -> RecentlyClosedRow {
+        RecentlyClosedRow(entry, groupName: otherGroupName(of: entry.savedTab.groupID))
     }
 
     /// The closed tabs a search in the tab overview finds, newest first.
     func recentlyClosedRows(matching words: [String]) -> [RecentlyClosedRow] {
         reopenableClosedTabs
-            .map { (row: RecentlyClosedRow($0), url: $0.savedTab.url) }
+            .map { (row: recentlyClosedRow($0), url: $0.savedTab.url) }
             .filter { TabSearch.matches(title: $0.row.title, url: $0.url, words: words) }
             .map(\.row)
     }

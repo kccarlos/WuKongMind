@@ -1720,6 +1720,22 @@ final class BrowserTabsTests: XCTestCase {
             TabCardAccessibilityInspector.invokeCustomAction(named: "Close", forCardID: t2.id, in: hostedRoot)
         )
         XCTAssertEqual(app.tabs.tabs.map(\.id), [t1.id, t3.id])
+
+        // With a group there is one action for each place to go.
+        let work = try XCTUnwrap(app.tabs.addGroup(named: "Work"))
+        // Until SwiftUI has shown the group on the card; the time only ends a test that fails.
+        let expected = ["Close", "Move earlier", "Move to Work"]
+        let deadline = Date().addingTimeInterval(60)
+        while TabCardAccessibilityInspector.customActionNames(forCardID: t3.id, in: hostedRoot) != expected, Date() < deadline {
+            hostController.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        XCTAssertEqual(TabCardAccessibilityInspector.customActionNames(forCardID: t3.id, in: hostedRoot), expected)
+        XCTAssertTrue(
+            TabCardAccessibilityInspector.invokeCustomAction(named: "Move to Work", forCardID: t3.id, in: hostedRoot)
+        )
+        XCTAssertEqual(app.tabs.tabs(in: work.id).map(\.id), [t3.id])
+        XCTAssertEqual(app.tabs.shownTabs.map(\.id), [t1.id])
     }
 
     // MARK: - Swipe to close
