@@ -183,10 +183,13 @@ private struct RootView: View {
                 // Siri learns the forum names for "Ask … in WukongMind".
                 app.forumsDidChangeForShortcuts()
             }
-            // A Spotlight result or a Siri suggestion: open the topic.
+            // A Spotlight result or a Siri suggestion: open the bookmark or the topic.
             .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                if let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
-                   let topicKey = SpotlightCatalog.topicKey(fromIdentifier: identifier) {
+                guard let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String else { return }
+                if SpotlightCatalog.isBookmark(identifier: identifier) {
+                    app.noteExternalEntry()
+                    Task { await app.openBookmark(spotlightIdentifier: identifier) }
+                } else if let topicKey = SpotlightCatalog.topicKey(fromIdentifier: identifier) {
                     app.noteExternalEntry()
                     app.openTopic(topicKey: topicKey)
                 }

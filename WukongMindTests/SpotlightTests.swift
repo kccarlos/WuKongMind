@@ -248,16 +248,20 @@ final class SpotlightTests: XCTestCase {
 }
 
 /// Records what the indexer sends; `items` is what Spotlight would hold.
+@MainActor
 final class FakeSpotlightIndex: SpotlightIndexing {
     private(set) var items: [String: CSSearchableItem] = [:]
     private(set) var indexCalls = 0
     private(set) var deleted: [[String]] = []
     private(set) var deleteAllCount = 0
     var failsDeletes = false
+    var willIndex: (() -> Void)?
+    var didDeleteAll: (() -> Void)?
 
     var identifiers: [String] { items.keys.sorted() }
 
     func index(_ items: [CSSearchableItem]) async throws {
+        willIndex?()
         indexCalls += 1
         for item in items { self.items[item.uniqueIdentifier] = item }
     }
@@ -271,6 +275,7 @@ final class FakeSpotlightIndex: SpotlightIndexing {
     func deleteAll() async throws {
         deleteAllCount += 1
         items = [:]
+        didDeleteAll?()
     }
 }
 

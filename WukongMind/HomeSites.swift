@@ -344,9 +344,12 @@ final class HomeBookmarks: ObservableObject {
 
     private let store: BookmarkStore
     private var hasRead = false
+    /// After every read, so after every change to the bookmarks.
+    private let didRefresh: () -> Void
 
-    init(store: BookmarkStore) {
+    init(store: BookmarkStore, didRefresh: @escaping () -> Void = {}) {
         self.store = store
+        self.didRefresh = didRefresh
         if let saved = store.homeSnapshot() {
             newest = saved
             hasRead = true
@@ -363,6 +366,7 @@ final class HomeBookmarks: ObservableObject {
         hasRead = list != nil
         let next = Array((list ?? []).prefix(BookmarkStore.homeCount))
         if next != newest { newest = next }
+        didRefresh()
     }
 
     func remove(_ key: String) async {

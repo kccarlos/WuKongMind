@@ -839,7 +839,7 @@ empty tab.
   turns it off and deletes the saved activities.
 
 **Spotlight.** Read topics and saved summaries of the forums in the user's
-list are indexed in CoreSpotlight.
+list are indexed in CoreSpotlight, and so are the bookmarks.
 
 - What each item holds:
   - title, forum name and the start of the summary;
@@ -861,6 +861,12 @@ list are indexed in CoreSpotlight.
   - Reset settings rebuilds it.
   - The Data & privacy switch (on by default, per device) deletes the app's
     whole index.
+- Bookmarks (`System/SpotlightBookmarks.swift`): title and address of every saved page, as `bookmark:<hash>`.
+  - `HomeBookmarks.refresh()`, which follows every add, edit and delete, starts a pass off the main thread. It compares
+    `BookmarkStore.list()` with `spotlight-bookmarks.json` (one hash per item) and sends the difference.
+  - Launch reads that file, and the bookmarks only when a pass is owed (none yet, cut off, or failed).
+  - Deleting the whole index also rebuilds the bookmarks, or clears their file while the switch is off.
+  - A tapped result opens in its own tab, looked up among the bookmarks: one deleted since opens nothing.
 - Tests, previews and the screenshot samples never touch the real index or
   donations.
 
