@@ -649,6 +649,12 @@ private struct AgentRunSectionView: View, Equatable {
             // A hand-off's request already shows as the voice bubble before it.
             // A retry or continue repeats the request above it.
             if run.origin != .voice, run.resumption == nil {
+                if let quote = run.quote {
+                    QuotedText(text: quote, color: DCTheme.ink)
+                        .padding(.leading, 44)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .accessibilityIdentifier("agentUserQuote")
+                }
                 UserPromptBubble(text: run.prompt)
             }
 

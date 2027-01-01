@@ -952,6 +952,8 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     var savedToHistory: Bool? = nil
     /// Set on a saved answer that was continued: it has its sources, but not the tool results they came from.
     var continuedFrom: ContinuedAnswer?
+    /// The opening of the page passage the question was about.
+    var quote: String? = nil
 
     init(
         id: UUID, prompt: String, toolCalls: [BrowserAgentToolCallRow], assistantText: String,
@@ -1895,7 +1897,8 @@ final class BrowserAgentSession {
         attachedBlock: String? = nil,
         displayPrompt: String? = nil,
         origin: AgentRunOrigin = .typed,
-        repairTarget: ScriptRepairTarget? = nil
+        repairTarget: ScriptRepairTarget? = nil,
+        quote: PageQuote? = nil
     ) {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isRunning else { return }
@@ -1903,9 +1906,10 @@ final class BrowserAgentSession {
             userPrompt: trimmed,
             displayPrompt: displayPrompt,
             appendUserMessage: true,
-            modelPrompt: Self.modelPrompt(trimmed, context: context, attachedBlock: attachedBlock),
+            modelPrompt: Self.modelPrompt(trimmed, context: context, attachedBlock: quote?.block ?? attachedBlock),
             origin: origin,
-            repairTarget: repairTarget
+            repairTarget: repairTarget,
+            quote: quote
         )
     }
 
@@ -2319,7 +2323,8 @@ final class BrowserAgentSession {
         modelPrompt: String? = nil,
         origin: AgentRunOrigin = .typed,
         repairTarget: ScriptRepairTarget? = nil,
-        resumption: RunResumption? = nil
+        resumption: RunResumption? = nil,
+        quote: PageQuote? = nil
     ) {
         guard checkRunStartGate() else { return }
         takeOverConversation()
@@ -2384,6 +2389,7 @@ final class BrowserAgentSession {
         runRecord.origin = origin
         runRecord.repairTarget = repairTarget
         runRecord.resumption = resumption
+        runRecord.quote = quote?.excerpt
         runs.append(runRecord)
         onRunStateChanged?(true)
         onConversationChanged?()
@@ -2444,6 +2450,7 @@ final class BrowserAgentSession {
             // A continued or retried run keeps what it read: its history still holds it. Any other run starts clean.
             let crossSite = (appendUserMessage ? nil : self.crossSite)
                 ?? AgentRunCrossSiteState(prompt: question, pageURL: pageMeta.url, readEverything: !appendUserMessage)
+            if let quote { crossSite.noteRead(quote.sourceURLs) }
             self.crossSite = crossSite
 
             let matchingScripts = runtime.allScripts.filter {

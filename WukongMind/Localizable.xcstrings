@@ -4857,6 +4857,23 @@
         }
       }
     },
+    "Ask" : {
+      "comment" : "Text menu on a web page: asks the Agent about the selected text",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提問"
+          }
+        }
+      }
+    },
     "Ask ${forum} ${question}" : {
       "localizations" : {
         "zh-Hans" : {
@@ -6286,6 +6303,23 @@
         }
       }
     },
+    "Couldn't read the selected text." : {
+      "comment" : "Toast after Ask or Explain on selected page text that the page does not give",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取所选文字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取所選文字。"
+          }
+        }
+      }
+    },
     "Couldn't save the change." : {
       "comment" : "Error when editing bookmarks",
       "localizations" : {
@@ -7150,6 +7184,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "填寫「%@」"
+          }
+        }
+      }
+    },
+    "Explain" : {
+      "comment" : "Text menu on a web page: the Agent explains the selected text",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解释"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解釋"
+          }
+        }
+      }
+    },
+    "Explain this passage." : {
+      "comment" : "The question sent when Explain is tapped on selected page text",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解释这段文字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解釋這段文字。"
           }
         }
       }
@@ -8442,6 +8510,23 @@
         }
       }
     },
+    "Only the first %lld characters are used." : {
+      "comment" : "Under a long selected passage that was cut",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只使用前 %lld 个字符。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只使用前 %lld 個字元。"
+          }
+        }
+      }
+    },
     "Open the Settings app, then Apps > Safari > Export." : {
       "comment" : "Import Bookmarks, step 1 for Safari; use the names of iOS's own Settings app",
       "localizations" : {
@@ -8640,6 +8725,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 的提醒"
+          }
+        }
+      }
+    },
+    "Remove selected text" : {
+      "comment" : "VoiceOver: button that takes the quoted passage off the composer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除所选文字"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除所選文字"
           }
         }
       }
@@ -8947,6 +9049,23 @@
         }
       }
     },
+    "Selected text: %@" : {
+      "comment" : "VoiceOver: the passage quoted over the composer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选文字：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所選文字：%@"
+          }
+        }
+      }
+    },
     "Send to %@?" : {
       "comment" : "Heading of the card before the Agent presses Send on a page. The placeholder is the receiver",
       "localizations" : {
@@ -9232,6 +9351,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新開始：模型只知道這之後的內容"
+          }
+        }
+      }
+    },
+    "The Agent is busy. Send this when it has finished." : {
+      "comment" : "Under a quoted passage while the Agent works on something else",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 正忙，请等它完成后再发送。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 正忙，請等它完成後再傳送。"
           }
         }
       }

@@ -29,6 +29,8 @@ struct AssistantFooter: View {
     let app: AppModel
     @ObservedObject var drafts: ComposerDrafts
     @ObservedObject var voice: VoiceController
+    /// The front tab's quoted passage.
+    @ObservedObject var quotes: PageQuoteBox
     private var session: BrowserAgentSession { app.browserAgent }
     let suggestions: [RowSuggestion]
     let isKeyboardVisible: Bool
@@ -36,7 +38,7 @@ struct AssistantFooter: View {
     let onFocusChange: (Bool) -> Void
     let onSuggestion: (RowSuggestion) -> Void
     /// Provider and run-limit checks, then the send.
-    let onSend: (_ prompt: String, _ attachedBlock: String?) -> ComposerSendOutcome
+    let onSend: (_ prompt: String, _ attachedBlock: String?, _ quote: PageQuote?) -> ComposerSendOutcome
 
     @StateObject private var draft = ComposerDraft()
     /// The composer's microphone: speech to text in `draft`, nothing else.
@@ -63,9 +65,9 @@ struct AssistantFooter: View {
         RowSuggestion.row(nextSteps: app.firstRun == .prompts ? [] : session.runs.last?.nextSteps ?? [], page: suggestions)
     }
 
-    /// While the box is empty and the Agent is idle; it hides once you type.
+    /// While the box is empty and the Agent is idle; it hides once you type, and for a quoted passage.
     private var showsSuggestionRow: Bool {
-        draft.isEmpty && !session.isRunning && !rowSuggestions.isEmpty
+        draft.isEmpty && quotes.quote == nil && !session.isRunning && !rowSuggestions.isEmpty
     }
 
     var body: some View {
@@ -105,10 +107,16 @@ struct AssistantFooter: View {
                     .transition(.opacity)
             }
 
+            if let quote = quotes.quote {
+                PageQuoteBanner(quote: quote, isWaiting: session.isRunning) { quotes.clear() }
+                    .modifier(WukongClearance())
+                    .transition(.opacity)
+            }
+
             AssistantComposer(
                 draft: draft,
                 isRunning: session.isRunning,
-                onSend: { if correcting == nil { send(draft.text) } else { sendCorrection() } },
+                onSend: { if correcting == nil { send(draft.text, quote: quotes.quote) } else { sendCorrection() } },
                 onStop: { session.stop() },
                 isBusy: dictation.isBusy,
                 isListening: dictation.isListening,
@@ -160,6 +168,14 @@ struct AssistantFooter: View {
         }
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: dictation.failure)
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: correcting?.id)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: quotes.quote?.id)
+        // Ask on selected page text: ready to type, also when this view has only now come up.
+        .onChange(of: quotes.wantsFocus, initial: true) { _, wantsFocus in
+            guard wantsFocus else { return }
+            quotes.wantsFocus = false
+            endCorrection()
+            draft.isFocused = true
+        }
         // A question kept for later (Shortcuts, examples) lands in the composer.
         .onChange(of: drafts.goal, initial: true) { _, goal in
             if !goal.isEmpty { takeWaitingText() }
@@ -252,13 +268,14 @@ struct AssistantFooter: View {
 
     /// Sends to the Agent: typed, suggested and completed "Search this forum…"
     /// all take this one path, with no hand-off context.
-    private func send(_ text: String, attachedBlock: String? = nil) {
+    private func send(_ text: String, attachedBlock: String? = nil, quote: PageQuote? = nil) {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
         // Sending takes what is in the box; the microphone closes.
         stopDictation(keepingText: false)
-        switch onSend(prompt, attachedBlock) {
+        switch onSend(prompt, attachedBlock, quote) {
         case .sent:
+            if quote != nil { quotes.clear() }
             draft.set("")
             drafts.discardSaved()
             draft.isFocused = false

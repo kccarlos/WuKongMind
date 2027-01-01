@@ -572,6 +572,7 @@ final class AppModel: ObservableObject {
         confirmations.pageWatch = tabBrowser.$currentURL.dropFirst().sink { [weak confirmations] url in
             confirmations?.pageChanged(to: url)
         }
+        installSelectionActions(on: tabBrowser, appBox: appBox)
         tabBrowser.onPageTouch = { [weak appBox, weak tabBrowser] down in
             guard let app = appBox?.value, !down || app.browser === tabBrowser else { return }
             app.approvalCards.pageTouched(down)
