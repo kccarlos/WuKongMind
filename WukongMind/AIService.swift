@@ -1147,7 +1147,17 @@ class AIService: @unchecked Sendable {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AssistantError.invalidResponse
         }
-        return try parseToolResponse(json: json, provider: provider)
+        var reply = try parseToolResponse(json: json, provider: provider)
+        if provider == .anthropic, !reply.toolCalls.isEmpty {
+            let thinking = Self.leadingThinking(in: json)
+            if !thinking.isEmpty {
+                let request = Self.anthropicTurns(from: messages, system: system, tools: Self.anthropicTools(tools))
+                reply.toolCalls[0].thinking = AgentModelThinking(
+                    prefix: request.prefix, blocks: thinking, previous: request.lastThinking
+                )
+            }
+        }
+        return reply
     }
 
     func makeToolRequest(
@@ -1171,7 +1181,8 @@ class AIService: @unchecked Sendable {
             // Prompt caching (WUKO-73): tools, system and earlier turns stay byte-identical
             // across turns and page changes, so one breakpoint ends the system prompt and
             // one ends the newest turn; the next request reads everything before it.
-            var anthropicTurns = Self.anthropicMessages(from: messages)
+            let wireTools = Self.anthropicTools(tools)
+            var anthropicTurns = Self.anthropicTurns(from: messages, system: system, tools: wireTools).messages
             Self.markCacheBreakpoint(onLastBlockOf: &anthropicTurns)
             body = [
                 "model": configuration.model,
@@ -1180,13 +1191,7 @@ class AIService: @unchecked Sendable {
                 "messages": anthropicTurns
             ]
             if !tools.isEmpty {
-                body["tools"] = tools.map { tool in
-                    [
-                        "name": tool.name,
-                        "description": tool.description,
-                        "input_schema": JSONValue.object(tool.inputSchema).toFoundation()
-                    ]
-                }
+                body["tools"] = wireTools
             }
 
         case .gemini, .vertexAI:
@@ -1274,11 +1279,54 @@ class AIService: @unchecked Sendable {
         turns[turns.count - 1] = last
     }
 
+    private static func anthropicTools(_ tools: [AgentToolDefinition]) -> [[String: Any]] {
+        tools.map { tool in
+            [
+                "name": tool.name,
+                "description": tool.description,
+                "input_schema": JSONValue.object(tool.inputSchema).toFoundation()
+            ]
+        }
+    }
+
+    /// The thinking blocks a reply starts with. A reply that also thinks further on cannot be rebuilt in its order from
+    /// text and calls, so nothing of it is kept.
+    private static func leadingThinking(in json: [String: Any]) -> [JSONValue] {
+        let blocks = (json["content"] as? [[String: Any]]) ?? []
+        func isThinking(_ block: [String: Any]) -> Bool {
+            ["thinking", "redacted_thinking"].contains(block["type"] as? String ?? "")
+        }
+        let leading = blocks.prefix(while: isThinking)
+        guard !blocks.dropFirst(leading.count).contains(where: isThinking) else { return [] }
+        return leading.compactMap { try? JSONValue.fromFoundation($0) }
+    }
+
     static func anthropicMessages(from turns: [AgentModelTurn]) -> [[String: Any]] {
+        anthropicTurns(from: turns, system: "", tools: []).messages
+    }
+
+    /// The messages, and the digest of everything up to their end. Kept thinking goes back only where what stands before
+    /// it is what stood there when it was made: after trimmed history or another system prompt the API may refuse it.
+    private static func anthropicTurns(
+        from turns: [AgentModelTurn], system: String, tools: [[String: Any]]
+    ) -> (messages: [[String: Any]], prefix: String, lastThinking: JSONValue?) {
+        var lastThinking: JSONValue?
         var encoded: [(role: String, blocks: [[String: Any]])] = []
+        var hasher = SHA256()
+        func hash(_ value: Any) {
+            hasher.update(data: (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])) ?? Data())
+        }
+        func digest() -> String {
+            hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        }
+        hash([system, tools] as [Any])
 
         func appendBlocks(role: String, _ newBlocks: [[String: Any]]) {
             guard !newBlocks.isEmpty else { return }
+            // Thinking is not part of the digest: the API lets the oldest be left out. `previous` guards the run.
+            for block in newBlocks where !["thinking", "redacted_thinking"].contains(block["type"] as? String ?? "") {
+                hash([role, block] as [Any])
+            }
             if let last = encoded.last, last.role == role {
                 encoded[encoded.count - 1].blocks.append(contentsOf: newBlocks)
             } else {
@@ -1295,6 +1343,11 @@ class AIService: @unchecked Sendable {
 
             case .assistant(let text, let toolCalls):
                 var blocks: [[String: Any]] = []
+                if let thinking = toolCalls.first?.thinking, encoded.last?.role != "assistant", thinking.prefix == digest(),
+                   lastThinking == nil || lastThinking == thinking.previous {
+                    lastThinking = thinking.blocks.last
+                    blocks = thinking.blocks.compactMap { $0.toFoundation() as? [String: Any] }
+                }
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     blocks.append(["type": "text", "text": text])
                 }
@@ -1343,7 +1396,7 @@ class AIService: @unchecked Sendable {
             }
         }
 
-        return encoded.map { ["role": $0.role, "content": $0.blocks] }
+        return (encoded.map { ["role": $0.role, "content": $0.blocks] }, digest(), lastThinking)
     }
 
     private static func openAIToolDefinitions(from tools: [AgentToolDefinition]) -> [[String: Any]] {
