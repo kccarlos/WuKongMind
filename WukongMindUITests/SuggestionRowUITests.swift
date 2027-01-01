@@ -95,4 +95,24 @@ final class SuggestionRowUITests: DCUITestCase {
             "Read it to me did not start reading the summary aloud."
         )
     }
+
+    /// Gemini is not asked for next steps: the app offers its own once the answer is there, and a tap sends one.
+    func testAGeminiAnswerGetsNextSteps() {
+        let app = launch([
+            "-dc-sample", "-dc-browser-agent-fixture-page", "-dc-browser-agent-demo", "next-steps",
+            "-dc-demo-gemini", "-dc-drawer-detent", "large"
+        ])
+        showAssistant(in: app)
+        XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 30, in: app), "No answer.")
+        let next = app.buttons.matching(identifier: "suggestionNext")
+        XCTAssertTrue(waitOrDump(next.firstMatch, timeout: 10, in: app), "No next steps.")
+        let first = next.firstMatch.label
+        XCTAssertEqual(first, "Summarize the first one")
+        XCTAssertEqual(next.element(boundBy: 1).label, "Compare them in a table")
+        capture("gemini-next-steps")
+        next.firstMatch.tap()
+        let sent = app.staticTexts.matching(identifier: "agentUserMessage").matching(NSPredicate(format: "label == %@", first))
+        XCTAssertTrue(waitOrDump(sent.firstMatch, timeout: 20, in: app), "The tap sent nothing.")
+        XCTAssertTrue(waitForGone(next.firstMatch, timeout: 20), "A short answer needs no next steps.")
+    }
 }
