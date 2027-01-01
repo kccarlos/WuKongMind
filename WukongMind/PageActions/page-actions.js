@@ -2807,16 +2807,24 @@
 		if (hit && /^I?FRAME$/.test(hit.tagName)) return "a frame is at its centre; content in frames is not reachable";
 		return hit && el.contains(hit) ? void 0 : hit ? `<${hit.tagName.toLowerCase()}> is on top of its centre` : "its centre is outside the window";
 	}
+	function centreOf(el) {
+		const middle = (box) => ({
+			x: box.left + box.width / 2,
+			y: box.top + box.height / 2
+		});
+		const centre = middle(el.getBoundingClientRect());
+		const boxes = Array.from(el.getClientRects()).filter((box) => box.width > 0 && box.height > 0);
+		const { x, y } = centre;
+		const inside = boxes.some((box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
+		return boxes.length > 1 && !inside ? middle(boxes[0]) : centre;
+	}
 	function clickPoint(el, doc) {
 		if (!el.isConnected) return ["connected", "the element was removed from the page"];
 		const win = doc.defaultView;
 		const box = el.getBoundingClientRect();
 		if (box.width <= 0 || box.height <= 0 || getComputedStyleSafe(el, win)?.visibility === "hidden") return ["visible", "it has no visible box on the page"];
 		if (el.matches(":disabled") || el.closest("[aria-disabled=\"true\"], [inert]")) return ["enabled", "it or a container is disabled"];
-		const point = {
-			x: box.left + box.width / 2,
-			y: box.top + box.height / 2
-		};
+		const point = centreOf(el);
 		const covered = coveredReason(el, point);
 		return covered ? ["covered", covered] : point;
 	}

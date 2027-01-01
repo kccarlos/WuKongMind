@@ -1001,6 +1001,39 @@ describe('click on a ref', () => {
     expect(res.success).toBe(true);
     expect(seen.filter(e => e.type === 'click')).toHaveLength(1);
   });
+  describe('a link on two lines', () => {
+    const rect = (left: number, top: number, width: number, height: number): DOMRect =>
+      ({ left, top, width, height, x: left, y: top, right: left + width, bottom: top + height, toJSON: () => '' }) as DOMRect;
+    // Measured on a phone: 'Returns' ends one line, '& exchanges' starts the next.
+    const lines = [rect(302, 544, 76, 20), rect(20, 570, 77, 20)];
+    const link = async () => {
+      document.body.innerHTML = '<p>Read <a id="a" href="#r">Returns &amp; exchanges</a></p><div id="bar"></div>';
+      const a = document.getElementById('a') as HTMLElement;
+      const prepared = await prepare('Returns');
+      setBox(a, { left: 20, top: 544, width: 358, height: 46 });
+      a.getClientRects = () => lines as unknown as DOMRectList;
+      const on = (x: number, y: number) => lines.some(l => x >= l.left && x <= l.right && y >= l.top && y <= l.bottom);
+      return { a, prepared, on };
+    };
+
+    it('is clicked in its first line, not on the text between the lines', async () => {
+      const { a, prepared, on } = await link();
+      hitTest((x, y) => (on(x, y) ? a : document.querySelector('p')));
+      const seen = recordEvents(a);
+      const res = await click(prepared);
+      expect(res.success).toBe(true);
+      expect(seen.find(e => e.type === 'click')?.event).toMatchObject({ clientX: 340, clientY: 554 });
+    });
+
+    it('gets no click when its first line is covered', async () => {
+      const { a, prepared, on } = await link();
+      hitTest((x, y) => (y < 565 ? document.getElementById('bar') : on(x, y) ? a : document.querySelector('p')));
+      const seen = recordEvents(a);
+      expect(await click(prepared)).toMatchObject({ success: false, code: 'NOT_COVERED' });
+      expect(seen).toHaveLength(0);
+    });
+  });
+
   describe('reached, only when expect is given', () => {
     it('holds for url_contains after an SPA route change, text_appears and element_gone', async () => {
       document.body.innerHTML = '<button id="route">Open settings</button>';

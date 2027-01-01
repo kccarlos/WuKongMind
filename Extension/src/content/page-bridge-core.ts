@@ -2127,7 +2127,18 @@ function coveredReason(el: Element, { x, y }: ClickPoint): string | undefined {
       : 'its centre is outside the window';
 }
 
-// The centre of the element as it is now, or the check that fails.
+// The centre of the element. A link on two lines has two boxes, and the centre of both together may lie in neither, on the
+// text around the link: then the centre of the first box, as WebDriver takes it.
+function centreOf(el: Element): ClickPoint {
+  const middle = (box: DOMRect): ClickPoint => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+  const centre = middle(el.getBoundingClientRect());
+  const boxes = Array.from(el.getClientRects()).filter(box => box.width > 0 && box.height > 0);
+  const { x, y } = centre;
+  const inside = boxes.some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
+  return boxes.length > 1 && !inside ? middle(boxes[0] as DOMRect) : centre;
+}
+
+// The point to click in the element as it is now, or the check that fails.
 function clickPoint(el: Element, doc: Document): ClickPoint | [ClickCheck, string] {
   if (!el.isConnected) {
     return ['connected', 'the element was removed from the page'];
@@ -2140,7 +2151,7 @@ function clickPoint(el: Element, doc: Document): ClickPoint | [ClickCheck, strin
   if (el.matches(':disabled') || el.closest('[aria-disabled="true"], [inert]')) {
     return ['enabled', 'it or a container is disabled'];
   }
-  const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  const point = centreOf(el);
   const covered = coveredReason(el, point);
   return covered ? ['covered', covered] : point;
 }

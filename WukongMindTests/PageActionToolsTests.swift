@@ -292,6 +292,29 @@ final class PageActionToolsTests: XCTestCase {
 
     // MARK: The page changes under the card
 
+    /// A link on two lines: the centre of both lines together is the text between them, not the link.
+    private static let twoLines = """
+    <p style="width:300px;font:20px/28px monospace">Words before it <a id="t" href="#there">Returns and</a></p>
+    """
+
+    func testALinkOnTwoLinesIsClickedOnItsFirstLine() async throws {
+        let rig = try await makeRig(Self.twoLines)
+        let lines = try await rig.page.page("return document.getElementById('t').getClientRects().length") as? Int
+        XCTAssertEqual(lines, 2)
+        let result = try await perform(rig, "click")
+        XCTAssertFalse(result.isError, result.output)
+        let events = try await seen(rig)
+        XCTAssertEqual(events, ["pointerdown", "mousedown", "click"])
+    }
+
+    func testALinkOnTwoLinesUnderABannerGetsNoClick() async throws {
+        let rig = try await makeRig(Self.twoLines + "<div style=\"position:fixed;inset:0;background:#fff\">Banner</div>")
+        let result = try await perform(rig, "click")
+        XCTAssertTrue(result.output.contains("NOT_COVERED"), result.output)
+        let events = try await seen(rig)
+        XCTAssertEqual(events, [])
+    }
+
     func testAPageThatChangesWhileTheCardIsOpenGetsNoClick() async throws {
         let changes = [
             "document.getElementById('t').textContent = 'Place order'",
