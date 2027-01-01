@@ -41,7 +41,7 @@ struct PageToolCallResult: Codable, Equatable, Sendable {
 }
 
 enum PageToolCallFailureCode: String, Codable, Equatable, Sendable {
-    case disabled, detached, invalidName, invalidArguments, notFound, timedOut, responseTooLarge, executionThrew
+    case disabled, detached, invalidName, invalidArguments, notFound, timedOut, pageReplaced, responseTooLarge, executionThrew
 }
 
 struct PageToolCallFailure: Error, LocalizedError, Codable, Equatable, Sendable {
@@ -71,6 +71,8 @@ final class PageToolBridge {
     nonisolated static let defaultMaxResponseBytes = 2 * 1_024 * 1_024
 
     weak var webView: WKWebView?
+    /// Ends a call whose page is gone (`AgentBridge.documentCommitted`).
+    weak var agentBridge: AgentBridge?
     private(set) var scriptWorlds: [WKContentWorld]
     private(set) var ownedScriptWorlds: [String: WKContentWorld] = [:]
     var onEnabledChanged: (@MainActor (Bool) -> Void)?
@@ -342,12 +344,20 @@ final class PageToolBridge {
         }
         let clampedTimeoutMs = max(1, Int((timeout * 1_000).rounded()))
         let start = CFAbsoluteTimeGetCurrent()
+        var isPageReplaced = false
         let dict = await evalBridge(
             world: world, op: "call",
             extraArgs: ["owner": ownerID ?? "", "name": name, "argsJSON": argumentsJSON, "timeoutMs": clampedTimeoutMs, "maxBytes": maxResponseBytes],
-            timeout: max(0.05, timeout) + 1.5
+            timeout: max(0.05, timeout) + 1.5, onPageReplaced: { isPageReplaced = true }
         )
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1_000
+        if isPageReplaced {
+            return .failure(PageToolCallFailure(
+                code: .pageReplaced,
+                message: "Another page took the place of this one while '\(name)' ran, so its result is lost. What it did before that is done. Read the page before you act.",
+                durationMs: elapsedMs
+            ))
+        }
         guard let dict else {
             return .failure(PageToolCallFailure(code: .timedOut, message: "Tool '\(name)' timed out.", durationMs: elapsedMs))
         }
@@ -374,10 +384,18 @@ final class PageToolBridge {
         ))
     }
 
-    private func evalBridge(world: WKContentWorld, op: String, extraArgs: [String: Any], timeout: TimeInterval) async -> [String: Any]? {
+    private func evalBridge(
+        world: WKContentWorld, op: String, extraArgs: [String: Any], timeout: TimeInterval, onPageReplaced: (() -> Void)? = nil
+    ) async -> [String: Any]? {
         guard let webView else { return nil }
         let args: [String: Any] = ["slot": bridgeSlot, "secret": bridgeSecret, "op": op, "args": extraArgs]
         let js = "const fn = window[slot]; return typeof fn === 'function' ? await fn(secret, op, args) : { ok: false, code: 'not_found', tools: [] };"
+        if let onPageReplaced, let agentBridge, agentBridge.webView === webView {
+            // A task of its own: stopping the run does not end the call, as below.
+            let call = Task { try await agentBridge.callAsyncJS(script: js, arguments: args, world: world, timeout: timeout, endsWithPage: true) as? [String: Any] }
+            do { return try await call.value } catch AgentBridgeError.pageReplaced { onPageReplaced() } catch {}
+            return nil
+        }
         return await webView.bounded(.seconds(max(0.05, timeout))) {
             webView.callAsyncJavaScript(js, arguments: args, in: nil, in: world, completionHandler: $0)
         } as? [String: Any]

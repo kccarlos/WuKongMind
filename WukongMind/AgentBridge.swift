@@ -52,6 +52,8 @@ struct JSExecutionResult: Equatable, Sendable {
     var error: String?
     /// Background tabs opened via `window.open` or `target="_blank"` during `runAgentJS`.
     var openedTabs: [OpenedBrowserTab] = []
+    /// Another page took the place of the one the script ran in: its value and console lines are lost.
+    var pageReplaced = false
 
     var succeeded: Bool { error == nil }
 }
@@ -105,6 +107,8 @@ enum AgentBridgeError: LocalizedError, Equatable, Sendable {
     case selectorNotFound(String)
     case javaScriptFailed(String)
     case timedOut(seconds: Double)
+    /// The web view shows another document than the one that ran the call.
+    case pageReplaced
     case invalidWaitArguments
     case navigationUnavailable
     case screenshotFailed(String)
@@ -124,6 +128,8 @@ enum AgentBridgeError: LocalizedError, Equatable, Sendable {
                 ? String(Int(seconds))
                 : String(format: "%.1f", seconds)
             return "JavaScript execution timed out after \(formatted)s."
+        case .pageReplaced:
+            return "The page was replaced by another one before it answered."
         case .invalidWaitArguments:
             return "wait_for requires a non-empty 'selector' or a positive 'ms' duration."
         case .navigationUnavailable:
@@ -323,8 +329,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
     private var savedCanOpenWindows = false
     private var pendingAgentPopupTabs: [OpenedBrowserTab] = []
     private var pageDialogNotes: [String] = []
-    /// Ends the wait of each page action call still without an answer (`documentCommitted`).
-    var pageCalls: [String: () -> Void] = [:]
+    /// The calls that end when their document is gone, each with the world it runs in (`documentCommitted`).
+    var pageCalls: [String: (world: WKContentWorld, end: () -> Void)] = [:]
     /// True while the Agent's `run_js` tool is executing on this bridge.
     var isRunningAgentJS: Bool { agentJSCallDepth > 0 }
     /// Answers `wukong.fetch(url)` (the native HTTP client, with its cookie, pacing and site rules).
@@ -856,7 +862,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
                 script: wrapped,
                 arguments: token.map { ["__wukongCallToken": $0] } ?? [:],
                 world: world,
-                timeout: effectiveTimeout
+                timeout: effectiveTimeout,
+                endsWithPage: true
             )
         } catch let cancellation as CancellationError {
             throw cancellation
@@ -864,6 +871,10 @@ final class AgentBridge: NSObject, AgentPageDriving {
             switch bridgeError {
             case .webViewUnavailable, .timedOut:
                 throw bridgeError
+            case .pageReplaced:
+                // What looks at the page next should find the new one, not a half of it.
+                await waitForLoad()
+                return JSExecutionResult(valueJSON: nil, consoleOutput: [], error: nil, pageReplaced: true)
             case .javaScriptFailed(let message):
                 return JSExecutionResult(
                     valueJSON: nil,
@@ -1033,16 +1044,25 @@ final class AgentBridge: NSObject, AgentPageDriving {
         let trimmedSelector = selector?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let targetSelector = trimmedSelector, !targetSelector.isEmpty {
             let timeoutMs = max(1, min(milliseconds ?? Self.defaultWaitTimeoutMs, 60_000))
-            let timeoutSeconds = Double(timeoutMs) / 1_000.0 + 2.0
-            let raw = try await callAsyncJS(
-                script: Self.waitForSelectorScript,
-                arguments: [
-                    "selector": targetSelector,
-                    "timeoutMs": timeoutMs
-                ],
-                world: Self.isolatedWorld,
-                timeout: timeoutSeconds
-            )
+            let start = ContinuousClock.now
+            var raw: Any?
+            var waited = 0
+            while true {
+                let left = max(1, timeoutMs - waited)
+                do {
+                    raw = try await callAsyncJS(
+                        script: Self.waitForSelectorScript,
+                        arguments: ["selector": targetSelector, "timeoutMs": left],
+                        world: Self.isolatedWorld,
+                        timeout: Double(left) / 1_000.0 + 2.0,
+                        endsWithPage: true
+                    )
+                    break
+                } catch AgentBridgeError.pageReplaced {
+                    // It only looks, so it goes on looking in the new page, for the time that is left.
+                    waited = Int(start.duration(to: .now) / .milliseconds(1))
+                }
+            }
             guard let dict = raw as? [String: Any] else {
                 throw AgentBridgeError.javaScriptFailed("Failed while waiting for selector '\(targetSelector)'.")
             }
@@ -1050,7 +1070,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
                 throw AgentBridgeError.invalidSelector(targetSelector)
             }
             let matched = (dict["matched"] as? Bool) ?? false
-            let elapsedMs = (dict["elapsedMs"] as? Int) ?? timeoutMs
+            let elapsedMs = (dict["elapsedMs"] as? Int).map { waited + $0 } ?? timeoutMs
             return WaitForResult(
                 mode: .selector,
                 matched: matched,
@@ -1173,24 +1193,36 @@ final class AgentBridge: NSObject, AgentPageDriving {
         }
     }
 
-    /// `onWait` gets a closure that ends the wait with nil; a later answer is then dropped.
+    /// `endsWithPage`: throws `pageReplaced` when another document takes the place of the one that runs the call. WebKit
+    /// may keep the old one for Back and then never ends its calls (`documentCommitted`); a later answer is dropped.
     func callAsyncJS(
         script: String,
         arguments: [String: Any],
         world: WKContentWorld,
         timeout: TimeInterval,
-        onWait: ((_ end: @escaping () -> Void) -> Void)? = nil
+        endsWithPage: Bool = false
     ) async throws -> Any? {
         try Task.checkCancellation()
         guard let webView else {
             throw AgentBridgeError.webViewUnavailable
+        }
+        var script = script, arguments = arguments
+        let call = UUID().uuidString
+        defer { pageCalls[call] = nil }
+        if endsWithPage {
+            // The document that runs the call holds its mark. Nothing before `script` on its first line but this, so an
+            // error still names the right line.
+            arguments["__wukongCall"] = call
+            script = "const __wukongMark = Symbol.for(__wukongCall); "
+                + "Object.defineProperty(globalThis, __wukongMark, { value: true, configurable: true }); "
+                + "try { return await (async () => { \(script)\n})(); } finally { delete globalThis[__wukongMark]; }"
         }
 
         let box = ContinuationBox()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
                 box.install(continuation)
-                onWait? { box.resume(returning: nil) }
+                if endsWithPage { pageCalls[call] = (world, { box.resume(throwing: AgentBridgeError.pageReplaced) }) }
 
                 let timeoutTask = Task { @MainActor in
                     let milliseconds = max(1, Int((timeout * 1_000).rounded()))

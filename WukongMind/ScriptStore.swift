@@ -4146,6 +4146,7 @@ final class ScriptWebController: ScriptLiveApplying {
             runtimeProvider: { [weak store] in .unavailable(isGlobalScriptsEnabled: store?.isGlobalEnabled ?? false) }
         )
         self.pageToolBridge = pageToolBridge
+        pageToolBridge?.agentBridge = agentBridge
 
         pageToolBridge?.onEnabledChanged = { [weak self] _ in
             guard let self else { return }
