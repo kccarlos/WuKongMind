@@ -644,6 +644,55 @@ describe('OpenAI-compatible providers', () => {
   });
 });
 
+describe('OpenRouter default model', () => {
+  it('asks it to think little, leaves room for the thoughts and sends no temperature', () => {
+    const flags = { includeStreamOptions: true, responseFormatMode: 'none' as const };
+    const request: AIRequest = {
+      providerId: 'openrouter',
+      modelId: 'moonshotai/kimi-k3.2-flash',
+      role: 'summary',
+      systemPrompt: '',
+      messages: [{ role: 'user', content: 'Sum up' }],
+      temperature: 0,
+      maxTokens: 1024
+    };
+    const body = buildOpenAICompatRequestBody('openrouter', request, flags);
+    expect(body.reasoning).toEqual({ effort: 'low' });
+    expect(body.max_tokens).toBe(1024 + 16_384);
+    expect(body.temperature).toBeUndefined();
+
+    const other = buildOpenAICompatRequestBody('openrouter', { ...request, modelId: 'openai/gpt-4o' }, flags);
+    expect(other).toMatchObject({ max_tokens: 1024, temperature: 0 });
+    expect(other.reasoning).toBeUndefined();
+  });
+
+  it('steps down from the limit it sent, not from the smaller one asked for', async () => {
+    const sent: number[] = [];
+    const limitFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      sent.push((JSON.parse(String(init?.body)) as { max_tokens: number }).max_tokens);
+      if (sent.length === 1) {
+        return new Response('{"error":{"message":"Insufficient credits for max_tokens"}}', { status: 402 });
+      }
+      return makeSseResponse(['data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n']);
+    });
+    await collectEvents(
+      streamOpenAICompatChat(
+        {
+          providerId: 'openrouter',
+          modelId: 'moonshotai/kimi-k3.2-flash',
+          role: 'summary',
+          systemPrompt: '',
+          maxTokens: 1024,
+          messages: [{ role: 'user', content: 'Sum up' }]
+        },
+        { apiKey: 'sk-test1234567890abcdef' },
+        { fetchImpl: limitFetch }
+      )
+    );
+    expect(sent).toEqual([1024 + 16_384, 16_384]);
+  });
+});
+
 describe('OpenRouter prompt caching for Anthropic models', () => {
   const flags = { includeStreamOptions: true, responseFormatMode: 'none' as const };
   const request = (modelId: string, messages: AIRequest['messages']): AIRequest => ({
