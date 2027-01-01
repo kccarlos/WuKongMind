@@ -295,6 +295,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     let barMorph = BrowserBarScrollCoordinator()
     /// A finger came down on the page (true), or the last one lifted (false).
     var onPageTouch: ((Bool) -> Void)?
+    private var pullToRefresh: PagePullToRefresh?
     /// What the assistant knows about the current page.
     @Published private(set) var pageContext = PageContext.empty {
         didSet {
@@ -788,6 +789,14 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         }
         barMorph.attach(to: createdWebView.scrollView)
         createdWebView.addGestureRecognizer(PageTouchRecognizer { [weak self] in self?.onPageTouch?($0) })
+        pullToRefresh = PagePullToRefresh(
+            webView: createdWebView, scrollView: createdWebView.scrollView,
+            canRefresh: { [weak self] in
+                guard let self else { return false }
+                return !showsForumsHome && !isLoading && !barMorph.state.isKeyboardFrozen && webView.url != nil
+            },
+            refresh: { [weak self] in self?.reload() }
+        )
         scrollObservation = createdWebView.scrollView.observe(\.contentOffset, options: [.new]) {
             [weak self] scrollView, _ in
             Task { @MainActor [weak self] in
