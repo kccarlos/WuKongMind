@@ -3443,9 +3443,9 @@ actor BrowserAgentDemoClient: AgentModelClient {
                 text: turn == 1 ? """
                 Three threads moved today:
 
-                - [Night ferries: which towns next?](https://talk.example.org/t/1) has 24 new replies, most of them about the harbor towns.
-                - [Which solar panel for a small boat?](https://talk.example.org/t/2) has nine, with two measurements.
-                - [Winter tides, explained](https://talk.example.org/t/3) was closed after its author posted the final chart.
+                - [Night ferries: which towns next?](https://talk.example.org/posts/1) has 24 new replies, most of them about the harbor towns.
+                - [Which solar panel for a small boat?](https://talk.example.org/posts/2) has nine, with two measurements.
+                - [Winter tides, explained](https://talk.example.org/posts/3) was closed after its author posted the final chart.
                 """ : "Done.",
                 stopReason: "end_turn",
                 usage: AgentTokenUsage(inputTokens: 480, outputTokens: 60)
