@@ -22,7 +22,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # path|trimmed line for every offending line outside WukongMind/Sites/.
-{ grep -rnE --include='*.swift' "$pattern" WukongMind WukongMindShare || true; } |
+{ grep -rnE --include='*.swift' "$pattern" WukongMind WukongMindShare WukongMindWidgets || true; } |
   { grep -v '^WukongMind/Sites/' || true; } |
   sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/\1|/' |
   { grep -vE '^[^|]+\|//' || true; } |

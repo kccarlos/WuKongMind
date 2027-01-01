@@ -5,7 +5,7 @@
 #   scripts/i18n/sync-catalogs.sh            # build, sync, report
 #   scripts/i18n/sync-catalogs.sh --no-build # sync from the last build
 #
-# 1. Builds the app and the share extension for the simulator into a
+# 1. Builds the app, the widgets and the share extension for the simulator into a
 #    dedicated derived-data folder with SWIFT_EMIT_LOC_STRINGS=YES; the
 #    compiler writes one .stringsdata file per source file with every
 #    localizable literal (Text("…"), String(localized:), …).
@@ -58,5 +58,6 @@ sync_target() {
 
 sync_target WukongMind WukongMind/Localizable.xcstrings
 sync_target WukongMindShare WukongMindShare/Localizable.xcstrings
+sync_target WukongMindWidgets WukongMindWidgets/Localizable.xcstrings
 
 python3 "$repo_root/scripts/i18n/check-catalogs.py"

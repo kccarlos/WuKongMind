@@ -1,7 +1,7 @@
 # Architecture
 
 WukongMind is a SwiftUI app with a `WKWebView` browser and an AI
-assistant beside it, plus a share extension. It has no third-party
+assistant beside it, plus a share extension and a widget extension. It has no third-party
 dependencies and no backend: the app talks directly to the forum and to the AI
 provider the user chose.
 
@@ -818,8 +818,20 @@ button; the deployment target stays iOS 17.
 
 `System/AppIntents.swift`, `System/SystemEntry.swift`,
 `System/Spotlight.swift` and `AppModel+System.swift`. They live in the app
-target. There is no extension, so there are no widgets or Control Center
-control yet: those need a widget extension.
+target and run in the app.
+
+**Widgets and controls.** `WukongMindWidgets` has a Home Screen widget (small,
+medium: search, Ask the Agent, Voice Chat), three round Lock Screen widgets and, from iOS
+18, three controls (Control Center, the Lock Screen's buttons, the Action
+button). They run New Search, New Question and Start a Voice Chat
+(`System/EntryPoints.swift`, compiled into both targets; what they do is in
+`AppModel+EntryPoints.swift`). They wait for the app lock like every outside
+request, and voice asks for the same consent and microphone permission as the
+button in the app. There is no `wukongmind://` link for them, because any web
+page could open one and start the microphone. The widgets show fixed words
+only, no page, bookmark or chat: the Home Screen is outside the app lock. So
+the extension needs no App Group. Device builds leave it out until
+`DC_ENABLE_WIDGETS=YES` ([CI.md](CI.md#widgets)).
 
 **Intents.** Summarize Link (a URL, or the clipboard's link), Ask a Site (a
 `ForumEntity` and a question), Start a Voice Chat, Open Topic (a

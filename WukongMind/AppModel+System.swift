@@ -49,6 +49,10 @@ extension AppModel: SystemEntryRouting {
             searchFromSystem(words)
         case .openLink(let url):
             openLinkFromSystem(url)
+        case .newSearch:
+            newSearchFromSystem()
+        case .newQuestion:
+            newQuestionFromSystem()
         }
     }
 
@@ -91,6 +95,7 @@ extension AppModel: SystemEntryRouting {
 
     /// Starts voice; without a Gemini or Vertex key, Settings › Voice.
     private func startVoiceFromSystem() {
+        guard takesEntryPoints else { return }
         guard voiceProvider != nil else {
             requestedSettingsPage = .voice
             return

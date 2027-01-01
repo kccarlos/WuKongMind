@@ -146,7 +146,7 @@ graph with UUIDs removed (`xcodeproj-tree.rb`) and the scheme without
 `BlueprintIdentifier` lines. It always generates with the defaults (no team,
 default bundle IDs, build 1, so no CloudKit and the committed base
 entitlements), ignoring `DEVELOPMENT_TEAM`, `BUNDLE_ID_PREFIX`,
-`BUILD_NUMBER`, `DC_ENABLE_PCC`, and `DC_ENABLE_CLOUDKIT`. To fix a failure,
+`BUILD_NUMBER`, and the `DC_ENABLE_*` variables. To fix a failure,
 run `env -u DEVELOPMENT_TEAM ruby scripts/generate_project.rb` (and without
 the other variables, and without a `Config/DevelopmentTeam.txt`, which the
 check never sees) and commit.
@@ -196,7 +196,7 @@ flowchart LR
    - regenerates the project with `BUILD_NUMBER` and the workflow's signing and
      capability settings (`DEVELOPMENT_TEAM`, `BUNDLE_ID_PREFIX`,
      `DC_ENABLE_PCC`, `DC_ENABLE_CLOUDKIT`, `DC_ENABLE_SHARE_EXTENSION`,
-     `DC_ENABLE_APP_GROUP`),
+     `DC_ENABLE_APP_GROUP`, `DC_ENABLE_WIDGETS`),
    - installs the API key and distribution certificate (`import-signing.sh`),
      and fetches `PROFILE_APP` via `fetch-profiles.rb` (falling back to
      automatic signing with the API key if no profile with that name exists yet),
@@ -288,6 +288,7 @@ gh variable set DC_ENABLE_CLOUDKIT -R $R --body 'NO'  # optional: only to ship w
 | `BUNDLE_ID_PREFIX` | variable | Optional, forks |
 | `DC_ENABLE_PCC` | variable | Optional, `YES` to build with Private Cloud Compute ([APPLE_INTELLIGENCE.md](APPLE_INTELLIGENCE.md)) |
 | `DC_ENABLE_CLOUDKIT` | variable | Optional, `YES` to build with iCloud sync once the container is registered |
+| `DC_ENABLE_WIDGETS`, `PROFILE_WIDGETS` | variable | Optional, `YES` and the profile's name: ship the widgets ([below](#widgets)) |
 | `BUILD_NUMBER_BASE` | variable | Optional, added to the run number (default 100) |
 | `TESTFLIGHT_GROUPS` | variable | Optional, external TestFlight groups (comma-separated) that get every build |
 | `CI_MACOS_RUNNER`, `CI_XCODE_APP` | variable | Optional runner override (below) |
@@ -326,6 +327,21 @@ Signing notes:
 - The `testflight` job uses a GitHub Environment named `testflight` (GitHub
   creates it on the first run). Add required reviewers to it (Settings ›
   Environments) if you want to approve each upload.
+
+### Widgets
+
+Simulator builds always have the widget extension. Device builds, so also
+TestFlight, leave it out until these exist (App Store Connect team of the app):
+
+1. App ID (Identifiers, type App): `io.github.kccarlos.wukongmind.widgets`,
+   explicit, no capabilities. No App Group is needed.
+2. Profile (App Store Connect distribution) for that App ID with the same Apple
+   Distribution certificate as `PROFILE_APP`, named `WukongMind Widgets App Store`.
+3. Repo variable `DC_ENABLE_WIDGETS` = `YES`. `PROFILE_WIDGETS` only for another
+   profile name.
+
+With `YES` and no such profile, the release falls back to automatic signing,
+which may create the App ID by itself: do 1 and 2 first.
 
 ## Runners and cost
 
