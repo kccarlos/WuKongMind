@@ -1145,7 +1145,7 @@ final class CoreTests: XCTestCase {
     func testVertexAIProviderDefaultsAndBuiltInModels() async throws {
         let configuration = ProviderConfiguration(provider: .vertexAI)
         XCTAssertEqual(configuration.baseURL, "https://aiplatform.googleapis.com/v1")
-        XCTAssertEqual(configuration.model, "gemini-2.5-flash")
+        XCTAssertEqual(configuration.model, "gemini-3.5-flash-lite")
         XCTAssertTrue(AIProvider.vertexAI.requiresAPIKey)
         XCTAssertEqual(AIProvider(rawValue: "vertexai"), .vertexAI)
         XCTAssertTrue(AIProvider.vertexAIModels.contains(configuration.model))
@@ -1360,7 +1360,7 @@ final class CoreTests: XCTestCase {
         let request = try XCTUnwrap(seen)
         XCTAssertEqual(
             request.url?.absoluteString,
-            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:streamGenerateContent?alt=sse"
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse"
         )
         XCTAssertEqual(request.value(forHTTPHeaderField: "x-goog-api-key"), "vertex-test-key")
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
@@ -1384,7 +1384,7 @@ final class CoreTests: XCTestCase {
         }
         XCTAssertEqual(
             seen?.url?.absoluteString,
-            "https://aiplatform.googleapis.com/v1/projects/demo/locations/global/publishers/google/models/gemini-2.5-flash:countTokens"
+            "https://aiplatform.googleapis.com/v1/projects/demo/locations/global/publishers/google/models/gemini-3.5-flash-lite:countTokens"
         )
         XCTAssertEqual(seen?.httpMethod, "POST")
     }

@@ -21,15 +21,54 @@ final class ThinkingRoomTests: XCTestCase {
         override func stopLoading() {}
     }
 
-    /// The output limit on the wire, for the Agent's tool turn and for the streamed reply.
-    private func limit(_ provider: AIProvider, _ model: String, streamed: Bool = false) throws -> Int {
+    /// The request on the wire, for the Agent's tool turn and for the streamed reply.
+    private func body(_ provider: AIProvider, _ model: String, streamed: Bool = false, tools: [AgentToolDefinition] = []) throws -> [String: Any] {
         let configuration = ProviderConfiguration(model: model, baseURL: provider.defaultBaseURL, apiKey: "k")
         let wire = streamed
             ? try AIService().makeRequest(system: "s", messages: [ChatMessage(role: .user, content: "q")], configuration: configuration, provider: provider, maxTokens: 4_096)
-            : try AIService().makeToolRequest(system: "s", messages: [.user("q")], tools: [], configuration: configuration, provider: provider, maxTokens: 4_096)
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(wire.httpBody)) as? [String: Any])
+            : try AIService().makeToolRequest(system: "s", messages: [.user("q")], tools: tools, configuration: configuration, provider: provider, maxTokens: 4_096)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(wire.httpBody)) as? [String: Any])
+    }
+
+    private func limit(_ provider: AIProvider, _ model: String, streamed: Bool = false) throws -> Int {
+        let body = try body(provider, model, streamed: streamed)
         if let generation = body["generationConfig"] as? [String: Any] { return try XCTUnwrap(generation["maxOutputTokens"] as? Int) }
-        return try XCTUnwrap(body["max_tokens"] as? Int)
+        return try XCTUnwrap((body["max_completion_tokens"] ?? body["max_tokens"]) as? Int)
+    }
+
+    /// Settings a model refuses are an error 400, so each default gets the ones its maker documents.
+    func testRequestsFitTheModel() throws {
+        let tools = [AgentNextSteps.definition]
+        for model in [AIProvider.openAI.defaultModel, "gpt-5-mini", "o3-mini"] {
+            for body in [try body(.openAI, model, streamed: true), try body(.openAI, model, tools: tools)] {
+                XCTAssertNil(body["max_tokens"], model)
+                XCTAssertNil(body["temperature"], model)
+            }
+        }
+        XCTAssertEqual(try body(.openAI, AIProvider.openAI.defaultModel, tools: tools)["reasoning_effort"] as? String, "none")
+        XCTAssertNil(try body(.openAI, AIProvider.openAI.defaultModel, streamed: true)["reasoning_effort"])
+        XCTAssertNil(try body(.openAI, "gpt-5-mini", tools: tools)["reasoning_effort"], "GPT-5 has no such level.")
+        let older = try body(.openAI, "gpt-4o", tools: tools)
+        XCTAssertEqual(older["temperature"] as? Double, 0.2)
+        XCTAssertNotNil(older["max_tokens"])
+
+        func thinking(_ body: [String: Any]) -> String? { (body["thinking"] as? [String: Any])?["type"] as? String }
+        XCTAssertEqual(thinking(try body(.deepSeek, AIProvider.deepSeek.defaultModel, streamed: true)), "disabled")
+        XCTAssertEqual(thinking(try body(.deepSeek, "deepseek-v4-pro", tools: tools)), "disabled")
+        XCTAssertNil(thinking(try body(.deepSeek, "deepseek-v4-pro", streamed: true)), "A chosen model thinks as its maker set it.")
+        let router = try body(.openRouter, AIProvider.openRouter.defaultModel, tools: tools)
+        XCTAssertEqual((router["reasoning"] as? [String: Any])?["effort"] as? String, "low")
+        XCTAssertNil(router["temperature"])
+
+        for provider in [AIProvider.gemini, .vertexAI] {
+            for streamed in [true, false] {
+                func temperature(_ model: String) throws -> Any? {
+                    try XCTUnwrap(body(provider, model, streamed: streamed)["generationConfig"] as? [String: Any])["temperature"]
+                }
+                XCTAssertNil(try temperature(provider.defaultModel))
+                XCTAssertEqual(try temperature("gemini-2.5-pro") as? Double, 0.2)
+            }
+        }
     }
 
     func testThinkingModelsGetRoomOnTopOfTheAnswerLimit() throws {
@@ -43,12 +82,17 @@ final class ThinkingRoomTests: XCTestCase {
         XCTAssertEqual(try limit(.gemini, "gemini-2.5-flash", streamed: true), 4_096 + room)
         XCTAssertEqual(try limit(.openAI, "o3-mini", streamed: true), 4_096 + room)
         XCTAssertEqual(try limit(.openAI, "gpt-4o", streamed: true), 4_096)
+        // Every cloud default thinks, or may.
+        for provider in [AIProvider.openRouter, .openAI, .anthropic, .groq, .gemini, .vertexAI, .xAI] {
+            XCTAssertEqual(try limit(provider, provider.defaultModel), 4_096 + room, provider.rawValue)
+            XCTAssertEqual(try limit(provider, provider.defaultModel, streamed: true), 4_096 + room, provider.rawValue)
+        }
     }
 
     func testOtherModelsKeepTheirLimit() throws {
         XCTAssertEqual(try limit(.gemini, "gemini-2.0-flash"), 4_096)
         XCTAssertEqual(try limit(.openAI, "gpt-4o"), 4_096)
-        XCTAssertEqual(try limit(.anthropic, "claude-haiku-5-5"), 4_096)
+        XCTAssertEqual(try limit(.anthropic, "claude-haiku-4-5-20251001"), 4_096)
     }
 
     func testAStreamOfOnlyThoughtsStaysAClearFailure() async {

@@ -38,20 +38,22 @@ enum AIProvider: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Each maker's current small or cheap model, checked against its own documentation on 2027-01-01. A request to one
+    /// of them must fit `AIService.chatSettings` and `outputLimit`.
     var defaultModel: String {
         switch self {
         // The backend is chosen at run time; records store "On-device" or
         // "Private Cloud Compute" (`RunSettings.resolvingAppleIntelligence`).
         case .appleIntelligence: "Automatic"
-        case .openRouter: "moonshotai/kimi-k2"
-        case .openAI: "gpt-4o-mini"
-        case .anthropic: "claude-3-haiku-20240307"
-        case .groq: "llama-3.1-8b-instant"
-        case .gemini: "gemini-2.5-flash"
-        case .vertexAI: "gemini-2.5-flash"
+        case .openRouter: "moonshotai/kimi-k3.2-flash"
+        case .openAI: "gpt-6-luna"
+        case .anthropic: "claude-haiku-5-5"
+        case .groq: "openai/gpt-oss-20b"
+        case .gemini: "gemini-3.5-flash-lite"
+        case .vertexAI: "gemini-3.5-flash-lite"
         case .ollama: "llama3.2"
-        case .xAI: "grok-3"
-        case .deepSeek: "deepseek-chat"
+        case .xAI: "grok-4.3"
+        case .deepSeek: "deepseek-flash"
         case .lmStudio: "local-model"
         case .nvidia: "deepseek-ai/deepseek-v4-flash-0731"
         }
