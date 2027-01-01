@@ -3765,6 +3765,7 @@ final class AppModel: ObservableObject {
         fresh.aiConsent = settings.aiConsent
         fresh.voiceConsent = settings.voiceConsent
         settings = fresh
+        ReaderStyleStore.shared.style = ReaderStyle()
         discoveredModels = [:]
         providerChecks = [:]
         save()

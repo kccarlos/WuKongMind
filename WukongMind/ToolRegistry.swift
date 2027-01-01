@@ -3265,6 +3265,8 @@ extension ToolRegistry {
             reloadOutcome = try await bridge.reload(timeout: ToolRegistry.navigationTimeout)
         } catch AgentBridgeError.navigationUnavailable {
             _ = await liveApplier?.endCandidateVerification()
+            // The script runs on the open page next, without the reload that would close the Reader.
+            await bridge.bringPageInFront()
             return .fallbackLiveApply
         } catch let cancellation as CancellationError {
             _ = await liveApplier?.endCandidateVerification()

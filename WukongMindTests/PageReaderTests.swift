@@ -145,7 +145,20 @@ final class PageReaderTests: XCTestCase {
         let stories = "<title>News</title><main>" + (1...6).map { "<div><h2><a href='/\($0)'>Story \($0)</a></h2><p>\(Self.paragraph)</p></div>" }.joined() + "</main>"
         let cards = "<title>News</title><main>" + (1...6).map { "<a href='/\($0)'><div><b>Story \($0)</b><p>\(Self.paragraph)</p></div></a>" }.joined() + "</main>"
         let sections = "<title>Harbours</title><main>" + (1...6).map { "<section><h2>Part \($0)</h2><div>\(Self.text(2))</div></section>" }.joined() + "</main>"
+        // Like an encyclopedia's main page: its title is hidden, short texts between lists of links.
+        let links = "<ul>" + (1...8).map { "<li><a href='/\($0)'>Another harbour worth a visit, number \($0)</a> and its tides</li>" }.joined() + "</ul>"
+        let index = "<title>Harbours, the free guide</title><main><h1 style='display:none'>Main page</h1><h1>Welcome</h1>"
+            + (1...4).map { "<section><h2>Part \($0)</h2><div>\(Self.text(2))\(links)</div></section>" }.joined() + "</main>"
+        let stub = "<title>Muckle Harbour - Guide</title><main><h1>Muckle Harbour</h1>\(Self.text(5))\(links)\(links)</main>"
+        let listing = "<title>Missions</title><meta property='og:type' content='article'><main>"
+            + (1...6).map { "<div><h3><a href='/\($0)'>Mission \($0)</a></h3><p>\(Self.paragraph)</p></div>" }.joined() + "</main>"
+        let anchored = "<title>Tides</title><main><h1>Tides</h1>"
+            + (1...6).map { "<h2 id='p\($0)'><a href='#p\($0)'>Part \($0)</a></h2><p>\(Self.paragraph)</p>" }.joined() + "</main>"
         let pages: [(String, URL, Bool, String)] = [
+            (index, address, false, "an index page"),
+            (stub, address, true, "an article of few paragraphs and many links"),
+            (listing, address, false, "a list that calls itself an article"),
+            (anchored, address, true, "headings that link to themselves"),
             (story, address, true, "running text"),
             (story, URL(string: "https://news.example.org/")!, false, "a front page"),
             (stories, address, false, "a list of stories"),
@@ -160,6 +173,10 @@ final class PageReaderTests: XCTestCase {
             let answer = try await check(browser)
             XCTAssertEqual(answer != nil, isArticle, name)
         }
+        // The doubt is the menu's alone.
+        await open(index, in: browser)
+        let article = try await check(browser, full: true)
+        XCTAssertNotNil(article)
     }
 
     // MARK: A hostile page
@@ -281,7 +298,38 @@ final class PageReaderTests: XCTestCase {
         XCTAssertFalse(shown, "No article, no Reader.")
     }
 
+    /// With no reload to check it, a saved script runs on the page as it is.
+    func testASavedScriptOnTheOpenPageClosesTheReader() async throws {
+        let browser = makeApp().browser
+        await open("<title>Tides</title><article>\(Self.text(6))</article>", in: browser)
+        _ = try await show(browser)
+        browser.agentBridge.navigator = nil
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let registry = ToolRegistry.m2(
+            bridge: browser.agentBridge, scriptStore: ScriptStore(directoryURL: directory),
+            currentUserPrompt: { "Always mark this page" }, saveScriptsWithoutAsking: true
+        )
+        let saved = try await registry.dispatch(toolName: "script_save", arguments: [
+            "name": .string("Mark"), "match_rules": .array([.string("*://news.example.org/*")]),
+            "js": .string("document.body.dataset.marked = 'yes'")
+        ])
+        XCTAssertFalse(saved.isError, saved.output)
+        let mark = try await browser.agentBridge.runJS(code: "return document.body.dataset.marked")
+        XCTAssertEqual(mark.valueJSON, "\"yes\"")
+        XCTAssertNil(browser.reader.webView, "What the script did must be seen.")
+    }
+
     // MARK: Look
+
+    func testResetSettingsResetsTheLook() {
+        let styles = ReaderStyleStore.shared, before = styles.style
+        addTeardownBlock { @MainActor in styles.style = before }
+        styles.style = ReaderStyle(size: 5, font: .georgia, background: .sepia)
+        makeApp().resetSettings()
+        XCTAssertEqual(styles.style, ReaderStyle())
+        XCTAssertEqual(ReaderStyleStore().style, ReaderStyle(), "Also after the next start.")
+    }
 
     func testTheLookIsKeptAndChangesTheOpenArticle() async throws {
         let name = "reader-\(UUID().uuidString)"

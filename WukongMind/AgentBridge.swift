@@ -160,6 +160,8 @@ protocol AgentPageDriving: Sendable {
         timeout: TimeInterval
     ) async throws -> JSExecutionResult
     func injectCSS(css: String, id: String?) async throws -> CSSInjectionResult
+    /// What covers the page (the Reader) goes: something is about to change on it.
+    func bringPageInFront() async
     func waitFor(selector: String?, milliseconds: Int?) async throws -> WaitForResult
     /// Page-feedback snapshot (PageFeedback.swift); nil when the page can't
     /// be read, and then no "Page changes" lines are added.
@@ -197,6 +199,7 @@ extension AgentPageDriving {
 }
 
 extension AgentPageDriving {
+    func bringPageInFront() async {}
     func pageSnapshot() async -> PageStateSnapshot? { nil }
     func pageTranslation() async -> PageTranslation.Pair? { nil }
     func readPDF(pages: PDFPageRange?, maxLength: Int?) async throws -> PDFPagesText? { nil }
@@ -930,6 +933,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
         let triggers = ["EvalError", "Load failed", "Content Security Policy", "unsafe-eval"]
         return triggers.contains { message.localizedCaseInsensitiveContains($0) }
     }
+
+    func bringPageInFront() async { onPageInFront?() }
 
     // MARK: - inject_css
 
