@@ -1705,6 +1705,13 @@ final class AppModel: ObservableObject {
         presentToast(TabClosedToastState(message: message, action: view), duration: toastDuration)
     }
 
+    /// Saves the page in front (the page menu's Add Bookmark, ⌘D); nothing on Home or a page that cannot be saved.
+    func addBookmarkOfCurrentPage() {
+        guard !browser.showsForumsHome, let url = browser.currentURL, Bookmark.isSavable(url) else { return }
+        let title = browser.pageTitle == ForumBrowserModel.defaultPageTitle ? "" : browser.pageTitle
+        Task { await addBookmark(url: url, title: title) }
+    }
+
     /// The Bookmarks sheet (the page menu's Bookmarks, the toast's View).
     func openBookmarks() {
         browser.setEditingAddress(false)

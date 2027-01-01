@@ -940,7 +940,7 @@ reset, has no Settings row: only the DEBUG `clear-all` action and tests call it.
 
 Bookmarks: `BookmarkStore` (an actor) keeps saved pages in `bookmarks.json`, read on first use and never at launch. The
 address bar asks it through `BookmarkSuggesting` in the same cancel-and-replace lookup as history
-(`AddressEditState`); a saved page's row that still matches the new text stays on screen, so a key does not rebuild it; `AddressSuggestionsBuilder.merging` puts at most 2 bookmarks, then 3 history rows, after the sites.
+(`AddressEditState`); a saved page's row that still matches the new text stays on screen, so a key does not rebuild it; `AddressSuggestionsBuilder.merging` puts at most 2 bookmarks, then 3 history rows, after the sites. Folders and the order by hand are in `bookmarks.folders.json` (`BookmarkFolders.swift`), so an older build can still use `bookmarks.json`.
 
 ### History
 

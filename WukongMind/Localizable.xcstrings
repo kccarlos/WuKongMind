@@ -2226,6 +2226,23 @@
         }
       }
     },
+    "A folder can't be moved into itself." : {
+      "comment" : "Error when editing a bookmark folder",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹不能移到它自己里面。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案夾不能移到它自己裡面。"
+          }
+        }
+      }
+    },
     "A page of 2,000 posts takes about 10 seconds." : {
       "comment" : "Reading pace footer for the Standard pace",
       "localizations" : {
@@ -3791,6 +3808,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "適用於任何網頁的代理"
+          }
+        }
+      }
+    },
+    "Another bookmark has this address." : {
+      "comment" : "Error when editing a bookmark",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有其他书签使用这个地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有其他書籤使用這個網址。"
           }
         }
       }
@@ -5725,6 +5759,23 @@
         }
       }
     },
+    "Couldn't save the change." : {
+      "comment" : "Error when editing bookmarks",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存更改。"
+          }
+        }
+      }
+    },
     "Couldn’t delete it from History." : {
       "comment" : "Alert when deleting one History row failed; the row comes back",
       "localizations" : {
@@ -6193,6 +6244,23 @@
       },
       "comment" : "Alert title; the argument is a count"
     },
+    "Delete Folder" : {
+      "comment" : "Button that deletes a bookmark folder with its content",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除檔案夾"
+          }
+        }
+      }
+    },
     "Delete all items?" : {
       "localizations" : {
         "zh-Hans" : {
@@ -6338,6 +6406,23 @@
         }
       }
     },
+    "Delete “%@”?" : {
+      "comment" : "Question before a bookmark folder is deleted; the placeholder is its name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除“%@”吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除「%@」嗎？"
+          }
+        }
+      }
+    },
     "Deletes in five seconds" : {
       "comment" : "Card, after the user agreed to a deletion: it can still be held back",
       "localizations" : {
@@ -6351,6 +6436,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "五秒後刪除"
+          }
+        }
+      }
+    },
+    "Edit" : {
+      "comment" : "Bookmarks: button that lets the person reorder the list and tap a row to change it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯"
+          }
+        }
+      }
+    },
+    "Edit Bookmark" : {
+      "comment" : "Title of the sheet that changes a bookmark",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯書籤"
+          }
+        }
+      }
+    },
+    "Edit Folder" : {
+      "comment" : "Title of the sheet that changes a bookmark folder",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯檔案夾"
           }
         }
       }
@@ -6423,6 +6559,23 @@
         }
       }
     },
+    "Enter a web address that starts with http or https." : {
+      "comment" : "Error when editing a bookmark",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入以 http 或 https 开头的网址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入以 http 或 https 開頭的網址。"
+          }
+        }
+      }
+    },
     "Enter “%@”" : {
       "comment" : "Your step card heading: the person fills in this field on the page. The placeholder is the field's own label",
       "localizations" : {
@@ -6436,6 +6589,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "填寫「%@」"
+          }
+        }
+      }
+    },
+    "Folder" : {
+      "comment" : "Field: the bookmark folder an item is in",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案夾"
+          }
+        }
+      }
+    },
+    "Folder, %lld bookmarks" : {
+      "comment" : "VoiceOver value of a bookmark folder; the placeholder is a count",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Folder, %lld bookmark"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Folder, %lld bookmarks"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "文件夹，%lld 个书签"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "檔案夾，%lld 個書籤"
+                }
+              }
+            }
           }
         }
       }
@@ -6972,6 +7189,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在製作 PDF…"
+          }
+        }
+      }
+    },
+    "New Folder" : {
+      "comment" : "Bookmarks: button and title of the sheet that makes a folder",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增檔案夾"
           }
         }
       }
@@ -7684,6 +7918,23 @@
         }
       }
     },
+    "Search bookmarks" : {
+      "comment" : "Prompt of the search field in the Bookmarks list",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋書籤"
+          }
+        }
+      }
+    },
     "Send to %@?" : {
       "comment" : "Heading of the card before the Agent presses Send on a page. The placeholder is the receiver",
       "localizations" : {
@@ -7854,6 +8105,53 @@
         }
       }
     },
+    "The folder and the %lld bookmarks in it are deleted. This can't be undone." : {
+      "comment" : "Message before a bookmark folder is deleted; the placeholder is a count",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The folder and the %lld bookmark in it are deleted. This can't be undone."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The folder and the %lld bookmarks in it are deleted. This can't be undone."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "文件夹和其中的 %lld 个书签都会删除，无法撤销。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "檔案夾和其中的 %lld 個書籤都會刪除，無法還原。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "The model said" : {
       "comment" : "Voice model log: kind of entry, the transcript of the model's speech",
       "localizations" : {
@@ -7905,6 +8203,40 @@
         }
       }
     },
+    "There are too many folders, or they are too deep." : {
+      "comment" : "Error when adding or moving a bookmark folder",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹太多，或者层级太深。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案夾太多，或者層級太深。"
+          }
+        }
+      }
+    },
+    "This folder is empty" : {
+      "comment" : "Bookmarks: an opened folder without content",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个文件夹是空的"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個檔案夾是空的"
+          }
+        }
+      }
+    },
     "This is no longer kept." : {
       "comment" : "Voice model log: the conversation was dropped, or developer mode was switched off",
       "localizations" : {
@@ -7935,6 +8267,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這裡是實際傳出和收到的內容。對話太長時 Google 會自己縮短（從 %@ 個詞元起），所以模型不一定還全都記得。"
+          }
+        }
+      }
+    },
+    "Title" : {
+      "comment" : "Field: a bookmark's title",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標題"
           }
         }
       }
@@ -8105,6 +8454,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你輸入的"
+          }
+        }
+      }
+    },
+    "Your folders are deleted too. This can't be undone." : {
+      "comment" : "Message before all bookmarks are deleted, when there are folders",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹也会一起删除，无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案夾也會一起刪除，無法還原。"
           }
         }
       }

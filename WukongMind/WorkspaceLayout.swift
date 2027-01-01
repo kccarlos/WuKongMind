@@ -197,6 +197,7 @@ private struct ResizeHandleInteractionView: UIViewRepresentable {
 /// a notification (one scene), which owns the pane and address-bar state.
 enum WorkspaceCommand: String {
     case focusAddress, reload, back, forward, forumsHome, settings, history
+    case addBookmark
     case newTab, closeTab, reopenTab, nextTab, previousTab
     case togglePanel, nextResult, previousResult
 }
@@ -239,6 +240,8 @@ struct WorkspaceCommands: Commands {
                     .keyboardShortcut("l", modifiers: .command)
                 Button("Reload Page") { WorkspaceCommand.reload.post() }
                     .keyboardShortcut("r", modifiers: .command)
+                Button("Add Bookmark") { WorkspaceCommand.addBookmark.post() }
+                    .keyboardShortcut("d", modifiers: .command)
                 Divider()
                 Button("Back") { WorkspaceCommand.back.post() }
                     .keyboardShortcut("[", modifiers: .command)

@@ -248,6 +248,8 @@ struct ContentView: View {
             _ = app.switchPreviousTab()
         case .reload:
             if browser.currentURL != nil { browser.reload() }
+        case .addBookmark:
+            app.addBookmarkOfCurrentPage()
         case .back:
             withAnimation(DCMotion.respecting(reduceMotion)) { browser.navigateBack() }
         case .forward:

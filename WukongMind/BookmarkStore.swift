@@ -50,7 +50,8 @@ enum BookmarkAddResult: Sendable, Equatable {
 /// launch, and only ever touched from this actor. Newest first. A file that reads but does not decode is moved to
 /// `bookmarks.json.corrupt` and the store starts empty; a file that cannot be read is never overwritten, and
 /// `list()` answers nil until a read succeeds. Next to it, `bookmarks.home.json` repeats the newest rows Home can need,
-/// small enough to read before Home's first frame.
+/// small enough to read before Home's first frame. Folders and the order by hand are in `bookmarks.folders.json`
+/// (BookmarkFolders.swift).
 actor BookmarkStore: BookmarkSuggesting {
     static let capacity = 2_000
     static let maximumTitleLength = 300
@@ -60,6 +61,8 @@ actor BookmarkStore: BookmarkSuggesting {
 
     private let url: URL
     private nonisolated let homeURL: URL
+    private let layoutURL: URL
+    private var loadedLayout: BookmarkLayout?
     private var loaded: [Bookmark]? { didSet { keys = nil } }
     /// What a typed prefix is compared with, one entry per row of `loaded`: host, address without its scheme, title words.
     /// Derived once, not per keystroke (parsing 2,000 addresses took 7 ms a lookup).
@@ -68,6 +71,7 @@ actor BookmarkStore: BookmarkSuggesting {
     init(url: URL) {
         self.url = url
         homeURL = url.deletingPathExtension().appendingPathExtension("home.json")
+        layoutURL = url.deletingPathExtension().appendingPathExtension("folders.json")
     }
 
     /// The snapshot, read where it is called; nil when there is none yet.
@@ -85,8 +89,11 @@ actor BookmarkStore: BookmarkSuggesting {
         let key = HistoryPageKey.of(pageURL, links: nil).absoluteString
         if current.contains(where: { $0.url == key }) { return .exists }
         guard current.count < Self.capacity else { return .full }
-        let name = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maximumTitleLength))
-        return save([Bookmark(url: key, title: name, addedAt: date)] + current) ? .added : .failed
+        return save([Bookmark(url: key, title: Self.cleanTitle(title), addedAt: date)] + current) ? .added : .failed
+    }
+
+    static func cleanTitle(_ title: String) -> String {
+        String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maximumTitleLength))
     }
 
     /// True when the page is no longer saved (it was removed, or was never there); false when the file is unreadable
@@ -94,13 +101,35 @@ actor BookmarkStore: BookmarkSuggesting {
     func remove(url key: String) -> Bool {
         guard let current = loadIfNeeded() else { return false }
         guard current.contains(where: { $0.url == key }) else { return true }
-        return save(current.filter { $0.url != key })
+        return change { bookmarks, _ in
+            bookmarks.removeAll { $0.url == key }
+            return .saved
+        } == .saved
     }
 
-    /// True when nothing is saved any more; false when the file is unreadable or the write failed (nothing changes).
+    /// Deletes every bookmark and folder. False when a file is unreadable or the write failed (nothing changes).
     func removeAll() -> Bool {
-        guard let current = loadIfNeeded() else { return false }
-        return current.isEmpty || save([])
+        change { bookmarks, layout in
+            bookmarks = []
+            layout = BookmarkLayout()
+            return .saved
+        } == .saved
+    }
+
+    /// One edit of the bookmarks and their folders; nothing changes unless `edit` answers `.saved` and the writes work.
+    /// The folders are written first: if the app stops before the second write, a page is at most in the wrong folder.
+    func change(_ edit: (inout [Bookmark], inout BookmarkLayout) -> BookmarkEditResult) -> BookmarkEditResult {
+        guard let oldBookmarks = loadIfNeeded(), let oldLayout = layout() else { return .failed }
+        var bookmarks = oldBookmarks, layout = oldLayout
+        let result = edit(&bookmarks, &layout)
+        guard result == .saved else { return result }
+        layout = layout.normalized(for: bookmarks)
+        if layout != oldLayout, !save(layout) { return .failed }
+        if bookmarks != oldBookmarks, !save(bookmarks) {
+            if layout != oldLayout { _ = save(oldLayout) }
+            return .failed
+        }
+        return .saved
     }
 
     /// Bookmarks whose title has a word, or whose host or address (without its scheme) starts with `prefix`,
@@ -162,6 +191,39 @@ actor BookmarkStore: BookmarkSuggesting {
             writeSnapshot([])
         }
         return loaded
+    }
+
+    /// The folders, made sound for the bookmarks of now; nil when the file exists but cannot be read. A file that does
+    /// not decode is moved aside, and every bookmark then stands at the top level.
+    func layout() -> BookmarkLayout? {
+        guard let current = loadIfNeeded() else { return nil }
+        if let loadedLayout { return loadedLayout }
+        var layout = BookmarkLayout()
+        do {
+            let data = try Data(contentsOf: layoutURL)
+            if let decoded = try? JSONDecoder().decode(BookmarkLayout.self, from: data) {
+                layout = decoded.normalized(for: current)
+            } else {
+                let aside = layoutURL.appendingPathExtension("corrupt")
+                try? FileManager.default.removeItem(at: aside)
+                try? FileManager.default.moveItem(at: layoutURL, to: aside)
+            }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+        } catch {
+            return nil
+        }
+        loadedLayout = layout
+        return layout
+    }
+
+    private func save(_ layout: BookmarkLayout) -> Bool {
+        do {
+            try JSONEncoder().encode(layout).write(to: layoutURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            loadedLayout = layout
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// A failed write leaves no snapshot rather than an old one: Home then reads the whole file.
