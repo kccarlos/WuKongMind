@@ -86,7 +86,11 @@ final class PageTranslationTests: XCTestCase {
         """)
         let before = try await page.page("return document.body.innerHTML") as? String
         translator.known = ["Nach": "To", "Paris": "Paris (city)", "fahren": "go"]
+        // The Reader would hide what changes.
+        var timesInFront = 0
+        page.bridge.onPageInFront = { timesInFront += 1 }
         try await translateAndWait()
+        XCTAssertEqual(timesInFront, 1)
         let line = try await page.page("return document.querySelector('#line').innerHTML") as? String
         XCTAssertEqual(line, "To <a href=\"/paris\">Paris (city)</a> go")
         let kept = try await page.page("""
@@ -99,6 +103,7 @@ final class PageTranslationTests: XCTestCase {
         try await untilTrue("the message") { self.notices.contains(.translated(.init(source: "de", target: "en"))) }
 
         translation.showOriginal()
+        XCTAssertEqual(timesInFront, 2)
         try await untilTrue("the original is back") { try await self.page.page("return document.body.innerHTML") as? String == before }
         XCTAssertNil(translation.job)
         let language = try await page.page("return document.documentElement.getAttribute('lang')")

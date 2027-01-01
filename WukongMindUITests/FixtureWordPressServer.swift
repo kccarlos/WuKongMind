@@ -55,6 +55,7 @@ final class FixtureWordPressServer: @unchecked Sendable {
 
     var baseURL: String { "http://127.0.0.1:\(port)" }
     var postURL: String { baseURL + "/hello-world/" }
+    var storyURL: String { baseURL + ReaderFixture.path }
 
     var requests: [Request] { lock.withLock { log } }
 
@@ -197,6 +198,12 @@ final class FixtureWordPressServer: @unchecked Sendable {
             return chat(request)
         case (_, "/hello-world/"), (_, "/"):
             return (200, "text/html; charset=utf-8", [:], Data(page.utf8))
+        case (_, ReaderFixture.path):
+            return (200, "text/html; charset=utf-8", [:], Data(ReaderFixture.page.utf8))
+        case (_, ReaderFixture.nextPath):
+            return (200, "text/html; charset=utf-8", [:], Data(ReaderFixture.nextPage.utf8))
+        case (_, ReaderFixture.picturePath), (_, ReaderFixture.pixelPath):
+            return (200, "image/png", ["Cache-Control": "max-age=600"], ReaderFixture.picture(isPixel: request.path == ReaderFixture.pixelPath))
         case (_, "/desk"):
             return (200, "text/html; charset=utf-8", [:], Data(deskPage.utf8))
         case (_, "/zoom"):

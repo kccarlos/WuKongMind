@@ -345,6 +345,9 @@ final class AgentBridge: NSObject, AgentPageDriving {
     /// When `nil` or returning `false`, `document.cookie` returns names with `[cookie]` values during `runAgentJS`.
     var shareCookieValuesProvider: (() -> Bool)?
 
+    /// Called before the Agent changes the page or shows a place on it: what covers the page (the Reader) goes.
+    var onPageInFront: (() -> Void)?
+
     /// The document the refs of the last interactive read belong to; a ref of any other document is refused as stale.
     var pageRefScope: String?
 
@@ -572,6 +575,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     /// With `visibleShare` (a card covers the rest of the page) the page moves only if the field is covered or off
     /// screen, and only as far as it must.
     func revealPrivateField(visibleShare: CGFloat? = nil) async {
+        onPageInFront?()
         guard let webView else { return }
         let move = visibleShare.map {
             """
@@ -813,6 +817,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
         environment: AgentExecutionEnvironment = .defaultEnvironment,
         timeout: TimeInterval = AgentBridge.defaultJSTimeout
     ) async throws -> JSExecutionResult {
+        // On every script: what one changes (a field's value, a canvas, something a second later) no cheap check sees.
+        onPageInFront?()
         let redactDocumentCookie = !(shareCookieValuesProvider?() ?? false)
         var (result, tabs) = try await collectingPopups {
             try await runJS(
@@ -928,6 +934,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     // MARK: - inject_css
 
     func injectCSS(css: String, id: String? = nil) async throws -> CSSInjectionResult {
+        onPageInFront?()
         let trimmedID = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let sheetID: String
         if trimmedID.isEmpty {

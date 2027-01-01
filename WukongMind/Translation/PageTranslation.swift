@@ -79,6 +79,8 @@ final class PageTranslation: ObservableObject {
     func translate(to target: String) {
         guard let source = pageLanguage else { return }
         let pair = Pair(source: source, target: target)
+        // The words change on the page itself: the Reader over it goes.
+        bridge.onPageInFront?()
         task?.cancel()
         task = Task {
             let found = await support(pair)
@@ -91,6 +93,7 @@ final class PageTranslation: ObservableObject {
     }
 
     func showOriginal() {
+        bridge.onPageInFront?()
         task?.cancel()
         isLooking = false
         followed = nil

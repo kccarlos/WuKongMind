@@ -153,6 +153,8 @@ extension AgentBridge {
         arguments["tabUrl"] = webView?.url.map { .string($0.absoluteString) }
         arguments["expecting"] = expecting.flatMap(JSONValue.encoding)
         let acts = PageActionGate.tools.contains(action)
+        // "judge" comes before an approval card: the person must see what it is about.
+        if acts || action == "judge" { onPageInFront?() }
         var tabs: [OpenedBrowserTab] = []
         func ask() async throws -> String? {
             guard acts else { return try await askPageScript(action, arguments) }

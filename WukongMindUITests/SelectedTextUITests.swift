@@ -86,4 +86,17 @@ final class SelectedTextUITests: DCUITestCase {
         XCTAssertTrue(questions(to: server).contains { $0.contains("Explain this passage.") })
         capture("select-explain")
     }
+
+    /// The Reader's own web view has the same items, and the passage comes from it.
+    func testAskInTheReader() throws {
+        let server = FixtureWordPressServer()
+        defer { server.stop() }
+        try server.start()
+        let app = launch(["-dc-open", server.storyURL, "-dc-fixture-model", server.baseURL] + ReaderFixture.look)
+        openReader(in: app)
+        menuItem("Ask", selecting: readerText(ReaderFixture.heading, in: app), in: app).tap()
+        let quote = any(app, "pageQuote")
+        XCTAssertTrue(waitOrDump(quote, timeout: 15, in: app), "The passage is not over the composer.")
+        XCTAssertTrue(any(app, "readerControls").exists, "Asking closed the Reader.")
+    }
 }
