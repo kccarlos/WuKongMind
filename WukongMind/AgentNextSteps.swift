@@ -14,7 +14,7 @@ enum AgentNextSteps {
         + "once in the same message as the complete answer; otherwise skip it."
 
     /// Not Gemini: measured 2026-12-10, 3.8 Flash called it with no answer text in 15 of 20 turns,
-    /// and each one costs another request.
+    /// and each one costs another request. There the app offers its own (`AnswerNextSteps`).
     static func isOffered(to provider: AIProvider) -> Bool { provider != .gemini && provider != .vertexAI }
 
     static let definition = AgentToolDefinition(

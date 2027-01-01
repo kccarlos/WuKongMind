@@ -33740,6 +33740,23 @@
         }
       }
     },
+    "Compare them in a table" : {
+      "comment" : "Suggestion under an answer that lists links: sent as the person's next message",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用表格比较它们"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用表格比較它們"
+          }
+        }
+      }
+    },
     "Expands the summary" : {
       "localizations" : {
         "zh-Hans" : {
@@ -33976,6 +33993,23 @@
         }
       }
     },
+    "Make it shorter" : {
+      "comment" : "Suggestion under a long answer: sent as the person's next message",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "说得短一点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "說得短一點"
+          }
+        }
+      }
+    },
     "Only the last %lld old versions are kept. Change this in Scripts settings." : {
       "comment" : "Version history footer when Keep old versions has a limit; the placeholder is 50, 20 or 10",
       "localizations" : {
@@ -33989,6 +34023,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只保留最近 %lld 個舊版本。可在腳本設定裡更改。"
+          }
+        }
+      }
+    },
+    "Summarize the first one" : {
+      "comment" : "Suggestion under an answer that lists links: sent as the person's next message",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总结第一个"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "總結第一個"
+          }
+        }
+      }
+    },
+    "Tell me more" : {
+      "comment" : "Suggestion under an answer: sent as the person's next message",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再多说一点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再多說一點"
           }
         }
       }

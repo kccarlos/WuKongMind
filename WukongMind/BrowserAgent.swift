@@ -941,7 +941,7 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     var origin: AgentRunOrigin = .typed
     /// Present when this run was started by a script repair request (`ScriptRepair`).
     var repairTarget: ScriptRepairTarget? = nil
-    /// What the model offered next (`AgentNextSteps`), shown first in the suggestion row.
+    /// What the model offered next (`AgentNextSteps`), or the app (`AnswerNextSteps`): first in the suggestion row.
     var nextSteps: [String]?
     /// Set when this run is the person's Try again or Continue: it adds no bubble, and the card it answers reads as done.
     var resumption: RunResumption?
@@ -2696,8 +2696,10 @@ final class BrowserAgentSession {
                 switch result.outcome {
                 case .completed(let text, let steps, let duration):
                     let finalState = BrowserAgentRunState.completed(steps: steps, duration: duration)
-                    if !result.nextSteps.isEmpty, let idx = self.runs.firstIndex(where: { $0.id == runID }) {
-                        self.runs[idx].nextSteps = result.nextSteps
+                    let nextSteps = AgentNextSteps.isOffered(to: selection.provider)
+                        ? result.nextSteps : AnswerNextSteps.steps(after: question, answer: text)
+                    if !nextSteps.isEmpty, let idx = self.runs.firstIndex(where: { $0.id == runID }) {
+                        self.runs[idx].nextSteps = nextSteps
                     }
                     self.finish(run: runID, as: finalState, duration: duration, defersErrorCallback: true)
                     self.onConversationChanged?()
@@ -3434,6 +3436,19 @@ actor BrowserAgentDemoClient: AgentModelClient {
                     usage: AgentTokenUsage(inputTokens: 820, outputTokens: 96)
                 )
             }
+
+        case .nextSteps where !tools.contains { $0.name == AgentNextSteps.toolName }:
+            return AgentModelTurnResponse(
+                text: turn == 1 ? """
+                Three threads moved today:
+
+                - [Night ferries: which towns next?](https://talk.example.org/t/1) has 24 new replies, most of them about the harbor towns.
+                - [Which solar panel for a small boat?](https://talk.example.org/t/2) has nine, with two measurements.
+                - [Winter tides, explained](https://talk.example.org/t/3) was closed after its author posted the final chart.
+                """ : "Done.",
+                stopReason: "end_turn",
+                usage: AgentTokenUsage(inputTokens: 480, outputTokens: 60)
+            )
 
         case .nextSteps:
             return AgentModelTurnResponse(

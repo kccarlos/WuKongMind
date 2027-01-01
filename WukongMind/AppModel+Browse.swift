@@ -432,7 +432,19 @@ extension AppModel {
                     }
                 }
             } else {
-                settings.setModel(ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"), for: .browserAgent)
+                // `-dc-demo-gemini`: the same offline client, as a model that is not asked for next steps.
+                let isGemini = AssistantDebug.has("-dc-demo-gemini")
+                if isGemini {
+                    var gemini = settings.configuration(for: .gemini)
+                    gemini.apiKey = "demo-key"
+                    settings.setConfiguration(gemini, for: .gemini)
+                    settings.aiConsent[AIProvider.gemini.rawValue] = .allowed(Date())
+                }
+                settings.setModel(
+                    isGemini ? ModelSelection(provider: .gemini, model: "gemini-3.8-flash")
+                        : ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"),
+                    for: .browserAgent
+                )
                 if demoMode == "step-limit" {
                     settings.browserAgentMaxSteps = 2
                 }

@@ -14,6 +14,10 @@ final class NextStepsFilterTests: XCTestCase {
         // Ordinary words that only look like the dropped ones.
         XCTAssertEqual(filter("Compare the posts", "Show newer replies", "Which node.js tips?"),
                        ["Compare the posts", "Show newer replies", "Which node.js tips?"])
+        // The app's own chips keep the same rules.
+        for text in [AnswerNextSteps.summarizeFirst, AnswerNextSteps.compare, AnswerNextSteps.shorter, AnswerNextSteps.more] {
+            XCTAssertEqual(filter(text), [text])
+        }
     }
 
     func testDropsEmptyDuplicateMultilineAndLongItems() {

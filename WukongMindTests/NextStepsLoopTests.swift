@@ -238,6 +238,39 @@ final class NextStepsLoopTests: XCTestCase {
         await session.sendAndWait("Summarize the first")
         XCTAssertNil(session.runs.last?.nextSteps, "a new turn replaces them")
     }
+
+    /// Gemini is not asked (`AgentNextSteps.isOffered`): the app's own steps, after the answer and with no other request.
+    @MainActor
+    func testAModelThatIsNotAskedGetsTheAppsSteps() async throws {
+        let answer = String(repeating: "The ferry leaves the old harbor at nine. ", count: 6)
+        let client = RecordedModelClient([.success(Self.reply(answer)), .success(Self.reply("Done."))])
+        var provider = AIProvider.gemini
+        let session = BrowserAgentSession(
+            pageDriver: PageStub(), modelClient: client,
+            configProvider: {
+                BrowserAgentRuntimeConfig(
+                    selection: ModelSelection(provider: provider, model: "m"),
+                    configuration: Self.configuration, maxSteps: 5, truncationLimit: 20_000,
+                    customInstructions: "", redactedSecrets: []
+                )
+            }
+        )
+        await session.sendAndWait("What's new")
+        XCTAssertEqual(session.runs.last?.nextSteps, [AnswerNextSteps.more])
+        XCTAssertEqual(session.runs.last?.assistantText, answer)
+        XCTAssertEqual(client.recordedRequests.count, 1)
+        XCTAssertFalse(try XCTUnwrap(client.recordedRequests.first).tools.contains { $0.name == AgentNextSteps.toolName })
+        XCTAssertFalse("\(session.history)".contains(AnswerNextSteps.more), "the model is not told of them")
+
+        await session.sendAndWait("Thanks")
+        XCTAssertNil(session.runs.last?.nextSteps)
+
+        // A model that is asked and offers none has judged that none would help.
+        provider = .anthropic
+        client.append(.success(Self.reply(answer)))
+        await session.sendAndWait("And now")
+        XCTAssertNil(session.runs.last?.nextSteps)
+    }
 }
 
 private struct NoCookies: TaskCookieSource {
