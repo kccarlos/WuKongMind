@@ -442,6 +442,7 @@
 		7108A7016AD0920EE1414CC9107720DB /* BookmarksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032489F8BCFB807681AB8941954EBB14 /* BookmarksView.swift */; };
 		713DFBE085A873383361B6FAB2759894 /* PresentationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCBFCC0E2BF6B1315F382EC616FB0DFB /* PresentationRouter.swift */; };
 		71A0E255F6B8DC6893055A6641649072 /* HomeChatUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8509A6EE5A69467D225B67110741D0F /* HomeChatUITests.swift */; };
+		7174AF3E28930C0678B6696FFC78CD19 /* SettingsReadAloudPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34F909F75B0DB8DEBD085B6B61169350 /* SettingsReadAloudPage.swift */; };
 		71C075C8C06B55700A49C244D15620E6 /* hackernews-hn-algolia-com-api-v1-search-19256493e15f.json in Resources */ = {isa = PBXBuildFile; fileRef = E470AB2EE099691029D79635A9C8E248 /* hackernews-hn-algolia-com-api-v1-search-19256493e15f.json */; };
 		71E9682CA8BC445EE429C2CD7FE8B6FA /* discourse-meta-appinn-net-search-json-7af636e2f15f.json in Resources */ = {isa = PBXBuildFile; fileRef = 74DB71B7CCBD73EC0BD437C36BA6794F /* discourse-meta-appinn-net-search-json-7af636e2f15f.json */; };
 		72792B5E805A530C8B2C8BC34EF6BD2C /* IncomingWebLinkUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2D3F2BB4A4D9480CF572AC14859B4C /* IncomingWebLinkUITests.swift */; };
@@ -1219,6 +1220,7 @@
 		3429B14E4E5863A37C6264B842E5FF65 /* WebsiteDataPage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebsiteDataPage.swift; sourceTree = "<group>"; };
 		34B1D263CE0E63204C93309E707823B7 /* Spotlight.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Spotlight.swift; path = System/Spotlight.swift; sourceTree = "<group>"; };
 		34E268EB9A5BA552E2664D3734AD70B2 /* discourse-meta-appinn-net-raw-95371-3317d7989187.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-raw-95371-3317d7989187.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-raw-95371-3317d7989187.json"; sourceTree = "<group>"; };
+		34F909F75B0DB8DEBD085B6B61169350 /* SettingsReadAloudPage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsReadAloudPage.swift; sourceTree = "<group>"; };
 		351A1CA66FF46CEAB9FBB2FD8B0BAD40 /* VoiceMissStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = VoiceMissStore.swift; path = Voice/VoiceMissStore.swift; sourceTree = "<group>"; };
 		351CA25E8039D84054D6D620097914B0 /* HistoryRetentionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistoryRetentionTests.swift; sourceTree = "<group>"; };
 		35BE870BEE758980F22FA6368ACA40F5 /* run-D3.summaries.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "run-D3.summaries.json"; path = "Fixtures/Comparison/runs/run-D3.summaries.json"; sourceTree = "<group>"; };
@@ -2281,6 +2283,7 @@
 				29E0E644FE41CC94CF9D5C7D9B20ED6E /* SettingsPanel.swift */,
 				E20BC17D4BC0B080F732FA36A508EFA2 /* SettingsProviderForm.swift */,
 				EE6EDC7420A93DC0F94B655EBDD766A8 /* SettingsProviderPage.swift */,
+				34F909F75B0DB8DEBD085B6B61169350 /* SettingsReadAloudPage.swift */,
 				F7A331A2DB5FB444052ADA0E5FE0BCEB /* SettingsSuggestionsPage.swift */,
 				693A2BBBA5C4B13290A7C6E5CF5143AE /* SettingsSyncPage.swift */,
 				B870A37925CE8404FEEDECD6A666B8A5 /* SharedPage.swift */,
@@ -4041,6 +4044,7 @@
 				54D6D85D1689DB6EDBACCD50C0BAEE3A /* SettingsPanel.swift in Sources */,
 				8F5D8D5A3022FD8419534511EB8941B4 /* SettingsProviderForm.swift in Sources */,
 				2CE9FD68FAEF8A4F3B4E274505E9A174 /* SettingsProviderPage.swift in Sources */,
+				7174AF3E28930C0678B6696FFC78CD19 /* SettingsReadAloudPage.swift in Sources */,
 				3D46B287F024319D40CD97F422D37082 /* SettingsSuggestionsPage.swift in Sources */,
 				98142E2BC4276D9AA3856C6BD6190975 /* SettingsSyncPage.swift in Sources */,
 				779E864DE4EB4F729D21175933D8BDA3 /* SharedPage.swift in Sources */,

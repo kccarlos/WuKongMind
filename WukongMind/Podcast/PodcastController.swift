@@ -82,6 +82,20 @@ final class PodcastController: ObservableObject {
         )
     }
 
+    /// What speaks now; Google's voices also when they were chosen and the key is missing.
+    var engineInUse: PodcastEngineChoice {
+        switch engineSelection() {
+        case .engine(let kind): kind.provider == nil ? .onDevice : .google
+        case .needsKey: .google
+        }
+    }
+
+    /// Ends the reading when another voice was chosen: the next Listen starts with that one.
+    func voiceChanged() {
+        cancelReadAloud()
+        player.unload(forgettingPosition: true)
+    }
+
     static var missingGoogleKeyMessage: String {
         String(
             localized: "Add a Google Gemini or Vertex AI key in Settings › AI models to use Google’s voices.",

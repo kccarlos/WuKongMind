@@ -159,6 +159,30 @@ final class PodcastTests: XCTestCase {
         XCTAssertNil(app.presentedError)
     }
 
+    /// Settings says who speaks, what that costs, and a new voice ends the old one's reading.
+    func testSettingsSayWhichEngineSpeaksAndWhatItCosts() throws {
+        let app = makeHarness().app
+        app.podcast.makeEngine = { _, _, _ in FakeSpeechEngine() }
+        func check(_ choice: PodcastEngineChoice, _ inUse: PodcastEngineChoice, paid: Bool, line: UInt = #line) {
+            app.settings.podcast.engine = choice
+            XCTAssertEqual(app.podcast.engineInUse, inUse, line: line)
+            XCTAssertEqual(SettingsReadAloudPage.cost(of: app).contains("Google"), paid, SettingsReadAloudPage.cost(of: app), line: line)
+        }
+        check(.automatic, .onDevice, paid: false)
+        check(.onDevice, .onDevice, paid: false)
+        check(.google, .google, paid: true)
+
+        connectGemini(app)
+        check(.automatic, .google, paid: true)
+        check(.onDevice, .onDevice, paid: false)
+
+        app.podcast.readAloud(id: "a", title: "Topic", text: "One sentence.")
+        XCTAssertNotNil(app.podcast.player.playlist)
+        app.podcast.voiceChanged()
+        XCTAssertNil(app.podcast.player.playlist)
+        XCTAssertNil(app.podcast.readAloudID)
+    }
+
     func testTwoDistinctSystemVoicesAreChosenForTheAppLanguage() {
         let voices = [
             SystemVoiceCandidate(identifier: "en.novelty", language: "en-US", quality: 3, isNovelty: true),
@@ -512,6 +536,13 @@ final class PodcastTests: XCTestCase {
             app.podcast.player.unload()
         }
         return Harness(app: app, ai: ai)
+    }
+
+    private func connectGemini(_ app: AppModel) {
+        app.allowAllAIProviders()
+        var configuration = app.settings.configuration(for: .gemini)
+        configuration.apiKey = "key"
+        app.setConfiguration(configuration, for: .gemini)
     }
 
     private func connect(_ app: AppModel) {
