@@ -90,14 +90,23 @@ final class ResearchTab: ResearchPaging {
         guard let tab = tabID.flatMap(tabs.tab(id:)) else { return ResearchVisit(url: url.absoluteString, problem: .movedOn) }
         let bridge = tab.browser.agentBridge
         let loaded = try await bridge.load(url, wait: true, timeout: timeout)
+        // Nothing new came: what the tab shows, and its address, are the page's before.
+        guard let document = loaded.document else {
+            return ResearchVisit(url: url.absoluteString, problem: loaded.interceptedMessage != nil ? .notAPage : loaded.failure != nil ? .noConnection : loaded.timedOut ? .slow : .movedOn)
+        }
         var visit = ResearchVisit(url: loaded.url.isEmpty ? url.absoluteString : loaded.url, title: loaded.title, status: loaded.status)
         if loaded.interceptedMessage != nil { visit.problem = .notAPage; return visit }
         if loaded.failure != nil { visit.problem = .noConnection; return visit }
+        // Another document came in the tab, also one of the same site: the person went on in it, and that page is theirs.
+        func isReplaced() -> Bool { isGone || bridge.documentNumber != document }
+        let movedOn = ResearchVisit(url: visit.url, title: visit.title, problem: .movedOn)
+        guard !isReplaced() else { return movedOn }
         // An engine's own error page may be a robot check: the caller looks at the status.
         if !forLinks, let status = loaded.status, let problem = Self.problem(status: status) { visit.problem = problem; return visit }
         do {
             for wait in [0, 700, 1_500, 2_500] {
                 if wait > 0 { try await Task.sleep(for: .milliseconds(wait)) }
+                guard !isReplaced() else { return movedOn }
                 if forLinks {
                     visit.links = ResearchLinks.hits(in: try await bridge.pageLinks(limit: Self.maxLinks), search: url)
                     if !visit.links.isEmpty { break }
@@ -107,15 +116,15 @@ final class ResearchTab: ResearchPaging {
                 }
             }
         } catch let error as AgentBridgeError {
-            visit.problem = error == .pageReplaced ? .movedOn : loaded.timedOut ? .slow : .empty
+            if isReplaced() { return movedOn }
+            visit.problem = loaded.timedOut ? .slow : .empty
             return visit
         }
-        // The tab can have been closed, or the person can have gone elsewhere in it: that page is theirs, not the research's.
-        let now = await bridge.currentPageMetadata().url
-        guard !isGone, AgentSite.sameSiteAndPort(now, visit.url) else {
-            return ResearchVisit(url: visit.url, title: visit.title, problem: .movedOn)
-        }
-        visit.url = now
+        // The page may have changed its own address on the way (`pushState`): still the same document.
+        let now = await bridge.currentPageMetadata()
+        guard !isReplaced(), !now.url.isEmpty else { return movedOn }
+        visit.url = now.url
+        if !now.title.isEmpty { visit.title = now.title }
         if !forLinks, visit.text.isEmpty { visit.problem = loaded.timedOut ? .slow : .empty }
         return visit
     }

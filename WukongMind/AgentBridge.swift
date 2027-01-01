@@ -251,6 +251,9 @@ struct AgentNavigationOutcome: Equatable, Sendable {
     var failure: String?
     /// Set when the browser intercepted a `.user.js` navigation to open import review.
     var interceptedMessage: String? = nil
+    /// `AgentBridge.documentNumber` of what this load put in the web view, as it ended. Nil when nothing was committed:
+    /// then the previous document is still there.
+    var document: Int? = nil
 }
 
 /// The browser that owns the page: awaitable loads and reloads for the

@@ -124,8 +124,44 @@ final class ResearchTabTests: XCTestCase {
         XCTAssertNil(fine.problem, "One bad page does not spoil the next.")
     }
 
+    func testAPageThatNeverStartsIsNotThePageBefore() async throws {
+        server.keepSilent(on: "/stall")
+        let tab = research(timeout: 3)
+        try tab.open()
+        let first = try await tab.visit(server.url("/a"), forLinks: false)
+        XCTAssertNil(first.problem)
+        let stalled = try await tab.visit(server.url("/stall"), forLinks: false)
+        XCTAssertEqual(stalled.problem, .slow)
+        XCTAssertEqual(stalled.text, "", "That text is the page before's.")
+        XCTAssertEqual([stalled.url, stalled.title], [server.url("/stall").absoluteString, ""], "So are its address and title.")
+        server.answer("/stall", .init("<title>Stall</title><article><p>It came. \(Self.words)</p></article>"))
+        let again = try await tab.visit(server.url("/stall"), forLinks: false)
+        XCTAssertNil(again.problem)
+        XCTAssertTrue(again.text.contains("It came."))
+    }
+
+    /// Little text makes the research wait; then the person opens another page of the same site in its tab.
+    func testAPageThePersonOpensMeanwhileIsNotRead() async throws {
+        server.set("/thin", .init("<title>Thin</title><p>Short.</p>"))
+        server.set("/mine", .init("<title>Mine</title><article><p>Only for me. \(Self.words)</p></article>"))
+        let tab = research()
+        try tab.open()
+        let browser = try XCTUnwrap(app.tabs.tab(id: XCTUnwrap(tab.tabID))).browser
+        let asked = server.url("/thin")
+        let visit = Task { try await tab.visit(asked, forLinks: false) }
+        let start = ContinuousClock.now
+        while browser.webView.title != "Thin" || browser.webView.isLoading, ContinuousClock.now - start < .seconds(20) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        browser.load(server.url("/mine"))
+        let result = try await visit.value
+        XCTAssertEqual(result.problem, .movedOn)
+        XCTAssertEqual(result.text, "")
+        XCTAssertTrue(server.requests.contains("/mine"))
+    }
+
     func testAPageThatWritesItsTextLateAndAPDFAreRead() async throws {
-        server.set("/late", .init("<title>Late</title><body><script>setTimeout(() => { const p = document.createElement('p'); p.textContent = `\(Self.words)`; document.body.append(p) }, 400)</script></body>"))
+        server.set("/late", .init("<title>Late</title><body><script>setTimeout(() => { const p = document.createElement('p'); p.textContent = `\(Self.words)`; document.body.append(p); history.pushState({}, '', '/late?shown') }, 400)</script></body>"))
         let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 400)).pdfData { context in
             context.beginPage()
             ("The manual says: charge it once a month." as NSString).draw(at: CGPoint(x: 20, y: 40), withAttributes: [.font: UIFont.systemFont(ofSize: 14)])
@@ -135,6 +171,7 @@ final class ResearchTabTests: XCTestCase {
         try tab.open()
         let late = try await tab.visit(server.url("/late"), forLinks: false)
         XCTAssertTrue(late.text.contains("two weeks"))
+        XCTAssertEqual(late.url, server.url("/late?shown").absoluteString, "It only changed its address: the same page.")
         let manual = try await tab.visit(server.url("/manual.pdf"), forLinks: false)
         XCTAssertNil(manual.problem)
         XCTAssertTrue(manual.text.contains("charge it once a month"), manual.text)
