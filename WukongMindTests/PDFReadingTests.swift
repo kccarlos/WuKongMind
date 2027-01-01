@@ -74,11 +74,65 @@ final class PDFReadingTests: XCTestCase {
     // MARK: No text
 
     func testAPageWithoutTextIsNamed() async throws {
-        let reader = try PDFTextReader(data: makePDF(["Words", nil, nil]))
+        let reader = try PDFTextReader(data: makePDF(["Words", nil, nil]), scan: { _ in "" })
         let part = try await reader.read(nil, maxLength: 12_000)
         XCTAssertEqual(part.emptyPages, [2, 3])
-        XCTAssertTrue(ToolNote.pdf(part).text.contains("No text on pages 2, 3"), ToolNote.pdf(part).text)
+        XCTAssertTrue(ToolNote.pdf(part).text.contains("No text was found on pages 2, 3"), ToolNote.pdf(part).text)
         XCTAssertTrue(part.text.contains("[Page 2]\n(no text on this page)"))
+    }
+
+    func testOnlyAFewPicturesAreReadAtOnce() async throws {
+        let reader = try PDFTextReader(data: makePDF(["Words"] + Array(repeating: nil, count: 8)), scan: { _ in "seen in the picture" })
+        let part = try await reader.read(nil, maxLength: 12_000)
+        XCTAssertEqual(part.scannedPages, Array(2...6))
+        XCTAssertEqual(part.last, 6)
+        let note = ToolNote.pdf(part).text
+        XCTAssertTrue(note.contains("pages 2, 3, 4, 5, 6 in a scanned picture"), note)
+        XCTAssertTrue(note.contains("pages '7-'"), note)
+        let next = try await reader.read(PDFPageRange("7-"), maxLength: 12_000)
+        XCTAssertEqual(next.scannedPages, [7, 8, 9])
+    }
+
+    /// Reading aloud reads once: blank pages must not hide the text after them.
+    func testReadingAloudGoesOnAfterManyPicturePages() async throws {
+        let blanks = try PDFTextReader(data: makePDF(Array(repeating: nil, count: 8) + ["After the blanks"]), scan: { _ in "" })
+        let words = try await blanks.read(nil, maxLength: 12_000, marksPages: false)
+        XCTAssertEqual(words.text, "After the blanks")
+        let scans = try PDFTextReader(data: makePDF(Array(repeating: nil, count: 25) + ["The last page"]), scan: { _ in "seen" })
+        let long = try await scans.read(nil, maxLength: 12_000, marksPages: false)
+        XCTAssertEqual(long.scannedPages, Array(1...20))
+        XCTAssertTrue(long.text.hasSuffix("The last page"), long.text)
+    }
+
+    /// A real scan: the words exist only as pixels, once upright and once on a page that is turned.
+    func testWordsInAPictureAreRecognizedAlsoOnATurnedPage() async throws {
+        let scan = PDFDocument()
+        for turn in [0, 90] {
+            let size = CGSize(width: 1_200, height: 1_600)
+            let upright = UIGraphicsImageRenderer(size: size).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                let font = UIFont.systemFont(ofSize: 64)
+                ("Harbour tides" as NSString).draw(at: CGPoint(x: 120, y: 200), withAttributes: [.font: font])
+                ("港口潮汐" as NSString).draw(at: CGPoint(x: 120, y: 400), withAttributes: [.font: font])
+            }
+            // Stored lying on its side, as a scanner does; the page's turn puts it right.
+            let stored = turn == 0 ? upright : UIGraphicsImageRenderer(size: CGSize(width: size.height, height: size.width)).image { context in
+                context.cgContext.translateBy(x: 0, y: size.width)
+                context.cgContext.rotate(by: -.pi / 2)
+                upright.draw(at: .zero)
+            }
+            let page = try XCTUnwrap(PDFPage(image: stored))
+            page.rotation = turn
+            scan.insert(page, at: scan.pageCount)
+        }
+        let reader = try PDFTextReader(data: try XCTUnwrap(scan.dataRepresentation()))
+        for number in ["1", "2"] {
+            let part = try await reader.read(PDFPageRange(number), maxLength: 12_000)
+            XCTAssertTrue(part.text.contains("Harbour tides"), "\(number): \(part.text)")
+            XCTAssertTrue(part.text.contains("港口潮汐"), "\(number): \(part.text)")
+            XCTAssertEqual(part.scannedPages.count, 1)
+        }
     }
 
     func testLockedBrokenAndHugeFilesSaySo() async {

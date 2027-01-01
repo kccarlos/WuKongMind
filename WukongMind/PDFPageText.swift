@@ -66,8 +66,10 @@ struct PDFPagesText: Equatable, Sendable {
     var first: Int
     var last: Int
     var pageCount: Int
-    /// Pages in the part without any text: pictures, mostly scans.
+    /// Pages in the part where no words were found.
     var emptyPages: [Int] = []
+    /// Pages whose words were recognized in a picture (`PDFPageScan`).
+    var scannedPages: [Int] = []
     /// The page that was cut because it alone is longer than a part may be.
     var cutPage: Int?
 
@@ -81,13 +83,15 @@ actor PDFTextReader {
     static let defaultPartLength = 12_000
 
     private let document: PDFDocument
+    private let scan: @Sendable (PDFPage) -> String
 
-    init(data: Data) throws {
+    init(data: Data, scan: @escaping @Sendable (PDFPage) -> String = PDFPageScan.words) throws {
         guard data.count <= Self.maxBytes else { throw PDFTextError.tooLarge }
         guard let document = PDFDocument(data: data) else { throw PDFTextError.broken }
         guard !document.isLocked else { throw PDFTextError.locked }
         guard document.pageCount > 0 else { throw PDFTextError.broken }
         self.document = document
+        self.scan = scan
     }
 
     /// Opening a long file takes a moment: never on the main thread.
@@ -105,10 +109,20 @@ actor PDFTextReader {
         var part = PDFPagesText(text: "", first: first, last: first, pageCount: count)
         if first == 1, marksPages, let title = Self.title(of: document) { part.text = "Title: \(title)\n\n" }
         var length = part.text.count
+        var pictures = 0
         for number in first...wanted {
             try Task.checkCancellation()
             // PDFKit leaves a lot of autoreleased memory behind for each page.
-            let body = autoreleasepool { Self.cleaned(document.page(at: number - 1)?.string ?? "") }
+            var body = autoreleasepool { Self.cleaned(document.page(at: number - 1)?.string ?? "") }
+            let isPicture = body.isEmpty
+            if isPicture {
+                if pictures < (marksPages ? PDFPageScan.pagesPerPart : PDFPageScan.pagesForReadingAloud) {
+                    pictures += 1
+                    body = autoreleasepool { document.page(at: number - 1).map { Self.cleaned(scan($0)) } ?? "" }
+                } else if marksPages {
+                    break
+                }
+            }
             var section = (marksPages ? "[Page \(number)]\n" + (body.isEmpty ? "(no text on this page)" : body) : body) + "\n\n"
             let size = section.count
             if length + size > maxLength {
@@ -116,7 +130,7 @@ actor PDFTextReader {
                 section = String(section.prefix(max(1, maxLength - length)))
                 part.cutPage = number
             }
-            if body.isEmpty { part.emptyPages.append(number) }
+            if body.isEmpty { part.emptyPages.append(number) } else if isPicture { part.scannedPages.append(number) }
             part.text += section
             part.last = number
             length += size

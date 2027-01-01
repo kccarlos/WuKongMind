@@ -492,11 +492,11 @@ struct ToolNote: Codable, Equatable, Sendable {
             + "; name the page for what you take from it."
         if let cut = part.cutPage { text += " Page \(cut) is cut: read it again with a larger 'max_length'." }
         if part.last < part.pageCount { text += " Read on with pages '\(part.last + 1)-'." }
-        let empty = part.emptyPages
-        if !empty.isEmpty {
-            let list = empty.prefix(12).map(String.init).joined(separator: ", ") + (empty.count > 12 ? " and \(empty.count - 12) more" : "")
-            text += " No text on \(pages(empty.count)) \(list): probably scanned pictures, which the app can't read. Say so plainly to the user."
+        let list = { (numbers: [Int]) in "\(pages(numbers.count)) " + numbers.map(String.init).joined(separator: ", ") }
+        if !part.scannedPages.isEmpty {
+            text += " The app recognized the text of \(list(part.scannedPages)) in a scanned picture: it may have mistakes."
         }
+        if !part.emptyPages.isEmpty { text += " No text was found on \(list(part.emptyPages)), also not in a picture of it. Say so plainly to the user." }
         return ToolNote(text)
     }
 
