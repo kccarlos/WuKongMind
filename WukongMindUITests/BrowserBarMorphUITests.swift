@@ -427,6 +427,12 @@ final class BrowserBarMorphUITests: DCUITestCase {
 
     func testEdgeSwipesGoBackAndForward() throws {
         try skipUnlessPhone("The iPhone bar has no Back button; the edge swipe stands for it.")
+        // The first edge swipe after a simulator starts can go unseen (1 of 20, always the first). So one is made in a
+        // launch of its own, with no result asserted; the test itself swipes once each way.
+        let (warmUp, _) = try launchCrawl(upTo: 2)
+        swipe(in: warmUp, from: 0, to: 0.5)
+        warmUp.terminate()
+
         let (app, _) = try launchCrawl(upTo: 2)
         XCTAssertFalse(app.buttons["browserBack"].exists, "The iPhone bar has no Back button.")
         swipe(in: app, from: 0, to: 0.5)
