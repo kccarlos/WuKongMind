@@ -803,10 +803,13 @@ button; the deployment target stays iOS 17.
 target. There is no extension, so there are no widgets or Control Center
 control yet: those need a widget extension.
 
-**Intents.** Summarize Link (a URL, or the clipboard's link), Ask a Forum (a
-`ForumEntity` and a question), Open Today's Digest, Play Today's Podcast,
-Start a Voice Chat, and Open Topic (a `TopicEntity`). All of them have
-`openAppWhenRun`.
+**Intents.** Summarize Link (a URL, or the clipboard's link), Ask a Site (a
+`ForumEntity` and a question), Start a Voice Chat, Open Topic (a
+`TopicEntity`), and in `System/BrowserIntents.swift` Ask the Agent (a question
+and, if wanted, a link), Search the Web and Open Link (http and https only).
+All of them have `openAppWhenRun`. The last three open a tab of their own
+(`AppModel+BrowserIntents.swift`). Ask the Agent without a link starts in an
+empty tab.
 
 - `perform()` hands a `SystemEntryAction` to `SystemEntry`. RootView
   attaches the AppModel in its `.task`, and an action that arrives during

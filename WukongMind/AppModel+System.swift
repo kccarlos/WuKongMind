@@ -32,6 +32,12 @@ extension AppModel: SystemEntryRouting {
             openTopic(topicKey: topicKey)
         case .openRun(let tabID):
             openRun(inTab: tabID)
+        case .askAgent(let question, let url):
+            askAgentFromSystem(question, about: url)
+        case .search(let words):
+            searchFromSystem(words)
+        case .openLink(let url):
+            openLinkFromSystem(url)
         }
     }
 

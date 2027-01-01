@@ -1,3 +1,4 @@
+import AppIntents
 import XCTest
 @testable import WukongMind
 
@@ -68,6 +69,44 @@ final class SystemEntryTests: XCTestCase {
         _ = try await StartVoiceChatIntent().perform()
         _ = try await OpenTopicIntent(target: TopicEntity(id: "forum.example.com/t/3", title: "T", forumName: "F")).perform()
         XCTAssertEqual(router.actions, [.startVoice, .openTopic(topicKey: "forum.example.com/t/3")])
+    }
+
+    func testBrowserIntentsTakeWordsAndWebLinksOnly() async throws {
+        let router = FakeSystemRouter()
+        SystemEntry.attach(router)
+        let bare = try XCTUnwrap(URL(string: "example.com/a"))
+        _ = try await AskAgentIntent(question: " What is this? ", url: topicURL).perform()
+        _ = try await AskAgentIntent(question: "What is new?").perform()
+        _ = try await SearchWebIntent(words: " tea & cake ").perform()
+        _ = try await OpenLinkIntent(url: bare).perform()
+        let sent: [SystemEntryAction] = [
+            .askAgent(question: "What is this?", url: topicURL),
+            .askAgent(question: "What is new?", url: nil),
+            .search("tea & cake"),
+            .openLink(URL(string: "https://example.com/a")!)
+        ]
+        XCTAssertEqual(router.actions, sent)
+
+        for refused in ["javascript:alert(1)", "file:///etc/hosts", "mailto:a@example.com", "wukongmind://open?url=x", "word"] {
+            let url = try XCTUnwrap(URL(string: refused))
+            for intent in [OpenLinkIntent(url: url), AskAgentIntent(question: "Q", url: url)] as [any AppIntent] {
+                do {
+                    _ = try await intent.perform()
+                    XCTFail("\(refused) was taken")
+                } catch {
+                    XCTAssertEqual(error as? SystemEntryError, .notAWebLink)
+                }
+            }
+        }
+        do {
+            _ = try await AskAgentIntent(question: " ").perform()
+            XCTFail("no question")
+        } catch { XCTAssertEqual(error as? SystemEntryError, .emptyQuestion) }
+        do {
+            _ = try await SearchWebIntent(words: " ").perform()
+            XCTFail("no words")
+        } catch { XCTAssertEqual(error as? SystemEntryError, .emptySearch) }
+        XCTAssertEqual(router.actions, sent)
     }
 
     func testActionsBeforeTheUIIsUpWaitForIt() async throws {
@@ -192,6 +231,135 @@ final class SystemEntryTests: XCTestCase {
         XCTAssertNil(app.needsProviderSetup)
     }
 
+    /// The link opens in a tab of its own, and the Agent there gets the question once the page is up.
+    func testAskTheAgentAboutALinkLeavesTheOpenTabAlone() async throws {
+        let server = try await LocalHTTPServer.start()
+        defer { server.stop() }
+        let app = makeApp(ready: true)
+        app.perform(.openLink(topicURL))
+        let first = app.tabs.currentTab
+        XCTAssertEqual(app.tabs.tabs.count, 1, "an empty tab is used")
+        first.browser.stopLoading()
+
+        let page = URL(string: "http://127.0.0.1:\(server.port)/offer")!
+        app.router.isTabOverviewPresented = true
+        app.requestedSettingsPage = .voice
+        app.perform(.askAgent(question: "Is it a good price?", url: page))
+        let tab = app.tabs.currentTab
+        XCTAssertNotEqual(tab.id, first.id)
+        XCTAssertEqual(first.browser.currentURL, topicURL)
+        XCTAssertEqual(tab.browser.currentURL, page)
+        XCTAssertFalse(app.router.isTabOverviewPresented)
+        XCTAssertNil(app.requestedSettingsPage)
+        XCTAssertGreaterThan(app.assistantRequest, 0)
+
+        tab.agentSession.configureDebugModelClient(RecordedModelClient([.success(AgentModelTurnResponse(text: "Yes."))]))
+        try await waitUntil { !tab.agentSession.runs.isEmpty }
+        XCTAssertEqual(tab.agentSession.runs.first?.prompt, "Is it a good price?")
+        XCTAssertEqual(tab.agentSession.runs.first?.origin, .shortcut)
+        XCTAssertEqual(tab.agentSession.returnedText, "")
+        XCTAssertTrue(first.agentSession.runs.isEmpty)
+        tab.agentSession.stop()
+    }
+
+    /// The question is about the page that was asked for. When that one does not load, or another takes its place, it is not
+    /// sent but waits in the box of its own tab, also when the person has gone to another tab.
+    func testAQuestionWhosePageDoesNotComeWaitsInItsOwnTab() async throws {
+        let server = try await LocalHTTPServer.start()
+        defer { server.stop() }
+        let gone = URL(string: "http://127.0.0.1:1/offer")!
+        let page = URL(string: "http://127.0.0.1:\(server.port)/offer")!
+        let other = URL(string: "http://127.0.0.1:\(server.port)/other")!
+
+        for isReplaced in [false, true] {
+            let app = makeApp(ready: true)
+            app.perform(.askAgent(question: "Is it a good price?", url: isReplaced ? page : gone))
+            let tab = app.tabs.currentTab
+            tab.agentSession.configureDebugModelClient(RecordedModelClient([.success(AgentModelTurnResponse(text: "Yes."))]))
+            if isReplaced { tab.browser.load(other) }
+            XCTAssertNotNil(app.tabs.openTab(inFront: true))
+            try await waitUntil { !tab.agentSession.returnedText.isEmpty || !tab.agentSession.runs.isEmpty }
+            XCTAssertEqual(tab.agentSession.returnedText, "Is it a good price?")
+            XCTAssertTrue(tab.agentSession.runs.isEmpty)
+            XCTAssertEqual(app.drafts.goal, "", "not in the box of the tab in front")
+            XCTAssertEqual(app.browserAgent.returnedText, "")
+            tab.browser.stopLoading()
+        }
+    }
+
+    func testWithAllTabsOpenARunKeepsItsPage() throws {
+        let app = makeApp(ready: true)
+        while app.tabs.canOpenTab { XCTAssertNotNil(app.tabs.openTab(inFront: true)) }
+        let tab = app.tabs.currentTab
+        app.perform(.openLink(topicURL))
+        XCTAssertEqual(tab.browser.currentURL, topicURL, "no run: the tab in front is used")
+        tab.browser.stopLoading()
+        XCTAssertNil(app.tabClosedToast)
+
+        tab.agentSession.configureDebugModelClient(BrowserAgentDemoClient(mode: .running))
+        tab.agentSession.send("Look")
+        XCTAssertTrue(tab.agentSession.isRunning)
+        app.perform(.askAgent(question: "Is it a good price?", url: URL(string: "https://shop.example/offer")!))
+        XCTAssertEqual(tab.browser.currentURL, topicURL)
+        XCTAssertEqual(app.tabs.currentTabID, tab.id)
+        XCTAssertEqual(app.tabClosedToast?.message, BrowserTabs.personTabLimitMessage)
+        XCTAssertEqual(app.drafts.goal, "Is it a good price?", "the question is not lost")
+        tab.agentSession.stop()
+    }
+
+    func testASearchOpensTheSearchPage() {
+        let app = makeApp(ready: false)
+        app.settings.searchEngine = .duckDuckGo
+        app.perform(.search("tea & cake"))
+        XCTAssertEqual(app.browser.currentURL, app.webSearchURL(query: "tea & cake"))
+        XCTAssertEqual(app.assistantRequest, 0, "a search does not ask the Agent")
+        app.browser.stopLoading()
+    }
+
+    func testAQuestionWithoutALinkStartsInAnEmptyTab() async throws {
+        let app = makeApp(ready: true)
+        app.perform(.openLink(topicURL))
+        let page = app.tabs.currentTab
+        page.browser.stopLoading()
+
+        var asked = [page.id]
+        for question in ["Which tea is best?", "And which cake?"] {
+            app.perform(.askAgent(question: question, url: nil))
+            let tab = app.tabs.currentTab
+            XCTAssertFalse(asked.contains(tab.id), "neither over the page nor in the chat of the question before")
+            asked.append(tab.id)
+            XCTAssertTrue(app.homeHasChat, "the chat opens over Home")
+            tab.agentSession.configureDebugModelClient(RecordedModelClient([.success(AgentModelTurnResponse(text: "Green."))]))
+            try await waitUntil { !tab.agentSession.runs.isEmpty }
+            XCTAssertEqual(tab.agentSession.runs.first?.prompt, question)
+            XCTAssertEqual(tab.agentSession.runs.first?.origin, .shortcut)
+            XCTAssertNil(tab.browser.currentURL, "nothing is loaded for it")
+            tab.agentSession.stop()
+        }
+        XCTAssertEqual(page.browser.currentURL, topicURL)
+        XCTAssertTrue(page.agentSession.runs.isEmpty)
+    }
+
+    func testAQuestionWithoutAModelWaitsInTheBox() {
+        let app = makeApp(ready: false)
+        let tab = app.tabs.currentTabID
+        app.perform(.askAgent(question: "Which tea is best?", url: nil))
+        XCTAssertEqual(app.tabs.currentTabID, tab, "an empty tab is used")
+        XCTAssertTrue(app.homeHasChat)
+        XCTAssertEqual(app.drafts.goal, "Which tea is best?")
+        XCTAssertEqual(app.needsProviderSetup, .browserAgent)
+        XCTAssertFalse(app.browserAgent.isRunning)
+    }
+
+    func testNothingStartsDuringTheWalkthrough() {
+        let app = makeApp(ready: true)
+        app.settings.hasCompletedOnboarding = false
+        app.perform(.askAgent(question: "Which tea is best?", url: nil))
+        XCTAssertNil(app.browser.currentURL, "the question goes nowhere yet")
+        XCTAssertEqual(app.drafts.goal, "Which tea is best?")
+        XCTAssertFalse(app.browserAgent.isRunning)
+    }
+
     func testVoiceWithoutAKeyOpensVoiceSettings() {
         let app = makeApp(ready: true)
         app.perform(.startVoice)
@@ -254,6 +422,14 @@ final class SystemEntryTests: XCTestCase {
             app.selectModel(ModelSelection(provider: .ollama, model: "llama3.2"), for: .role(.browserAgent))
         }
         return app
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(60)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { return XCTFail("The condition did not come.") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     private func deliverTopicPage(to app: AppModel) {
