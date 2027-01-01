@@ -998,6 +998,23 @@
         }
       }
     },
+    "A-Z" : {
+      "comment" : "Scripts page site order: alphabetical",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A-Z"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A-Z"
+          }
+        }
+      }
+    },
     "After 1 minute" : {
       "comment" : "App lock: how soon it locks",
       "localizations" : {
@@ -1028,6 +1045,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "15 分鐘後"
+          }
+        }
+      }
+    },
+    "Also runs here" : {
+      "comment" : "Site page header above the all-sites scripts that also run on the site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也在这里运行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也在這裡執行"
           }
         }
       }
@@ -1066,6 +1100,22 @@
         }
       }
     },
+    "Ask the Agent to fix “%@”" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让代理修复“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓代理修復「%@」"
+          }
+        }
+      }
+    },
     "At once" : {
       "comment" : "App lock: locks as soon as the app is left",
       "localizations" : {
@@ -1079,6 +1129,55 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立即"
+          }
+        }
+      }
+    },
+    "Broken · %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已失效 · %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已失效 · %@"
+          }
+        }
+      }
+    },
+    "Current site · %@" : {
+      "comment" : "Scripts page header of the pinned section with the scripts that match the page being browsed; the placeholder is its host",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前网站 · %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前網站 · %@"
+          }
+        }
+      }
+    },
+    "Find on Page" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在页面中查找"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在頁面中尋找"
           }
         }
       }
@@ -2328,6 +2427,39 @@
         }
       }
     },
+    "Learned · from “%@”" : {
+      "comment" : "Site page tool state; the placeholder is the script that reads the site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已学会 · 来自“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已學會 · 來自「%@」"
+          }
+        }
+      }
+    },
+    "Lets Siri suggest forum topics you read" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让 Siri 建议你读过的论坛话题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓 Siri 建議你讀過的論壇話題"
+          }
+        }
+      }
+    },
     "Lock" : {
       "comment" : "App lock: how soon after leaving the app it locks",
       "localizations" : {
@@ -2341,6 +2473,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "鎖定時機"
+          }
+        }
+      }
+    },
+    "Not learned" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未学会"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未學會"
+          }
+        }
+      }
+    },
+    "Open %@, %@" : {
+      "comment" : "Address bar suggestion: open a page from history; the page title, then its site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 %1$@，%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 %1$@，%2$@"
           }
         }
       }
@@ -2426,6 +2591,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 WukongMind 的新分頁中打開網頁。"
+          }
+        }
+      }
+    },
+    "Recently used" : {
+      "comment" : "Scripts page site order: the site whose script ran last first",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近使用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近使用"
           }
         }
       }
@@ -2547,6 +2729,23 @@
         }
       }
     },
+    "Scripts for this site" : {
+      "comment" : "Settings › Sites › Pinned sites: opens the scripts page of that site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此网站的脚本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此網站的指令碼"
+          }
+        }
+      }
+    },
     "Search the Web" : {
       "comment" : "Shortcuts action and Siri shortcut",
       "localizations" : {
@@ -2645,6 +2844,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請先在此裝置上設定密碼，才能使用 App 鎖定。"
+          }
+        }
+      }
+    },
+    "Sort sites" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网站排序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網站排序"
+          }
+        }
+      }
+    },
+    "Tap a site to see its scripts and tools." : {
+      "comment" : "Footer below the list of sites in Settings › Scripts",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点网站查看它的脚本和工具。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下網站查看它的指令碼和工具。"
           }
         }
       }
@@ -7505,6 +7737,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "它附帶的選取文字和分頁會保留。"
+          }
+        }
+      }
+    },
+    "Tools" : {
+      "comment" : "Site page header above the read tools the Agent learned on the site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具"
+          }
+        }
+      }
+    },
+    "Tools the site itself offers are in This page." : {
+      "comment" : "Site page footer: site-provided tools are not listed here",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网站自带的工具在“此页面”中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網站自帶的工具在「此頁面」中。"
           }
         }
       }
@@ -17199,22 +17465,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允許代理學習讀取陌生的網站，並使用頁面或指令碼提供的工具。網站自身的工具一律會先詢問。"
-          }
-        }
-      }
-    },
-    "Lets Siri suggest pages you read" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "让 Siri 建议你读过的页面"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "讓 Siri 建議你讀過的頁面"
           }
         }
       }

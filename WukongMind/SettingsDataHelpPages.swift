@@ -37,7 +37,7 @@ struct SettingsDataPage: View {
                 Toggle(isOn: $app.settings.donatesTopicActivity) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Siri Suggestions")
-                        Text("Lets Siri suggest pages you read")
+                        Text("Lets Siri suggest forum topics you read")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

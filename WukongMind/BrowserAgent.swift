@@ -2925,6 +2925,8 @@ actor BrowserAgentDemoClient: AgentModelClient {
         case storeScript = "store-script"
         case storeSummarize = "store-summarize"
         case nextSteps = "next-steps"
+        /// An answer too long to share as text, short on screen: almost all of it is one link's address.
+        case longAnswer = "long-answer"
     }
 
     let mode: Mode
@@ -3464,6 +3466,12 @@ actor BrowserAgentDemoClient: AgentModelClient {
                     usage: AgentTokenUsage(inputTokens: 820, outputTokens: 96)
                 )
             }
+
+        case .longAnswer:
+            return AgentModelTurnResponse(
+                text: "The timetable is [here](https://talk.example.org/?q=\(String(repeating: "a", count: TopicExportFile.inlineCharacterLimit))).",
+                stopReason: "end_turn"
+            )
 
         case .nextSteps where !tools.contains { $0.name == AgentNextSteps.toolName }:
             return AgentModelTurnResponse(

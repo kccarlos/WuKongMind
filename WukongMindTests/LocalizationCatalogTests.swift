@@ -181,6 +181,10 @@ final class LocalizationCatalogTests: XCTestCase {
             let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))
             let bundle = try XCTUnwrap(Bundle(path: path))
             XCTAssertEqual(bundle.localizedString(forKey: "Sites", value: nil, table: nil), expected)
+            // The page menu and the Scripts page once showed these in English.
+            for key in ["Find on Page", "Scripts for this site", "Not learned", "Lets Siri suggest forum topics you read"] {
+                XCTAssertNotEqual(bundle.localizedString(forKey: key, value: nil, table: nil), key, language)
+            }
             XCTAssertEqual(bundle.localizedString(forKey: "App language (%@)", value: nil, table: nil), expectedAppLanguage)
             XCTAssertEqual(bundle.localizedString(forKey: footerKey, value: nil, table: nil), expectedFooter)
         }
