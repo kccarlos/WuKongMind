@@ -2302,6 +2302,11 @@ struct ForumMenuButton: View {
             }
             if standsForBack { historyAndScriptsSection }
             pageSection
+            if pageURL != nil {
+                PageTranslationMenuItems(
+                    translation: browser.translation, readingLanguage: ReadingLanguage.resolved(app.settings.readingLanguage)
+                )
+            }
             if let pageURL {
                 if Bookmark.isSavable(pageURL) {
                     Button(action: app.addBookmarkOfCurrentPage) {
@@ -2470,7 +2475,11 @@ struct ForumMenuButton: View {
             }
             if self.topic != nil, browser.canTranslatePostsOnScreen {
                 Button(action: actions.translatePosts) {
-                    Label("Translate", systemImage: "translate")
+                    Label {
+                        Text("Translate posts on screen", comment: "Page menu row on a forum thread: opens a sheet with the visible posts, each beside its original")
+                    } icon: {
+                        Image(systemName: "text.bubble")
+                    }
                 }
                 .accessibilityIdentifier("menuTranslatePosts")
             }

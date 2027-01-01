@@ -370,6 +370,8 @@ private struct ContentWorkspaceStage: View {
         }
         .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: notice?.id)
         .background {
+            PageTranslationHost(app: app, translation: activeBrowser.translation)
+                .id(ObjectIdentifier(activeBrowser.translation))
             TabKeyCommandResponder()
                 .frame(width: 0, height: 0)
         }

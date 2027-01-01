@@ -503,6 +503,7 @@ extension ToolRegistry {
             }
             let content: String
             let pdf: PDFPagesText?
+            let translation: PageTranslation.Pair?
             do {
                 if let lazyURL, ForumBrowserModel.isBrowsableURL(lazyURL) {
                     let loadOutcome = try await bridge.load(lazyURL, wait: true, timeout: context.timeout)
@@ -522,6 +523,7 @@ extension ToolRegistry {
                 let page: String
                 if let pdf { page = pdf.text } else { page = try await bridge.readPage(mode: mode, selector: selector, maxLength: maxLength) }
                 content = await [bridge.takePageDialogNote(), page].compactMap { $0 }.joined(separator: "\n\n")
+                translation = pdf == nil ? await bridge.pageTranslation() : nil
                 await MainActor.run {
                     context.tabs.endAgentBackgroundAttachment(tabID: tabID)
                 }
@@ -544,7 +546,7 @@ extension ToolRegistry {
                 content: content,
                 summary: pdf.map { "\(label) · \($0.summary)" } ?? label,
                 isError: false,
-                notes: pdf.map { [ToolNote.pdf($0)] } ?? [],
+                notes: [pdf.map(ToolNote.pdf), translation.map(ToolNote.translatedPage)].compactMap { $0 },
                 touchedURLs: resolvedURL.isEmpty ? [] : [resolvedURL]
             )
         }

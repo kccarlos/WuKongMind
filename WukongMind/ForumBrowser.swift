@@ -561,6 +561,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// Page-tool bridge (`read_page`, `run_js`, `inject_css`, `wait_for`) and
     /// isolated-world reply channel for the browser agent.
     let agentBridge: AgentBridge
+    private(set) lazy var translation = PageTranslation(bridge: agentBridge)
     /// Ad and tracker blocking for this web view.
     var contentBlocker: ContentBlocker {
         _ = ensureWebView()
@@ -670,6 +671,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         self.agentBridge = AgentBridge(webView: nil)
         super.init()
         agentBridge.navigator = self
+        agentBridge.translation = translation
         routeMessageHandler.browser = self
         browseMessageHandler.browser = self
 

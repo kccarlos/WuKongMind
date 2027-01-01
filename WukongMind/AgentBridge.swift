@@ -147,6 +147,8 @@ protocol AgentPageDriving: Sendable {
     func readPage(mode: PageReadMode, selector: String?, maxLength: Int?) async throws -> String
     /// A part of the PDF the tab shows (`AgentBridge+PDF.swift`); nil on a web page.
     func readPDF(pages: PDFPageRange?, maxLength: Int?) async throws -> PDFPagesText?
+    /// The languages when the page is shown translated in place (Translation/PageTranslation.swift).
+    func pageTranslation() async -> PageTranslation.Pair?
     /// Runs one action of the page script (`AgentBridge+PageActions.swift`).
     /// `expecting`: what the person saw on a send or delete; a click is not sent when the page no longer shows exactly that.
     func pageAction(_ action: String, arguments: [String: JSONValue], expecting: PageSendFacts?) async throws -> PageActionReply
@@ -196,6 +198,7 @@ extension AgentPageDriving {
 
 extension AgentPageDriving {
     func pageSnapshot() async -> PageStateSnapshot? { nil }
+    func pageTranslation() async -> PageTranslation.Pair? { nil }
     func readPDF(pages: PDFPageRange?, maxLength: Int?) async throws -> PDFPagesText? { nil }
 
     func load(_ url: URL, wait: Bool, timeout: TimeInterval) async throws -> AgentNavigationOutcome {
@@ -350,6 +353,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
     /// The PDF being read, until the page changes or nobody reads on (`AgentBridge+PDF.swift`).
     var openPDF: PDFTextReader?
     var closingPDF: Task<Void, Never>?
+    /// The tab's translation of the page, when its browser has one.
+    weak var translation: PageTranslation?
     /// Counts the documents this web view has shown.
     var documentNumber = 0
 

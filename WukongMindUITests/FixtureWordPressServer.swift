@@ -217,6 +217,18 @@ final class FixtureWordPressServer: @unchecked Sendable {
             return (200, "text/html; charset=utf-8", [:], Data(approvalPage.utf8))
         case (_, "/message/"):
             return (200, "text/html; charset=utf-8", [:], Data(messagePage(elsewhere: request.query["to"] != nil).utf8))
+        case (_, "/hafen/"):
+            return (200, "text/html; charset=utf-8", [:], Data(germanPage(
+                title: "Der alte Hafen",
+                text: "Die Fähre fährt jeden Morgen um acht Uhr hinaus auf das Meer, und am Abend kommt sie mit den Fischern zurück.",
+                link: ("/markt/", "Weiter zum Markt")
+            ).utf8))
+        case (_, "/markt/"):
+            return (200, "text/html; charset=utf-8", [:], Data(germanPage(
+                title: "Der Markt",
+                text: "Auf dem Markt gibt es jeden Samstag frischen Fisch, warmes Brot und viele Blumen aus den Gärten der Umgebung.",
+                link: ("/hafen/", "Zurück zum Hafen")
+            ).utf8))
         case (_, "/checkout/"):
             return (200, "text/html; charset=utf-8", [:], Data(checkoutPage.utf8))
         case (_, "/wp-json/"), (_, "/wp-json"):
@@ -264,6 +276,16 @@ final class FixtureWordPressServer: @unchecked Sendable {
         <p><a href="http://localhost:\(port)/zoom">otherSite</a></p><p><a href="/zoom" target="_blank">sameSiteTab</a></p><p><a href="http://localhost:\(port)/file">downloadFile</a></p><p><a href="http://localhost:\(port)/file2">downloadFile2</a></p>
         <p><a href="/rack-photos.zip">slowDownload</a></p><p><a href="/report.txt">textDownload</a></p><p><a href="/power-budget.xlsx">brokenDownload</a></p>
         </body></html>
+        """
+    }
+
+    /// A page in German, for Translate.
+    private func germanPage(title: String, text: String, link: (path: String, words: String)) -> String {
+        """
+        <!doctype html><html lang="de"><head><meta charset="utf-8"><title>\(title)</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"></head>
+        <body style="font: 19px/1.5 -apple-system; padding: 70px 16px 0"><main>
+        <h1 style="font-size: 28px">\(title)</h1><p>\(text)</p><p><a href="\(link.path)">\(link.words)</a></p></main></body></html>
         """
     }
 

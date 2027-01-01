@@ -484,6 +484,14 @@ struct ToolNote: Codable, Equatable, Sendable {
     static let pageWorldCSP = ToolNote("The page's Content Security Policy restricts eval or cross-origin requests "
         + "in the 'page' world; retry with environment: 'isolated' unless you specifically need page JS globals.")
 
+    /// The person has the page translated in place. The languages' names come from the system, never from the page.
+    static func translatedPage(_ pair: PageTranslation.Pair) -> ToolNote {
+        let name = { (code: String) in ReadingLanguage.displayName(code, interfaceLanguage: "en") }
+        return ToolNote("The user has this page translated from \(name(pair.source)) into \(name(pair.target)) by the app, in place, so you "
+            + "read the translation they see; parts may still be in the original. Quote it as a translation, and do not rely "
+            + "on its words in a script you save. Cards and action results show the page's original words.")
+    }
+
     /// A part of a PDF: numbers the app counted, never the file's own words.
     static func pdf(_ part: PDFPagesText) -> ToolNote {
         let pages = { (count: Int) in count == 1 ? "page" : "pages" }
@@ -1389,7 +1397,8 @@ extension ToolRegistry {
                     content = try await bridge.readPage(mode: mode, selector: selector, maxLength: maxLength)
                 }
                 let summary = pdf?.summary ?? "\(content.count) chars (\(mode.rawValue))"
-                let notes = pdf.map { [ToolNote.pdf($0)] } ?? []
+                let translation = pdf == nil ? await bridge.pageTranslation() : nil
+                let notes = [pdf.map(ToolNote.pdf), translation.map(ToolNote.translatedPage)].compactMap { $0 }
                 if let workspace, let target {
                     let saved = try await saveOutput(
                         UntrustedWebContent.scrubToolText(content, secrets: secrets, cookies: []), to: target, workspace: workspace
