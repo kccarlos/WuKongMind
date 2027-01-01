@@ -42,6 +42,16 @@ enum ResearchLinks {
         return text
     }
 
+    /// The same but for `http`, `www.` and a slash at the end.
+    static func isSamePlace(_ a: URL, _ b: URL) -> Bool {
+        func place(_ url: URL) -> String {
+            let host = url.host?.lowercased() ?? "", path = url.path(percentEncoded: true)
+            return (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host) + (url.port.map { ":\($0)" } ?? "")
+                + (path.hasSuffix("/") ? String(path.dropLast()) : path) + "?" + (url.query(percentEncoded: true) ?? "")
+        }
+        return place(a) == place(b)
+    }
+
     static func withoutFragment(_ url: URL) -> URL {
         guard url.fragment != nil, var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return url }
         parts.fragment = nil

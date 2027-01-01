@@ -151,9 +151,25 @@ final class ResearchReaderTests: XCTestCase {
         _ = try await research.read(URL(string: "https://a.example/")!)
         let second = try await research.read(URL(string: "https://b.example/")!)
         let third = try await research.read(URL(string: "https://short.example/")!)
-        XCTAssertEqual([second.sameAs, third.sameAs], ["https://a.example/", "https://a.example/"])
+        XCTAssertEqual(second.sameAs, "https://a.example/")
+        XCTAssertEqual(third.asked, "https://a.example/", "It led to the page that was read.")
+        XCTAssertEqual(research.record.summary.pages.map(\.asked), ["https://a.example/", "https://b.example/"])
         let count = await asked.users.count
         XCTAssertEqual(count, 1, "It is not paid for twice.")
+    }
+
+    /// Where an address leads is what counts as read, never an address whose text was not seen.
+    func testAnAddressThatLedElsewhereDoesNotCountAsRead() async throws {
+        let pages = FakeResearchPages()
+        pages.visits["https://asked.example/a"] = ResearchVisit(url: "https://other.example/b", title: "B", text: "Text of B")
+        pages.visits["http://plain.example/c/"] = ResearchVisit(url: "https://www.plain.example/c", title: "C", text: "Text of C")
+        let research = run(pages, taker { _ in "- A fact" })
+        let other = try await research.read(URL(string: "https://asked.example/a")!)
+        XCTAssertEqual([other.asked, other.url], ["https://other.example/b", "https://other.example/b"])
+        XCTAssertNil(research.known(URL(string: "https://asked.example/a")!))
+        XCTAssertEqual(research.record.notes.keys.sorted(), ["https://other.example/b"])
+        _ = try await research.read(URL(string: "http://plain.example/c/")!)
+        XCTAssertNotNil(research.known(URL(string: "http://plain.example/c/")!), "Only https and www: the same page.")
     }
 
     func testAWallIsNotReadAndAPageAboutSomethingElseSaysSo() async throws {

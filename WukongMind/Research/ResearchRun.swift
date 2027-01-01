@@ -68,7 +68,13 @@ final class ResearchRun: ObservableObject {
         current = url.absoluteString
         defer { current = nil }
         let visit = try await pages.visit(url, forLinks: false)
-        var page = ResearchPage(asked: url.absoluteString, url: visit.url, title: visit.title, outcome: .failed, problem: visit.problem?.rawValue)
+        // It counts for the address whose text was read: the one asked for may have led elsewhere, be it by the person's hand.
+        var asked = url
+        if visit.problem == nil, let landed = URL(string: visit.url), !ResearchLinks.isSamePlace(landed, url) {
+            if let known = known(landed) { return known }
+            asked = landed
+        }
+        var page = ResearchPage(asked: asked.absoluteString, url: visit.url, title: visit.title, outcome: .failed, problem: visit.problem?.rawValue)
         var found: ResearchNotes?
         if visit.problem == nil {
             let own = Self.longLines(visit.text)
