@@ -54,10 +54,11 @@ struct SettingsDataPage: View {
                     Text("Import Bookmarks")
                 }
                 .accessibilityIdentifier("importBookmarksRow")
+                BookmarkExportRow(app: app)
             } header: {
                 Text("Bookmarks")
             } footer: {
-                Text("From Safari, Chrome, Edge or Firefox", comment: "Settings: what Import Bookmarks can read")
+                Text("Import from Safari, Chrome, Edge or Firefox. The export is an HTML file that every browser can read.", comment: "Settings: under Import Bookmarks and Export Bookmarks")
             }
 
             Section {
