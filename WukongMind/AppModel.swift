@@ -481,7 +481,7 @@ final class AppModel: ObservableObject {
     static let recentlyClosedLimit = 10
     /// The entries a person can choose to reopen (a blank Home tab is kept only for the toast's Undo).
     var reopenableClosedTabs: [ClosedBrowserTabSnapshot] { recentlyClosed.filter(\.isReopenable) }
-    var recentlyClosedRows: [RecentlyClosedRow] { reopenableClosedTabs.map(RecentlyClosedRow.init) }
+    var recentlyClosedRows: [RecentlyClosedRow] { reopenableClosedTabs.map(recentlyClosedRow) }
     private var tabClosedToastDismissTask: Task<Void, Never>?
     /// The short toast after ⋯ › Report a problem saved a report (`AppModel+Feedback.swift`).
     @Published var feedbackToast: FeedbackToastState?

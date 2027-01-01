@@ -7,6 +7,11 @@ extension BrowserTabs {
         String(localized: "\(count) tabs", comment: "Tab overview bar count of open tabs")
     }
 
+    /// What the tabs without a group are called.
+    static var ungroupedName: String {
+        String(localized: "Tabs", comment: "Browser bar button opening the tab overview")
+    }
+
     /// Whether an Agent run goes on in a tab of this group.
     func isAgentWorking(inGroup groupID: UUID?) -> Bool {
         tabs.contains { $0.groupID == groupID && runningTabIDs.contains($0.id) }
@@ -45,6 +50,10 @@ extension AppModel {
             tabs.addGroup(named: name, takingShownTabs: true)
         case .rename(let id):
             tabs.renameGroup(id, to: name)
+        case .forTab(let id, let staysInFront):
+            // The tab can have been closed while the name was typed.
+            guard tabs.tab(id: id) != nil, let group = tabs.addGroup(named: name) else { return }
+            moveTabFromUI(id: id, toGroup: group.id, staysInFront: staysInFront)
         }
     }
 }
@@ -64,7 +73,7 @@ struct TabGroupMenu: View {
         Menu {
             if !tabs.groups.isEmpty {
                 Section {
-                    row(nil, title: Self.ungroupedName)
+                    row(nil, title: BrowserTabs.ungroupedName)
                     ForEach(tabs.groups) { row($0.id, title: $0.name) }
                 }
             }
@@ -109,10 +118,6 @@ struct TabGroupMenu: View {
         } message: { _ in
             Text("This closes its \(tabs.shownTabs.count) tabs. You can reopen the newest ones from Recently Closed.", comment: "Tab overview: under the question before a tab group is deleted")
         }
-    }
-
-    static var ungroupedName: String {
-        String(localized: "Tabs", comment: "Browser bar button opening the tab overview")
     }
 
     private func row(_ id: UUID?, title: String) -> some View {
@@ -172,7 +177,11 @@ struct TabGroupMenu: View {
 }
 
 /// What a name is asked for.
-enum TabGroupNaming: Equatable { case new, fromTabs, rename(UUID) }
+enum TabGroupNaming: Equatable {
+    case new, fromTabs, rename(UUID)
+    /// A new group for one tab, which moves there.
+    case forTab(String, staysInFront: Bool)
+}
 
 extension AppModel {
     /// The system alert that asks for a group's name; Save is off while there is none.

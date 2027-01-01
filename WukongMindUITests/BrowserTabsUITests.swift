@@ -166,9 +166,13 @@ final class BrowserTabsUITests: DCUITestCase {
         let endDrag = card2.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
         // The card must lift before the finger moves, and the other card must see the finger before it lets go.
         startDrag.press(forDuration: 1.5, thenDragTo: endDrag, withVelocity: .slow, thenHoldForDuration: 1)
+        // A card can be out of the tree for a moment while it drops: reading `frame` then ends the test at once.
         XCTAssertTrue(
-            wait(timeout: 20) { card2.frame.minX < card1.frame.minX },
-            "Long-press drag should reorder card2 before card1 (card1=\(card1.frame), card2=\(card2.frame))."
+            wait(timeout: 20) {
+                guard let first = try? card1.snapshot().frame, let second = try? card2.snapshot().frame else { return false }
+                return second.minX < first.minX
+            },
+            "Long-press drag should leave both cards, card2 before card1."
         )
 
         // Close card3 via the top-trailing × button.

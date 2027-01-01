@@ -70,4 +70,30 @@ final class TabGroupsUITests: DCUITestCase {
         assertShown("1 tab", in: app)
         XCTAssertFalse(any(app, "tabOverviewCard-t1").exists, "A tab of the deleted group still shows.")
     }
+
+    func testLongPressOnACardMovesTheTabToANewGroupAndTheTabsButtonMovesItOn() throws {
+        let app = launchOverview()
+        any(app, "tabOverviewCard-t2").press(forDuration: 1)
+        chooseInMenu("Move to Group", in: app)
+        chooseInMenu("New Group", in: app)
+        saveName("Work", in: app)
+        XCTAssertTrue(waitForGone(any(app, "tabOverviewCard-t2"), timeout: 20), "The moved tab still shows.")
+        assertShown("1 tab", in: app)
+        choose("Work", in: app)
+        assertShown("Work, 1 tab", in: app)
+        let card = any(app, "tabOverviewCard-t2")
+        XCTAssertTrue(waitOrDump(card, timeout: 20, in: app), "The tab is not in its new group.")
+        XCTAssertTrue(waitUntilStill(card, timeout: 20), "The card does not come to rest.")
+        card.tap()
+        XCTAssertTrue(waitForGone(any(app, "tabOverview"), timeout: 20), "The card does not open.")
+
+        let button = app.buttons["browserTabsButton"].firstMatch
+        XCTAssertTrue(waitOrDump(button, timeout: 20, in: app), "No Tabs button.")
+        button.press(forDuration: 1)
+        chooseInMenu("Move to Group", in: app)
+        chooseInMenu("Tabs", in: app)
+        XCTAssertTrue(waitOrDump(any(app, "tabClosedToast"), timeout: 20, in: app), "Nothing says where the tab went.")
+        button.tap()
+        assertShown("2 tabs", in: app)
+    }
 }

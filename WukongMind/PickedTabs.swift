@@ -88,9 +88,9 @@ struct PickedTabs: Equatable, Sendable {
 }
 
 extension AppModel {
-    /// The other tabs with a web page, in their order.
+    /// The other tabs of the group shown with a web page, in their order.
     var pickableTabs: [BrowserTab] {
-        tabs.tabs.filter { $0.id != tabs.currentTabID && Self.isPickable($0) }
+        tabs.shownTabs.filter { $0.id != tabs.currentTabID && Self.isPickable($0) }
     }
 
     static func isPickable(_ tab: BrowserTab) -> Bool {

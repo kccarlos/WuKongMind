@@ -442,8 +442,8 @@ struct AddressSuggestionsList: View {
 
         case .tab(let tab):
             pageRow(row, title: tab.title, host: tab.host, isSaved: false, isSelected: isSelected,
-                    detail: String(localized: "Switch to tab · \(tab.host)", comment: "Second line of an address bar suggestion for a page that is open in another tab; the argument is its site"),
-                    label: { String(localized: "Switch to tab: \($0), \(tab.host)", comment: "VoiceOver label of an address bar suggestion for an open tab: the page title, then its site") },
+                    detail: String(localized: "Switch to tab · \(tab.place)", comment: "Second line of an address bar suggestion for a page that is open in another tab; the argument is its site"),
+                    label: { String(localized: "Switch to tab: \($0), \(tab.place)", comment: "VoiceOver label of an address bar suggestion for an open tab: the page title, then its site") },
                     identifier: "addressSuggestion-tab-\(tab.id)")
 
         case .history(let page):

@@ -49,7 +49,8 @@ struct RecentlyClosedRow: Equatable, Identifiable {
     let title: String
     let subtitle: String?
 
-    init(_ entry: ClosedBrowserTabSnapshot) {
+    /// `groupName`: the tab's group, when it is not the one shown.
+    init(_ entry: ClosedBrowserTabSnapshot, groupName: String? = nil) {
         id = entry.savedTab.id
         title = entry.savedTab.title.isEmpty
             ? String(localized: "New Tab", comment: "Tabs button long-press menu action to open a new tab")
@@ -58,6 +59,7 @@ struct RecentlyClosedRow: Equatable, Identifiable {
         if entry.hadConversation {
             parts.append(String(localized: "With conversation", comment: "Recently Closed row subtitle segment: the closed tab had an Agent conversation"))
         }
+        if let groupName { parts.append(groupName) }
         subtitle = parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
