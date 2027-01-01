@@ -266,7 +266,9 @@ private final class DrawerAppRelay {
         let streamed = active.summary.flatMap { app.streams.texts[$0.id] }.flatMap { $0.isEmpty ? nil : $0 }
         let hasStreamText = !(streamed ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hidden = app.drawerSummaryHiddenTopicKeys.contains(topicKey)
-        let pageState: PageContext.State = topic != nil ? .topic : (app.assistantPageState == .topic ? .forumHome : app.assistantPageState)
+        // An empty tab has no page to wait for.
+        let openState: PageContext.State = app.assistantPageState == .loading && app.homeHasChat ? .notForum : app.assistantPageState
+        let pageState: PageContext.State = topic != nil ? .topic : (openState == .topic ? .forumHome : openState)
         let sd = settingsDerived(for: app)
 
         put(statusRow, DrawerStatusRowBody.Model(app: app, podcast: app.podcast, voice: app.voice, voiceOnly: nil))

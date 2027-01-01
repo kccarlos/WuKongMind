@@ -533,7 +533,8 @@ extension AppModel {
     func addressInputContext(for browser: ForumBrowserModel) -> AddressInput.Context {
         AddressInput.Context(
             currentSiteURL: browser.homeSiteURL,
-            canAskAgent: !browser.showsForumsHome,
+            canAskAgent: true,
+            searchesFirst: browser.showsForumsHome,
             webSearchURL: { [weak self] in self?.webSearchURL(query: $0) }
         )
     }
@@ -579,10 +580,10 @@ extension AppModel {
     /// the composer's normal send path (provider setup card when unconfigured,
     /// run-limit check, and AI data consent backstop). If a run is already in
     /// progress (or cannot start yet), preserves `prompt` in the composer draft
-    /// instead of dropping it.
+    /// instead of dropping it. From Home: `prepareHomeForQuestion`.
     func askAgentFromAddressBar(_ prompt: String, in browser: ForumBrowserModel) {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !browser.showsForumsHome else { return }
+        guard !trimmed.isEmpty, prepareHomeForQuestion(in: browser) else { return }
         browser.setEditingAddress(false)
         router.addressEditRevision &+= 1
         showAIView()

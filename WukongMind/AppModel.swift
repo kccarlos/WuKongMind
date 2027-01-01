@@ -700,6 +700,7 @@ final class AppModel: ObservableObject {
                     }
                 ))
                 registry.pageNote = { [weak tabBrowser] in tabBrowser?.agentBridge.takePageDialogNote() }
+                registry.hasPage = { [weak tabBrowser] in tabBrowser?.currentURL != nil }
                 return registry
             },
             auditLog: auditLog,
