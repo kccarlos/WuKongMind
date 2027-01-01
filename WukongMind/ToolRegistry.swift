@@ -484,6 +484,22 @@ struct ToolNote: Codable, Equatable, Sendable {
     static let pageWorldCSP = ToolNote("The page's Content Security Policy restricts eval or cross-origin requests "
         + "in the 'page' world; retry with environment: 'isolated' unless you specifically need page JS globals.")
 
+    /// A part of a PDF: numbers the app counted, never the file's own words.
+    static func pdf(_ part: PDFPagesText) -> ToolNote {
+        let pages = { (count: Int) in count == 1 ? "page" : "pages" }
+        var text = "This is a PDF with \(part.pageCount) \(pages(part.pageCount)). "
+            + (part.first == part.last ? "Page \(part.first) is here" : "Pages \(part.first) to \(part.last) are here")
+            + "; name the page for what you take from it."
+        if let cut = part.cutPage { text += " Page \(cut) is cut: read it again with a larger 'max_length'." }
+        if part.last < part.pageCount { text += " Read on with pages '\(part.last + 1)-'." }
+        let empty = part.emptyPages
+        if !empty.isEmpty {
+            let list = empty.prefix(12).map(String.init).joined(separator: ", ") + (empty.count > 12 ? " and \(empty.count - 12) more" : "")
+            text += " No text on \(pages(empty.count)) \(list): probably scanned pictures, which the app can't read. Say so plainly to the user."
+        }
+        return ToolNote(text)
+    }
+
     /// Page feedback (page-feedback.md): the warning, then the changes. Reasons and changes are
     /// fixed rule texts with numbers; a changed address is only named, its URL stays in the output.
     static func pageFeedback(_ report: PageFeedbackReport) -> [ToolNote] {
@@ -1332,7 +1348,8 @@ extension ToolRegistry {
                     description: "Optional maximum character count to return before truncation.",
                     minimum: 1,
                     maximum: 500_000
-                )
+                ),
+                pdfPagesParameter
             ],
             required: []
         )
@@ -1342,9 +1359,11 @@ extension ToolRegistry {
 
         return AgentTool(
             definition: definition,
+            customValidate: { _ = try pdfPages($0, toolName: "read_page") },
             summarizeArguments: { args in
+                let pages = args["pages"]?.textValue
                 let mode = args["mode"]?.stringValue ?? PageReadMode.structure.rawValue
-                var parts = [mode]
+                var parts = [pages.map { "pages \(condenseInline($0, maxChars: 16))" } ?? mode]
                 if let selector = args["selector"]?.stringValue, !selector.isEmpty {
                     parts.append( condenseInline(selector, maxChars: 42) )
                 }
@@ -1357,20 +1376,29 @@ extension ToolRegistry {
                 let modeRaw = args["mode"]?.stringValue ?? PageReadMode.structure.rawValue
                 let mode = PageReadMode(rawValue: modeRaw) ?? .structure
                 let selector = args["selector"]?.stringValue
+                let target = workspace == nil ? nil : args["save_to"]?.stringValue
+                // A file takes the whole PDF; an answer takes a part.
                 let maxLength = args["max_length"]?.strictIntValue
-                let content = try await bridge.readPage(
-                    mode: mode,
-                    selector: selector,
-                    maxLength: maxLength
+                let pdf = try await readPDF(
+                    args, toolName: "read_page", bridge: bridge, maxLength: maxLength ?? (target == nil ? nil : maxSavedPDFLength)
                 )
-                let summary = "\(content.count) chars (\(mode.rawValue))"
-                if let workspace, let target = args["save_to"]?.stringValue {
+                let content: String
+                if let pdf {
+                    content = pdf.text
+                } else {
+                    content = try await bridge.readPage(mode: mode, selector: selector, maxLength: maxLength)
+                }
+                let summary = pdf?.summary ?? "\(content.count) chars (\(mode.rawValue))"
+                let notes = pdf.map { [ToolNote.pdf($0)] } ?? []
+                if let workspace, let target {
                     let saved = try await saveOutput(
                         UntrustedWebContent.scrubToolText(content, secrets: secrets, cookies: []), to: target, workspace: workspace
                     )
-                    return ToolExecutionOutput(content: saved.notice, summary: "\(summary) · \(saved.path)", savedPath: saved.path)
+                    return ToolExecutionOutput(
+                        content: saved.notice, summary: "\(summary) · \(saved.path)", savedPath: saved.path, notes: notes
+                    )
                 }
-                return ToolExecutionOutput(content: content, summary: summary, isError: false)
+                return ToolExecutionOutput(content: content, summary: summary, isError: false, notes: notes)
             }
         )
     }

@@ -120,6 +120,7 @@ extension AgentBridge {
     /// The web view shows a new document: a call whose document is gone ends here (`callAsyncJS`, `endsWithPage`). A call
     /// that was sent into the new document goes on.
     func documentCommitted() {
+        forgetPDF()
         for (call, (world, end)) in pageCalls {
             Task {
                 let isHere = try? await callAsyncJS(
