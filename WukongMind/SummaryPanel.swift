@@ -2650,6 +2650,16 @@ enum TopicExportFile {
         let text = PerfProbe.time("AssistantPanel.exportText") {
             payload.text(options: options)
         }
+        return try prepare(text: text, slug: slug, limit: limit, temporaryDirectory: temporaryDirectory)
+    }
+
+    /// The same for text that is made already, such as a saved answer.
+    static func prepare(
+        text: String,
+        slug: String,
+        limit: Int = inlineCharacterLimit,
+        temporaryDirectory: URL = FileManager.default.temporaryDirectory
+    ) throws -> ExportDelivery {
         guard text.count > limit else {
             return .text(text, slug: slug)
         }

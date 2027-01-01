@@ -18,11 +18,18 @@ struct SavedAnswerView: View {
     var onOpenLink: (URL) -> Void = { _ in }
     /// The saved topics, for an old Research run's sources (it has no snapshot).
     var sessions: [String: TopicSession] = [:]
+    /// For Listen, Copy and Share; without it the page has none.
+    var app: AppModel?
 
     /// The answer under the question: a Research run's first answer (its
     /// follow-up answers come after), else the saved text.
     static func mainAnswer(of run: AgentRun) -> String {
         run.loop == .research && !run.initialAnswer.isEmpty ? run.initialAnswer : run.answer
+    }
+
+    /// What Copy, Share and Listen take: the answer, then the follow-up questions and answers.
+    static func fullText(of run: AgentRun) -> String {
+        ([mainAnswer(of: run)] + run.followUps.map(\.content)).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     /// An Agent answer's sources snapshot; a Research run's sources rebuilt
@@ -63,6 +70,8 @@ struct SavedAnswerView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("savedAnswerBack")
                 Spacer(minLength: 0)
+                let text = Self.fullText(of: run)
+                if let app, !text.isEmpty { SavedAnswerActions(app: app, run: run, text: text) }
             }
             .padding(.horizontal, 12)
 
@@ -130,6 +139,8 @@ struct SavedAnswerView: View {
         }
         .background(DCTheme.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
+        // A container: without it the identifier below replaces those of the buttons.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("savedAnswerView")
     }
 
