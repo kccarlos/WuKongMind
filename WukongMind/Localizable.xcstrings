@@ -7104,7 +7104,7 @@
       }
     },
     "Edit" : {
-      "comment" : "Bookmarks: button that lets the person reorder the list and tap a row to change it",
+      "comment" : "Bookmarks: button that lets the person reorder the list and tap a row to change it\nMenu of a question in the chat: puts it back in the box to change and send again",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -7201,6 +7201,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在修改你說的話"
+          }
+        }
+      }
+    },
+    "Editing your question" : {
+      "comment" : "Over the composer while the user edits a question they sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在修改你的问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在修改你的問題"
+          }
+        }
+      }
+    },
+    "Sending replaces this question and everything after it." : {
+      "comment" : "Over the composer while the user edits a question they sent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送后会替换这个问题和它之后的全部内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送後會取代這個問題和它之後的全部內容。"
+          }
+        }
+      }
+    },
+    "Its selected text and tabs stay with it." : {
+      "comment" : "Over the composer while the user edits a question that had a quoted passage or picked tabs",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它附带的选中文字和标签页会保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它附帶的選取文字和分頁會保留。"
+          }
+        }
+      }
+    },
+    "What the Agent already did on pages is not undone." : {
+      "comment" : "Over the composer while the user edits a question whose run clicked, typed or changed something",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 已在网页上做的操作不会撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 已在網頁上做的操作不會復原。"
+          }
+        }
+      }
+    },
+    "Select Text" : {
+      "comment" : "Menu of a question in the chat: opens its text to select a part of it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選取文字"
           }
         }
       }

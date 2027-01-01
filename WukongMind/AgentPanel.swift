@@ -655,7 +655,11 @@ private struct AgentRunSectionView: View, Equatable {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .accessibilityIdentifier("agentUserQuote")
                 }
-                UserPromptBubble(text: run.prompt)
+                if run.question != nil {
+                    UserPromptBubble(text: run.prompt, menu: QuestionMenu(text: run.prompt, session: session) { app.drafts.perform(.edit(run)) })
+                } else {
+                    UserPromptBubble(text: run.prompt)
+                }
                 if let titles = run.pickedTabs, !titles.isEmpty {
                     Label {
                         Text("With \(titles.joined(separator: " · "))", comment: "Under a sent question: the titles of the other tabs it was about")
@@ -1252,6 +1256,8 @@ extension EnvironmentValues {
 /// megabyte holds the main thread for most of a second each time it is laid out.
 struct UserPromptBubble: View {
     let text: String
+    /// For a question that can be edited. Its long press is then the menu's, which also offers the text to select.
+    var menu: QuestionMenu?
 
     static let previewLength = 2_000
 
@@ -1266,18 +1272,29 @@ struct UserPromptBubble: View {
         let preview = Self.preview(of: text)
         HStack {
             Spacer(minLength: 44)
-            VStack(alignment: .trailing, spacing: DCTheme.space2) {
-                Text(preview ?? text)
-                    .font(.subheadline)
-                    .foregroundStyle(DCTheme.ink)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("agentUserMessage")
-                if preview != nil { ShowAllButton(text: text) }
+            if let menu {
+                bubble { words(preview) }.modifier(menu)
+            } else {
+                bubble { words(preview).textSelection(.enabled) }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(DCTheme.surfaceRaised, in: DCUserBubbleShape())
         }
+    }
+
+    private func words(_ preview: String?) -> some View {
+        Text(preview ?? text)
+            .font(.subheadline)
+            .foregroundStyle(DCTheme.ink)
+            .accessibilityIdentifier("agentUserMessage")
+    }
+
+    private func bubble(@ViewBuilder _ words: () -> some View) -> some View {
+        VStack(alignment: .trailing, spacing: DCTheme.space2) {
+            words()
+            if Self.preview(of: text) != nil { ShowAllButton(text: text) }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(DCTheme.surfaceRaised, in: DCUserBubbleShape())
     }
 }
 
