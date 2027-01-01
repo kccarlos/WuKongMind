@@ -47,6 +47,52 @@ final class ResearchContinueTests: XCTestCase {
         XCTAssertFalse(it.pages.isOpen)
     }
 
+    func testWriteNowDuringANotesRequestKeepsTheNotesBefore() async {
+        let model = ResearchModel(Self.start + [ResearchModel.say("What I have.")])
+        it = ResearchApp(rule: .planIsApproval, model: model)
+        it.results("tablets test", Self.urls)
+        let second = expectation(description: "notes of page 2")
+        model.notes = { text in
+            guard text.contains("https://b.example/2") else { return "- A fact" }
+            second.fulfill()
+            do { try await Task.sleep(for: .seconds(3_600)) } catch { throw URLError(.cancelled) } // as URLSession does
+            return "NOTHING"
+        }
+        it.session.send("Research the best tablets")
+        await fulfillment(of: [second], timeout: 20)
+        it.desk.writeNow()
+        await it.session.waitForActiveRun()
+        XCTAssertEqual(it.session.runs[0].assistantText, "What I have.")
+        XCTAssertFalse(model.results[2].isError, model.results[2].content)
+        XCTAssertTrue(model.results[2].content.contains("- A fact"), model.results[2].content)
+    }
+
+    /// The new run is stopped before the record is its own, and again while it is being moved.
+    func testStoppedWhileItGoesOnCanStillBeContinued() async throws {
+        let model = await stuckInPageThree()
+        it.session.stop()
+        it.pages.onVisit = nil
+        it.pages.opened = []
+        it.session.continueResearch()
+        it.session.stop()
+        XCTAssertTrue(it.session.canContinueResearch, "Stopped at once.")
+
+        it.session.continueResearch()
+        for _ in 0..<10_000 where !it.desk.isGoing { await Task.yield() }
+        XCTAssertTrue(it.desk.isGoing)
+        it.session.stop()
+        XCTAssertTrue(it.session.canContinueResearch, "Stopped while the record moves.")
+
+        model.add(.success(ResearchModel.read(urls: Self.urls)))
+        model.add(.success(ResearchModel.say("The report.")))
+        await it.session.continueResearchAndWait()
+        XCTAssertEqual(it.pages.opened, [Self.urls[2]], "The first two are not read again.")
+        XCTAssertEqual(it.asked, ["plan"])
+        XCTAssertEqual(it.session.runs.last?.research?.pages.map(\.asked), Self.urls)
+        let left = await it.app.researchStore.all().map(\.id)
+        XCTAssertEqual(left, [try XCTUnwrap(it.session.runs.last).id.uuidString], "One record, the last run's.")
+    }
+
     func testStoppedAndContinuedOpensOnlyWhatIsLeft() async throws {
         let model = await stuckInPageThree()
         it.session.stop()
@@ -133,8 +179,8 @@ final class ResearchContinueTests: XCTestCase {
         let a = await desk("a"), b = await desk("b")
         a.isBusyElsewhere = { [weak b] in b?.isGoing == true }
         b.isBusyElsewhere = { [weak a] in a?.isGoing == true }
-        async let first = a.resume("a")
-        async let second = b.resume("b")
+        async let first = a.resume(["a"])
+        async let second = b.resume(["b"])
         let both = await [first, second]
         XCTAssertEqual(both.count { $0 != nil }, 1)
         XCTAssertEqual([a, b].count(where: \.isGoing), 1)

@@ -2301,13 +2301,14 @@ final class BrowserAgentSession {
     }
 
     func continueResearch() {
-        guard canContinueResearch, let last = runs.last else { return }
+        guard canContinueResearch, let summary = runs.last?.research else { return }
         startTurn(
             userPrompt: "Continue the research, then write the report.",
             displayPrompt: lastDisplayPrompt ?? lastUserPrompt,
             appendUserMessage: false,
             resumption: .continued,
-            researchID: last.id.uuidString
+            // A run that was stopped before it had the record has the summary of the one before it.
+            researchIDs: runs.reversed().prefix { $0.research == summary }.map(\.id.uuidString)
         )
     }
 
@@ -2438,7 +2439,7 @@ final class BrowserAgentSession {
         quote: PageQuote? = nil,
         pickedTabs: PickedTabs? = nil,
         replacing: BrowserAgentRun? = nil,
-        researchID: String? = nil
+        researchIDs: [String] = []
     ) {
         guard checkRunStartGate() else { return }
         takeOverConversation()
@@ -2514,6 +2515,8 @@ final class BrowserAgentSession {
         runRecord.quote = quote?.excerpt ?? replacing?.quote
         runRecord.pickedTabs = pickedTabs?.titles ?? replacing?.pickedTabs
         runRecord.question = editable
+        // From the start, so that a stop before the record is here can be continued.
+        runRecord.research = researchIDs.isEmpty ? nil : runs.last?.research
         let continued = runs.compactMap(\.continuedFrom)
         let earlier = runs.map(\.id.uuidString) + continued.map(\.savedID.uuidString)
         runs.append(runRecord)
@@ -2576,7 +2579,7 @@ final class BrowserAgentSession {
             guard self.activeGeneration == generation, !Task.isCancelled else { return }
             // A continued or retried run keeps what it read: its history still holds it. Any other run starts clean.
             // A continued research goes on from its notes, which hold what other sites say.
-            let crossSite = (appendUserMessage || researchID != nil ? nil : self.crossSite)
+            let crossSite = (appendUserMessage || !researchIDs.isEmpty ? nil : self.crossSite)
                 ?? AgentRunCrossSiteState(prompt: question, pageURL: pageMeta.url, readEverything: !appendUserMessage)
             crossSite.noteRead(sourceURLs)
             // The notes of a research stay in the chat: words of many sites.
@@ -2602,8 +2605,8 @@ final class BrowserAgentSession {
             }
 
             var researchNotes: String?
-            if let researchID {
-                researchNotes = await self.research?.resume(researchID)
+            if !researchIDs.isEmpty {
+                researchNotes = await self.research?.resume(researchIDs)
                 guard self.activeGeneration == generation, !Task.isCancelled else { return }
             }
 
