@@ -59,6 +59,7 @@ ui_test_group = project.main_group.new_group(
   "WukongMindUITests"
 )
 share_group = project.main_group.new_group("WukongMindShare", "WukongMindShare")
+widgets_group = project.main_group.new_group("WukongMindWidgets", "WukongMindWidgets")
 
 app_target = project.new_target(:application, "WukongMind", :ios, "17.0")
 app_target.product_reference.name = "WukongMind.app"
@@ -77,6 +78,15 @@ shared_source_names = [
 ]
 shared_source_prefix = "Sites/Recognition/"
 shared_source_references = []
+
+# Compiled into both the app and the widget extension.
+widgets_shared_source_names = [
+  "BrandMark.swift",
+  "BrandMarkShapes.swift",
+  "System/EntryPoints.swift",
+  "System/EntryWidgetViews.swift"
+]
+widgets_shared_source_references = []
 
 # Pure-Swift M1/M2 browser agent core compiled directly into WukongMindAgentCoreTests
 # (macOS unit test bundle) so ToolRegistry, AgentLoop, and ScriptStore unit tests
@@ -99,6 +109,7 @@ Dir.glob(File.join(root, "WukongMind", "**", "*.swift")).sort.each do |path|
   if shared_source_names.include?(relative_path) || relative_path.start_with?(shared_source_prefix)
     shared_source_references << reference
   end
+  widgets_shared_source_references << reference if widgets_shared_source_names.include?(relative_path)
   if agent_core_source_names.include?(relative_path)
     agent_core_source_references << reference
   end
@@ -153,6 +164,10 @@ end
 #   (`group.io.github.kccarlos.wukongmind`) is not yet registered on the Apple
 #   Developer portal. Enable with `DC_ENABLE_SHARE_EXTENSION=YES` (which also
 #   enables `DC_ENABLE_APP_GROUP=YES` unless overridden).
+# - Widgets and controls: in every simulator build. In device builds only with
+#   `DC_ENABLE_WIDGETS=YES`, because signing them needs an App ID
+#   (`<prefix>.widgets`) and a profile. Without the flag the extension is
+#   compiled for a device, but neither signed nor put into the app.
 # - CloudKit (iCloud sync): off by default while the WukongMind iCloud
 #   container (`iCloud.io.github.kccarlos.wukongmind`) is not yet registered on
 #   the Apple Developer portal. Enable with `DC_ENABLE_CLOUDKIT=YES`.
@@ -166,6 +181,7 @@ end
 cloudkit_enabled = flag_value("DC_ENABLE_CLOUDKIT") || false
 pcc_enabled = flag_value("DC_ENABLE_PCC") || false
 share_extension_enabled = flag_value("DC_ENABLE_SHARE_EXTENSION") || false
+widgets_enabled = flag_value("DC_ENABLE_WIDGETS") || false
 app_group_override = flag_value("DC_ENABLE_APP_GROUP")
 app_group_enabled = app_group_override.nil? ? share_extension_enabled : app_group_override
 cloudkit_container = "iCloud.$(DC_IDENTIFIER_PREFIX)"
@@ -241,6 +257,7 @@ app_target.build_configurations.each do |configuration|
   settings["CODE_SIGN_STYLE"] = "Automatic"
   settings["CURRENT_PROJECT_VERSION"] = build_number
   settings.merge!(identity_settings)
+  settings["EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]"] = "WukongMindWidgets.appex" unless widgets_enabled
   settings["GENERATE_INFOPLIST_FILE"] = "NO"
   settings["INFOPLIST_FILE"] = app_info_plist_path
   settings["IPHONEOS_DEPLOYMENT_TARGET"] = "17.0"
@@ -310,13 +327,59 @@ share_target.build_configurations.each do |configuration|
   settings["TARGETED_DEVICE_FAMILY"] = "1,2"
 end
 
-if share_extension_enabled
-  app_target.add_dependency(share_target)
-  embed_extensions = app_target.new_copy_files_build_phase("Embed Foundation Extensions")
-  embed_extensions.dst_subfolder_spec = "13"
-  embed_extensions.dst_path = ""
-  embedded_share = embed_extensions.add_file_reference(share_target.product_reference, true)
-  embedded_share.settings = { "ATTRIBUTES" => ["RemoveHeadersOnCopy"] }
+widgets_target = project.new_target(:app_extension, "WukongMindWidgets", :ios, "17.0")
+widgets_target.product_reference.name = "WukongMindWidgets.appex"
+
+Dir.glob(File.join(root, "WukongMindWidgets", "**", "*.swift")).sort.each do |path|
+  reference = widgets_group.new_file(path.delete_prefix("#{root}/WukongMindWidgets/"))
+  widgets_target.source_build_phase.add_file_reference(reference)
+end
+widgets_shared_source_references.each do |reference|
+  widgets_target.source_build_phase.add_file_reference(reference)
+end
+widgets_target.resources_build_phase.add_file_reference(widgets_group.new_file("Localizable.xcstrings"))
+widgets_group.new_file("Info.plist")
+widgets_privacy = widgets_group.new_file("PrivacyInfo.xcprivacy")
+widgets_privacy.last_known_file_type = "text.xml"
+widgets_target.resources_build_phase.add_file_reference(widgets_privacy)
+
+widgets_target.build_configurations.each do |configuration|
+  settings = configuration.build_settings
+  settings["APPLICATION_EXTENSION_API_ONLY"] = "YES"
+  settings["CODE_SIGNING_ALLOWED[sdk=iphoneos*]"] = "NO" unless widgets_enabled
+  settings["CODE_SIGN_STYLE"] = "Automatic"
+  settings["CURRENT_PROJECT_VERSION"] = build_number
+  settings.merge!(identity_settings)
+  settings["GENERATE_INFOPLIST_FILE"] = "NO"
+  settings["INFOPLIST_FILE"] = "WukongMindWidgets/Info.plist"
+  settings["IPHONEOS_DEPLOYMENT_TARGET"] = "17.0"
+  settings["LD_RUNPATH_SEARCH_PATHS"] = [
+    "$(inherited)",
+    "@executable_path/Frameworks",
+    "@executable_path/../../Frameworks"
+  ]
+  settings["MARKETING_VERSION"] = marketing_version
+  settings["OTHER_SWIFT_FLAGS"] = "$(inherited) -D WIDGET_EXTENSION"
+  settings["PRODUCT_BUNDLE_IDENTIFIER"] = "#{bundle_id_prefix}.widgets"
+  settings["PRODUCT_NAME"] = "$(TARGET_NAME)"
+  settings["SKIP_INSTALL"] = "YES"
+  settings["SUPPORTED_PLATFORMS"] = "iphoneos iphonesimulator"
+  settings["SUPPORTS_MACCATALYST"] = "NO"
+  settings["SWIFT_EMIT_LOC_STRINGS"] = "YES"
+  settings["SWIFT_STRICT_CONCURRENCY"] = "minimal"
+  settings["SWIFT_VERSION"] = "5.0"
+  settings["TARGETED_DEVICE_FAMILY"] = "1,2"
+end
+
+embed_extensions = app_target.new_copy_files_build_phase("Embed Foundation Extensions")
+embed_extensions.dst_subfolder_spec = "13"
+embed_extensions.dst_path = ""
+embedded_targets = [widgets_target]
+embedded_targets << share_target if share_extension_enabled
+embedded_targets.each do |target|
+  app_target.add_dependency(target)
+  embedded = embed_extensions.add_file_reference(target.product_reference, true)
+  embedded.settings = { "ATTRIBUTES" => ["RemoveHeadersOnCopy"] }
 end
 
 test_target = project.new_target(:unit_test_bundle, "WukongMindTests", :ios, "17.0")
@@ -486,6 +549,7 @@ agent_core_scheme.save_as(project_path, "WukongMindAgentCoreTests", true)
 capabilities = []
 capabilities << "AppGroup" if app_group_enabled
 capabilities << "ShareExtension" if share_extension_enabled
+capabilities << "Widgets" if widgets_enabled
 capabilities << "CloudKit" if cloudkit_enabled
 capabilities << "PCC" if pcc_enabled
 puts "Generated #{project_path}"

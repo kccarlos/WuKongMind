@@ -181,6 +181,9 @@ private struct RootView: View {
             // App Intents (Siri, Shortcuts, the Action button) wait for the
             // UI, so their sheets and panes can show.
             .task {
+                #if DEBUG
+                await EntryPoint.performDebugLaunchArgument()
+                #endif
                 SystemEntry.attach(app)
                 // Siri learns the forum names for "Ask … in WukongMind".
                 app.forumsDidChangeForShortcuts()
