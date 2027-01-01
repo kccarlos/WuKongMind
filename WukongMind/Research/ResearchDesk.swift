@@ -124,19 +124,27 @@ final class ResearchDesk: ObservableObject {
         defer { cancelStep = nil }
         do {
             return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-        } catch let error as CancellationError {
-            if !Task.isCancelled, phase == .writing(.person) { return nil }
+        } catch {
+            // A request that is cancelled ends with `URLError(.cancelled)`.
+            if !Task.isCancelled, phase == .writing(.person), AgentLoop.isCancellation(error) { return nil }
             throw error
         }
     }
 
-    /// Goes on with the research of run `id` in the run that `begin` named: its pages are not opened again. Gives what the
-    /// Agent has to know, or nil when the notes are gone; then it has to plan anew.
-    func resume(_ id: String) async -> String? {
-        guard let turn, !isBusyElsewhere() else { return nil }
+    /// Goes on with a research in the run that `begin` named: its pages are not opened again. Gives what the Agent has to
+    /// know, or nil when the notes are gone; then it has to plan anew. `ids` are the runs that may hold the record, newest
+    /// first: a run that was stopped in here has it or not.
+    func resume(_ ids: [String]) async -> String? {
+        guard let turn, !isBusyElsewhere() else { onChange?(nil); return nil }
         isResuming = true
         defer { isResuming = false }
-        guard var record = await store.move(id, to: turn.id, earlier: turn.earlier), self.turn?.id == turn.id else { return nil }
+        var moved: ResearchRecord?
+        for id in ids where moved == nil {
+            moved = await store.move(id, to: turn.id, earlier: turn.earlier)
+            // Stopped meanwhile: the run keeps the summary it began with, so Continue is still offered.
+            guard self.turn?.id == turn.id else { return nil }
+        }
+        guard var record = moved else { onChange?(nil); return nil }
         let isSpent = record.summary.tokens + ResearchFeature.reportTokens >= record.summary.tokenLimit
         // The person asks for the report: it gets its tokens, also when all were used.
         record.summary.tokenLimit = max(record.summary.tokenLimit, record.summary.tokens + 2 * ResearchFeature.reportTokens)
