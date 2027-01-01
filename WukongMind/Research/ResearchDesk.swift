@@ -77,7 +77,9 @@ final class ResearchDesk: ObservableObject {
         self.scrub = scrub
     }
 
-    var isGoing: Bool { phase != .none }
+    var isGoing: Bool { phase != .none || isResuming }
+    /// Holds the place while the notes come from disk.
+    private var isResuming = false
     /// A card of this tab waits for the person.
     var isAsking: Bool { confirmations.current != nil }
 
@@ -131,7 +133,10 @@ final class ResearchDesk: ObservableObject {
     /// Goes on with the research of run `id` in the run that `begin` named: its pages are not opened again. Gives what the
     /// Agent has to know, or nil when the notes are gone; then it has to plan anew.
     func resume(_ id: String) async -> String? {
-        guard let turn, !isBusyElsewhere(), var record = await store.move(id, to: turn.id, earlier: turn.earlier), self.turn?.id == turn.id else { return nil }
+        guard let turn, !isBusyElsewhere() else { return nil }
+        isResuming = true
+        defer { isResuming = false }
+        guard var record = await store.move(id, to: turn.id, earlier: turn.earlier), self.turn?.id == turn.id else { return nil }
         let isSpent = record.summary.tokens + ResearchFeature.reportTokens >= record.summary.tokenLimit
         // The person asks for the report: it gets its tokens, also when all were used.
         record.summary.tokenLimit = max(record.summary.tokenLimit, record.summary.tokens + 2 * ResearchFeature.reportTokens)
