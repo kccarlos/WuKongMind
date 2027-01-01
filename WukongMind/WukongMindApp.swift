@@ -39,6 +39,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         DCTheme.applyAppearance()
         WatchBackgroundRefresh.register()
         guard !AppModel.isRunningTests else { return true }
+        AppLock.shared.watch()
         UNUserNotificationCenter.current().delegate = WatchNotifier.shared
         #if CLOUDKIT_ENABLED
         // Silent pushes only: no permission prompt.
@@ -162,6 +163,7 @@ private struct RootView: View {
 
     var body: some View {
         ContentView(app: app)
+            .background { AppLockCoverInstaller(lock: app.appLock) }
             .overlay {
                 LaunchLogoOverlay(
                     settingEnabled: app.settings.launchLogoAnimationEnabled,
@@ -187,17 +189,14 @@ private struct RootView: View {
             .onContinueUserActivity(CSSearchableItemActionType) { activity in
                 guard let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String else { return }
                 if SpotlightCatalog.isBookmark(identifier: identifier) {
-                    app.noteExternalEntry()
-                    Task { await app.openBookmark(spotlightIdentifier: identifier) }
+                    app.openFromOutside { app in Task { await app.openBookmark(spotlightIdentifier: identifier) } }
                 } else if let topicKey = SpotlightCatalog.topicKey(fromIdentifier: identifier) {
-                    app.noteExternalEntry()
-                    app.openTopic(topicKey: topicKey)
+                    app.openFromOutside { $0.openTopic(topicKey: topicKey) }
                 }
             }
             .onContinueUserActivity(TopicActivity.type) { activity in
                 if let topicKey = TopicActivity.topicKey(from: activity) {
-                    app.noteExternalEntry()
-                    app.openTopic(topicKey: topicKey)
+                    app.openFromOutside { $0.openTopic(topicKey: topicKey) }
                 }
             }
             // A request that arrived during the walkthrough is shown after it.

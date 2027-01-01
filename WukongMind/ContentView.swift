@@ -211,7 +211,7 @@ struct ContentView: View {
 
     private func perform(_ command: WorkspaceCommand) {
         // Not over the first-launch walkthrough.
-        guard app.settings.hasCompletedOnboarding else { return }
+        guard app.settings.hasCompletedOnboarding, !app.appLock.isLocked else { return }
         let browser = app.browser
         switch command {
         case .focusAddress:
