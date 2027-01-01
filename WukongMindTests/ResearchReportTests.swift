@@ -35,6 +35,31 @@ final class ResearchReportTests: XCTestCase {
         XCTAssertEqual(ResearchReport.marked("见[甲](https://x.example/甲)。平板 https://a.example/1。", pages: pages), "见[甲](https://x.example/甲) (not read)。平板 https://a.example/1。")
     }
 
+    /// Only a post of a thread is read with the address above it.
+    func testANumberUnderAnotherPageIsAnotherPage() {
+        func state(_ address: String, after read: String) -> String {
+            ResearchSummary(pages: [ResearchPage(asked: read, url: read, title: "", outcome: .read)], pageLimit: 20, tokenLimit: 500_000).state(of: URL(string: address)!)
+        }
+        XCTAssertEqual(state("https://news.example/12345", after: "https://news.example/"), "Not read")
+        XCTAssertEqual(state("https://news.example/story/2", after: "https://news.example/story"), "Not read")
+        XCTAssertEqual(state("https://forum.example/t/tablets/12", after: "https://forum.example/t/tablets"), "Not read")
+        XCTAssertEqual(state("https://forum.example/t/12/4", after: "https://forum.example/t/12"), "Page read")
+        XCTAssertEqual(state("https://forum.example/sub/t/tablets/12/4", after: "https://forum.example/sub/t/tablets/12"), "Page read")
+    }
+
+    func testAPageThatFailedAndIsReadLaterIsRead() async {
+        let model = ResearchModel([
+            ResearchModel.plan(["tablets test"]), ResearchModel.read(searches: ["tablets test"]), ResearchModel.read(urls: ["https://start.example/"]),
+            ResearchModel.call("read_page", [:]), ResearchModel.say("See [here](https://start.example/).")
+        ])
+        it = ResearchApp(rule: .planIsApproval, model: model)
+        it.results("tablets test", ["https://start.example/"])
+        it.pages.visits["https://start.example/"] = ResearchVisit(url: "https://start.example/", problem: .slow)
+        await it.session.sendAndWait("Research the best tablets")
+        XCTAssertEqual(it.session.runs[0].research?.pages.map(\.outcome), [.read], "One entry, and it is read.")
+        XCTAssertEqual(it.session.runs[0].assistantText, "See [here](https://start.example/).")
+    }
+
     func testASourceSaysWhetherItWasRead() {
         let summary = ResearchSummary(pages: pages, pageLimit: 20, tokenLimit: 500_000)
         let states = ["https://a.example/1", "https://b.example/2", "https://w.example/Tablet_(e-ink)", "https://x.example/"].map { summary.state(of: URL(string: $0)!) }

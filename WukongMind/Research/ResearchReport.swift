@@ -29,13 +29,20 @@ enum ResearchReport {
 
     static func page(for url: URL, in pages: [ResearchPage]) -> ResearchPage? {
         let key = ResearchLinks.key(url)
-        return pages.first { page in
+        let found = pages.filter { page in
             [page.asked, page.url].contains { address in
                 guard let read = URL(string: address).map(ResearchLinks.key) else { return false }
                 // A post of a thread that was read is at the thread's address and a number.
-                return read == key || (key.hasPrefix(read + "/") && key.dropFirst(read.count + 1).allSatisfy(\.isNumber))
+                return read == key || (isThread(read) && key.hasPrefix(read + "/") && key.dropFirst(read.count + 1).allSatisfy(\.isNumber))
             }
         }
+        // An address that failed may have led to one that was read later.
+        return found.first { $0.outcome != .failed } ?? found.first
+    }
+
+    /// A Discourse topic, `/t/slug/12` or `/t/12`. Under any other address a number is another page.
+    private static func isThread(_ key: String) -> Bool {
+        key.range(of: #"^https?://[^?#]+/t/(?:[^/?#]+/)?[0-9]+$"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private static func isRead(_ url: URL, pages: [ResearchPage]) -> Bool {
