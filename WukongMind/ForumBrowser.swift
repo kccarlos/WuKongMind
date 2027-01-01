@@ -296,6 +296,15 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// A finger came down on the page (true), or the last one lifted (false).
     var onPageTouch: ((Bool) -> Void)?
     private var pullToRefresh: PagePullToRefresh?
+    /// Ask or Explain in the text menu.
+    var onSelectionAction: ((PageSelectionAction) -> Void)?
+    /// The passage over the composer while this tab is in front.
+    let quotes = PageQuoteBox()
+    private lazy var selectionHandler: PageSelectionHandler = {
+        let handler = PageSelectionHandler()
+        handler.quotes = quotes
+        return handler
+    }()
     /// What the assistant knows about the current page.
     @Published private(set) var pageContext = PageContext.empty {
         didSet {
@@ -735,6 +744,14 @@ final class ForumBrowserModel: NSObject, ObservableObject {
                 in: BrowseScript.world
             )
         )
+        configuration.userContentController.addUserScript(
+            WKUserScript(
+                source: PageSelection.observerScript,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false,
+                in: BrowseScript.world
+            )
+        )
         // The in-page bridge scripts of every registered site scroll to,
         // highlight and read posts, in their own content world.
         for installer in sites.adapters.compactMap({ $0.capabilities.pageBridge?.bridgeInstaller }) {
@@ -748,7 +765,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             )
         }
 
-        let createdWebView = WKWebView(frame: .zero, configuration: configuration)
+        let createdWebView = PageWebView(frame: .zero, configuration: configuration)
+        createdWebView.onSelectionAction = { [weak self] in self?.onSelectionAction?($0) }
         createdWebView.backgroundColor = DCTheme.groundUIColor
         createdWebView.scrollView.backgroundColor = DCTheme.groundUIColor
         createdWebView.customUserAgent = LinkPolicy.userAgent(isPad: UIDevice.current.userInterfaceIdiom == .pad)
@@ -769,6 +787,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             browseMessageHandler,
             contentWorld: BrowseScript.world,
             name: BrowseScript.messageName
+        )
+        configuration.userContentController.add(
+            selectionHandler, contentWorld: BrowseScript.world, name: PageSelection.messageName
         )
         createdWebView.navigationDelegate = self
         createdWebView.uiDelegate = self
@@ -881,6 +902,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         let controller = oldWebView.configuration.userContentController
         controller.removeScriptMessageHandler(forName: Self.routeMessageName)
         controller.removeScriptMessageHandler(forName: BrowseScript.messageName, contentWorld: BrowseScript.world)
+        controller.removeScriptMessageHandler(forName: PageSelection.messageName, contentWorld: BrowseScript.world)
+        quotes.selectionFrame = nil
         controller.removeAllUserScripts()
         controller.removeAllContentRuleLists()
         oldWebView.removeFromSuperview()

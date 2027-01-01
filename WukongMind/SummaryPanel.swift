@@ -1224,10 +1224,10 @@ private struct TopicPanelBody: View, Equatable {
 
     /// The footer's send, after it has closed the microphone: provider and run-limit
     /// checks, then the run. The footer empties the box when this says `.sent`.
-    private func submitPrompt(_ prompt: String, attachedBlock: String?) -> ComposerSendOutcome {
+    private func submitPrompt(_ prompt: String, attachedBlock: String?, quote: PageQuote?) -> ComposerSendOutcome {
         if browserAgent.isRunning {
-            // It joins the run that is going: nothing starts, so nothing is checked. A page report is a request of its own.
-            guard attachedBlock == nil, browserAgent.add(prompt) else { return .blocked }
+            // It joins the run that is going: nothing starts, so nothing is checked. A page report or a passage is a request of its own.
+            guard attachedBlock == nil, quote == nil, browserAgent.add(prompt) else { return .blocked }
             sendAccepted()
             return .sent
         }
@@ -1241,7 +1241,7 @@ private struct TopicPanelBody: View, Equatable {
             return .blocked
         }
         sendAccepted()
-        browserAgent.send(prompt, context: nil, attachedBlock: attachedBlock)
+        browserAgent.send(prompt, context: nil, attachedBlock: attachedBlock, quote: quote)
         return .sent
     }
 
@@ -1265,7 +1265,7 @@ private struct FooterSectionObserver: View {
     let scriptMatchesCache: PageScriptMatchesCache
     let onFocusChange: (Bool) -> Void
     let onSuggestion: (RowSuggestion) -> Void
-    let onSend: (String, String?) -> ComposerSendOutcome
+    let onSend: (String, String?, PageQuote?) -> ComposerSendOutcome
 
     var body: some View {
         let s = slice.value
@@ -1288,7 +1288,7 @@ private struct EquatableFooter: View, Equatable {
     let app: AppModel; let sessionID: ObjectIdentifier; let suggestions: [RowSuggestion]
     let isKeyboardVisible: Bool; let canTalk: Bool; let developerMode: Bool
     let onFocusChange: (Bool) -> Void; let onSuggestion: (RowSuggestion) -> Void
-    let onSend: (String, String?) -> ComposerSendOutcome
+    let onSend: (String, String?, PageQuote?) -> ComposerSendOutcome
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         ObjectIdentifier(lhs.app) == ObjectIdentifier(rhs.app) && lhs.sessionID == rhs.sessionID
@@ -1299,7 +1299,7 @@ private struct EquatableFooter: View, Equatable {
     var body: some View {
         PerfProbe.time("AssistantPanel.buildFooter") {
             AssistantFooter(
-                app: app, drafts: app.drafts, voice: app.voice, suggestions: suggestions,
+                app: app, drafts: app.drafts, voice: app.voice, quotes: app.browser.quotes, suggestions: suggestions,
                 isKeyboardVisible: isKeyboardVisible, onFocusChange: onFocusChange,
                 onSuggestion: onSuggestion, onSend: onSend
             )

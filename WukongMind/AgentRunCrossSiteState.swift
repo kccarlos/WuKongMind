@@ -68,6 +68,11 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
         }
     }
 
+    /// The run starts with a passage from these addresses: read, like a page.
+    func noteRead(_ addresses: [String]) {
+        lock.withLock { sources.formUnion(addresses.map(Self.site).filter { !$0.isEmpty }) }
+    }
+
     /// True when the run read content from a site other than `pageURL`'s, or from another tab. An http read counts as the
     /// https page's own site (a page the browser upgraded); an https read stays beyond an http page.
     func readBeyondPage(pageURL: String) -> Bool {
