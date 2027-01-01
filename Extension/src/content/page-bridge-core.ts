@@ -2145,9 +2145,11 @@ function clickPoint(el: Element, doc: Document): ClickPoint | [ClickCheck, strin
   return covered ? ['covered', covered] : point;
 }
 
-async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | [ClickCheck, string]> {
-  if (el.isConnected) {
-    el.scrollIntoView?.({ block: 'center', inline: 'center' });
+// Scrolling itself moves the element: in the app, WebKit puts a zoomed-out page back by a pixel a frame later. So a
+// retry (`again`) scrolls only when the element is not in the clear, and no scroll is a smooth one.
+async function checkClickable(el: Element, doc: Document, again = false): Promise<ClickPoint | [ClickCheck, string]> {
+  if (el.isConnected && !(again && !Array.isArray(clickPoint(el, doc)))) {
+    el.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'instant' });
   }
   const point = clickPoint(el, doc);
   if (Array.isArray(point)) {
@@ -2425,7 +2427,7 @@ async function actionableRef(
       );
     }
     await nextFrame(doc.defaultView);
-    checked = await checkClickable(el, doc);
+    checked = await checkClickable(el, doc, true);
   }
 }
 

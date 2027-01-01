@@ -1001,6 +1001,41 @@ describe('click on a ref', () => {
     expect(res.success).toBe(true);
     expect(seen.filter(e => e.type === 'click')).toHaveLength(1);
   });
+  it('does not scroll again on a retry while the element is in the clear: the scroll itself had moved it', async () => {
+    document.body.innerHTML = '<button id="b">Far right</button>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Far right');
+    let left = BOX.left;
+    setBox(button, () => ({ ...BOX, left }));
+    hitTest(() => button);
+    // As WebKit in the app on a zoomed-out page: one pixel too far, put back a frame later.
+    const scroll = vi.fn(() => {
+      left = BOX.left - 1;
+      requestAnimationFrame(() => {
+        left = BOX.left;
+      });
+    });
+    button.scrollIntoView = scroll;
+    const seen = recordEvents(button);
+    const res = await click(prepared);
+    expect(res.success).toBe(true);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(seen.filter(e => e.type === 'click')).toHaveLength(1);
+  });
+
+  it('scrolls again on a retry when the element is covered', async () => {
+    document.body.innerHTML = '<button id="b">Under a bar</button><div id="bar"></div>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Under a bar');
+    setBox(button, BOX);
+    const scroll = vi.fn();
+    button.scrollIntoView = scroll;
+    hitTest(() => (scroll.mock.calls.length < 2 ? document.getElementById('bar') : button));
+    const res = await click(prepared);
+    expect(res.success).toBe(true);
+    expect(scroll).toHaveBeenCalledTimes(2);
+  });
+
   describe('reached, only when expect is given', () => {
     it('holds for url_contains after an SPA route change, text_appears and element_gone', async () => {
       document.body.innerHTML = '<button id="route">Open settings</button>';

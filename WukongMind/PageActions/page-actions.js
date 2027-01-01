@@ -2820,10 +2820,11 @@
 		const covered = coveredReason(el, point);
 		return covered ? ["covered", covered] : point;
 	}
-	async function checkClickable(el, doc) {
-		if (el.isConnected) el.scrollIntoView?.({
+	async function checkClickable(el, doc, again = false) {
+		if (el.isConnected && !(again && !Array.isArray(clickPoint(el, doc)))) el.scrollIntoView?.({
 			block: "center",
-			inline: "center"
+			inline: "center",
+			behavior: "instant"
 		});
 		const point = clickPoint(el, doc);
 		if (Array.isArray(point)) return point;
@@ -3071,7 +3072,7 @@
 				throw new PageBridgeError(`NOT_${check.toUpperCase()}`, `${words.noun} not sent: the '${check}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`);
 			}
 			await nextFrame(doc.defaultView);
-			checked = await checkClickable(el, doc);
+			checked = await checkClickable(el, doc, true);
 		}
 	}
 	function checkOrRadio(el) {
