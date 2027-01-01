@@ -230,3 +230,13 @@ Order: BM1 first; BM2, BM3, BM4 side by side (they touch different files, except
 - **Search** is on the top level and covers everything: each word anywhere in the title or address, and folder names.
 - **⌘D** saves the page, as Add Bookmark does.
 - **Files.** `bookmarks.json` keeps its form. Folders and order are in `bookmarks.folders.json`: folders with a parent, and the page keys of each folder in order. An older build reads and writes `bookmarks.json` and loses nothing. A page that no folder lists is at the top level, so a lost or broken folder file costs the folders, never a bookmark. It is read with the list, not for Home or launch.
+
+## 12. Import
+
+Settings › Data & privacy › Import Bookmarks: short steps, the system file picker, counts of what would be added, skipped and left out, then the import in one write.
+
+- **Files:** the HTML bookmark file of any browser, or the ZIP that Safari exports. Up to 64 MB unpacked and 50,000 entries. The reader looks at four kinds of tags and runs nothing; only http(s) addresses are taken.
+- **The ZIP also holds passwords and payment cards.** The app reads the archive's list of files and then only the bytes of its HTML file; nothing is unpacked to disk. It finds that list from the archive's last 22 bytes. A ZIP with a comment has them elsewhere and is refused as unreadable, because a search for them would read other files. Safari's ZIP is expected to have none (not yet checked on a real export). The page says so, and asks the person to delete the ZIP afterwards.
+- **No history.** Apple documents `History.json`, but translates the file names, and the payment cards are a JSON file too. Finding the history would mean opening the cards.
+- **Result:** folders are kept, and one with the same name in the same place is used again. Saved addresses are skipped. Imported bookmarks come after the person's own, so Home does not change.
+- **Limit:** 5,000 bookmarks (was 2,000). Measured in a Debug build on a cloud Mac's simulator, 2027-01-01, median: suggestion lookup 1.6 ms with 2,000, 3.7 ms with 5,000, 8.0 ms with 10,000 (gate 5 ms); adding one 3.6 and 8.0 ms (gate 30 ms); import of 5,000 takes 18 ms after 0.6 s of reading.

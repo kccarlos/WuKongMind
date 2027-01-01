@@ -49,6 +49,19 @@ struct SettingsDataPage: View {
 
             Section {
                 NavigationLink {
+                    BookmarkImportPage(app: app)
+                } label: {
+                    Text("Import Bookmarks")
+                }
+                .accessibilityIdentifier("importBookmarksRow")
+            } header: {
+                Text("Bookmarks")
+            } footer: {
+                Text("From Safari, Chrome, Edge or Firefox", comment: "Settings: what Import Bookmarks can read")
+            }
+
+            Section {
+                NavigationLink {
                     WebsiteDataPage(app: app)
                 } label: {
                     Text("Website data")

@@ -5060,7 +5060,7 @@
       }
     },
     "Bookmarks are full. Delete one to add another." : {
-      "comment" : "Toast after Add Bookmark when 2,000 pages are saved",
+      "comment" : "Toast after Add Bookmark when the list is full",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -5156,6 +5156,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "後台的回報"
+          }
+        }
+      }
+    },
+    "Bring the file to this device, for example with iCloud Drive or AirDrop, and choose it here." : {
+      "comment" : "Import Bookmarks, step 2 for Chrome, Edge and Firefox",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把文件传到这台设备，例如用 iCloud 云盘或隔空投送，然后在这里选择它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把檔案傳到這部裝置，例如用 iCloud 雲碟或 AirDrop，然後在這裡選擇它。"
           }
         }
       }
@@ -5387,6 +5404,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "CC BY-SA 3.0 授權條款"
+          }
+        }
+      }
+    },
+    "Choose File…" : {
+      "comment" : "Import Bookmarks: button that opens the system's file picker",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择文件…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇檔案…"
           }
         }
       }
@@ -6690,6 +6724,57 @@
       },
       "comment" : "Keep history option"
     },
+    "From Chrome, Edge or Firefox" : {
+      "comment" : "Import Bookmarks: section title",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自 Chrome、Edge 或 Firefox"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來自 Chrome、Edge 或 Firefox"
+          }
+        }
+      }
+    },
+    "From Safari" : {
+      "comment" : "Import Bookmarks: section title",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自 Safari"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來自 Safari"
+          }
+        }
+      }
+    },
+    "From Safari, Chrome, Edge or Firefox" : {
+      "comment" : "Settings: what Import Bookmarks can read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自 Safari、Chrome、Edge 或 Firefox"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來自 Safari、Chrome、Edge 或 Firefox"
+          }
+        }
+      }
+    },
     "Handed over by the app: the voice model did nothing" : {
       "comment" : "Voice model log: kind of entry, the app gave the user's words to the Agent itself",
       "localizations" : {
@@ -6872,6 +6957,151 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "攔下"
+          }
+        }
+      }
+    },
+    "If you are asked what to export, bookmarks are enough." : {
+      "comment" : "Import Bookmarks, step 2 for Safari",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果可以选择导出的内容，只选书签就够了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果可以選擇輸出的內容，只選書籤就夠了。"
+          }
+        }
+      }
+    },
+    "Import %lld Bookmarks" : {
+      "comment" : "Import Bookmarks: button; the placeholder is a count",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Import %lld Bookmark"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Import %lld Bookmarks"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "导入 %lld 个书签"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "匯入 %lld 個書籤"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Import Bookmarks" : {
+      "comment" : "Settings row and page: bookmarks from another browser",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯入書籤"
+          }
+        }
+      }
+    },
+    "Imported %lld bookmarks." : {
+      "comment" : "Import Bookmarks: the result; the placeholder is a count",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Imported %lld bookmark."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Imported %lld bookmarks."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "已导入 %lld 个书签。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "已匯入 %lld 個書籤。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "In this file" : {
+      "comment" : "Import Bookmarks: title above the counts, before the import",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个文件里有"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個檔案裡有"
           }
         }
       }
@@ -7125,6 +7355,23 @@
         }
       }
     },
+    "Left out: more than %lld bookmarks" : {
+      "comment" : "Import Bookmarks: row with a count; the placeholder is the most bookmarks the app keeps",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未导入：超过 %lld 个书签的上限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未匯入：超過 %lld 個書籤的上限"
+          }
+        }
+      }
+    },
     "Log" : {
       "comment" : "Voice model log: section with everything sent and received",
       "localizations" : {
@@ -7206,6 +7453,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增檔案夾"
+          }
+        }
+      }
+    },
+    "New bookmarks" : {
+      "comment" : "Import Bookmarks: row with a count",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新書籤"
+          }
+        }
+      }
+    },
+    "New folders" : {
+      "comment" : "Import Bookmarks: row with a count",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新檔案夾"
           }
         }
       }
@@ -7447,6 +7728,23 @@
         }
       }
     },
+    "Now delete the ZIP file in the Files app, also under Recently Deleted. Anyone who opens it can read the passwords in it." : {
+      "comment" : "Import Bookmarks: shown after a Safari ZIP was read; Recently Deleted is a place in the Files app",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在请在“文件”App 中删除这个 ZIP，并在“最近删除”里再删一次。打开它的人都能看到里面的密码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在請在「檔案」App 中刪除這個 ZIP，並在「最近刪除」裡再刪一次。打開它的人都能看到裡面的密碼。"
+          }
+        }
+      }
+    },
     "On %@, delete %@: %@" : {
       "comment" : "Read out before the user agrees to a deletion by voice. Placeholders: website, what is deleted, its whole text",
       "localizations" : {
@@ -7477,6 +7775,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 %1$@，傳送給 %2$@：%3$@"
+          }
+        }
+      }
+    },
+    "On a computer, open the bookmark manager and export your bookmarks. You get an HTML file." : {
+      "comment" : "Import Bookmarks, step 1 for Chrome, Edge and Firefox",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在电脑上打开书签管理器，导出书签，会得到一个 HTML 文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在電腦上打開書籤管理員，匯出書籤，會得到一個 HTML 檔案。"
+          }
+        }
+      }
+    },
+    "Open the Settings app, then Apps > Safari > Export." : {
+      "comment" : "Import Bookmarks, step 1 for Safari; use the names of iOS's own Settings app",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开系统“设置”，进入 App > Safari 浏览器 > 导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開系統的「設定」，進入 App > Safari > 輸出。"
           }
         }
       }
@@ -7868,6 +8200,23 @@
         }
       }
     },
+    "Save the ZIP file, come back and choose it here." : {
+      "comment" : "Import Bookmarks, step 3 for Safari",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存 ZIP 文件，回到这里选择它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存 ZIP 檔案，回到這裡選擇它。"
+          }
+        }
+      }
+    },
     "Saved copies of pages. Sites load slower once. You stay signed in." : {
       "localizations" : {
         "zh-Hans" : {
@@ -7986,6 +8335,23 @@
         }
       }
     },
+    "Show Bookmarks" : {
+      "comment" : "Import Bookmarks: button after the import",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示書籤"
+          }
+        }
+      }
+    },
     "Show raw requests, tokens per step, what the voice model does, and task export" : {
       "comment" : "Settings › Agent subtitle for Developer mode",
       "localizations" : {
@@ -8054,6 +8420,40 @@
         }
       }
     },
+    "Skipped: already saved" : {
+      "comment" : "Import Bookmarks: row with a count",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已跳过：已经保存过"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已略過：已經儲存過"
+          }
+        }
+      }
+    },
+    "Skipped: not a web page" : {
+      "comment" : "Import Bookmarks: row with a count",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已跳过：不是网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已略過：不是網頁"
+          }
+        }
+      }
+    },
     "Sound" : {
       "comment" : "A voice turn that went wrong: whether its sound was kept",
       "localizations" : {
@@ -8101,6 +8501,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新開始：模型只知道這之後的內容"
+          }
+        }
+      }
+    },
+    "The file could not be read." : {
+      "comment" : "Import Bookmarks: error",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取这个文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取這個檔案。"
+          }
+        }
+      }
+    },
+    "The file is too large." : {
+      "comment" : "Import Bookmarks: error",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个文件太大了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個檔案太大了。"
           }
         }
       }
@@ -8203,6 +8637,23 @@
         }
       }
     },
+    "There are no bookmarks in this file." : {
+      "comment" : "Import Bookmarks: error",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个文件里没有书签。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個檔案裡沒有書籤。"
+          }
+        }
+      }
+    },
     "There are too many folders, or they are too deep." : {
       "comment" : "Error when adding or moving a bookmark folder",
       "localizations" : {
@@ -8216,6 +8667,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "檔案夾太多，或者層級太深。"
+          }
+        }
+      }
+    },
+    "There is nothing new to import." : {
+      "comment" : "Import Bookmarks",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有新的内容可以导入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有新的內容可以匯入。"
           }
         }
       }
@@ -8437,6 +8905,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "哪裡不對"
+          }
+        }
+      }
+    },
+    "WukongMind reads only the bookmarks, on this device. Safari's ZIP can also hold your passwords and payment cards: WukongMind does not open those files. Delete the ZIP after the import." : {
+      "comment" : "Import Bookmarks: footer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WukongMind 只在这台设备上读取书签。Safari 的 ZIP 里还可能有你的密码和付款卡：WukongMind 不会打开这些文件。导入后请删除 ZIP。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WukongMind 只在這部裝置上讀取書籤。Safari 的 ZIP 裡還可能有你的密碼和付款卡：WukongMind 不會打開這些檔案。匯入後請刪除 ZIP。"
           }
         }
       }
