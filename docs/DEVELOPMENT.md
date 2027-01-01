@@ -534,6 +534,7 @@ or DEBUG-only symbol, or uses the private selectors of the DEBUG test helpers
 | `-dc-assistant-mode <mode>` | `summary`, `chat`, or `agent`. |
 | `-dc-open-history` | Opens History. |
 | `-dc-bookmarks-file <path>` | DEBUG: uses this JSON file as the bookmarks store (the bookmark UI tests). |
+| `-dc-import-bookmarks <path>` | DEBUG: Import Bookmarks reads this file instead of opening the file picker. |
 | `-dc-seed-bookmarks <n>` | DEBUG: writes `n` bookmarks into the app's temp directory and uses them, also on a real device (`BrowsingPerfUITests` typing measure). |
 | `-dc-seed-history <pages>` | DEBUG: builds a history file of `pages` pages in the app's temp directory (once) and uses it, also on a real device (`BrowsingPerfUITests` typing measure). |
 | `-dc-history-segment <segment>` | History segment: `all`, `summaries`, `asks`, `watching`. |

@@ -56,12 +56,12 @@ final class BookmarkStoreTests: XCTestCase {
         XCTAssertEqual(list?.first?.addedAt, at(1))
     }
 
-    func testTheRowAfterTheCapIsRefused() async {
+    func testTheRowAfterTheCapIsRefused() async throws {
+        let saved = (1..<BookmarkStore.capacity).map { Bookmark(url: "https://a.example/\($0)", title: "", addedAt: at(1)) }
+        try JSONEncoder().encode(saved).write(to: fileURL)
         let store = BookmarkStore(url: fileURL)
-        for index in 0..<BookmarkStore.capacity {
-            let result = await store.add(url: page("https://a.example/\(index)"), title: "", at: at(Double(index)))
-            XCTAssertEqual(result, .added)
-        }
+        let last = await store.add(url: page("https://a.example/0"), title: "", at: at(2))
+        XCTAssertEqual(last, .added)
         let over = await store.add(url: page("https://a.example/over"), title: "Over")
         let known = await store.add(url: page("https://a.example/0"), title: "Again")
         let list = await store.list()

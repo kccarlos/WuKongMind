@@ -1692,7 +1692,7 @@ final class AppModel: ObservableObject {
         let message: String = switch result {
         case .added: String(localized: "Bookmark added.", comment: "Toast after Add Bookmark saved the page")
         case .exists: String(localized: "Already in Bookmarks.", comment: "Toast after Add Bookmark on a page that is already saved")
-        case .full: String(localized: "Bookmarks are full. Delete one to add another.", comment: "Toast after Add Bookmark when 2,000 pages are saved")
+        case .full: String(localized: "Bookmarks are full. Delete one to add another.", comment: "Toast after Add Bookmark when the list is full")
         case .failed: String(localized: "Couldn't save the bookmark.", comment: "Toast after Add Bookmark when the page could not be saved")
         }
         let view = result == .added ? TabClosedToastState.Action(
