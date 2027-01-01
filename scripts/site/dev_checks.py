@@ -151,6 +151,13 @@ class Check:
         for path in skipped:
             if "AgentToolDefinition(" not in self.text(path):
                 self.fail("%s is named as declaring voice-only tools but declares none" % path)
+        # Tools behind a switch that is off: no user has them, so the page does not show them. Turning it on fails here.
+        for path, (switch, line) in reg["off"].items():
+            if "AgentToolDefinition(" not in every.get(path, ""):
+                self.fail("%s is named as declaring tools that are off but declares none" % path)
+            if line not in self.text(switch):
+                self.fail("%s no longer says `%s`: list the tools of %s on the page and take it out of registry.off" % (switch, line, path))
+            skipped.add(path)
         declared = {}
         for path, text in sorted(every.items()):
             if path in skipped:
