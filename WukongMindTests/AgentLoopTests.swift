@@ -1140,6 +1140,61 @@ final class AgentLoopTests: XCTestCase {
         XCTAssertEqual(response.usage, AgentTokenUsage(inputTokens: 330, outputTokens: 44, cacheReadTokens: 18))
     }
 
+    /// The thinking before a tool call goes back with its result, unchanged; after a change to anything before it, not.
+    func testAnthropicThinkingGoesBackWithTheToolResults() async throws {
+        let recorded = """
+        {"id": "msg_recorded", "role": "assistant", "stop_reason": "tool_use", "content": [
+          {"type": "thinking", "thinking": "", "signature": "c2lnbmF0dXJl"},
+          {"type": "redacted_thinking", "data": "ZGF0YQ=="},
+          {"type": "tool_use", "id": "toolu_01", "name": "read_page", "input": {"selector": "#main"}}
+        ], "usage": {"input_tokens": 10, "output_tokens": 5}}
+        """
+        let service = usageService(recorded)
+        let configuration = ProviderConfiguration(model: "claude-haiku-5-5", baseURL: "https://api.anthropic.com/v1", apiKey: "k")
+        let tools = ToolRegistry.m1(bridge: StubDriver()).definitions
+        func step(_ history: [AgentModelTurn]) async throws -> [AgentModelTurn] {
+            let reply = try await service.completeToolTurn(
+                system: "Sys", messages: history, tools: tools, configuration: configuration, provider: .anthropic)
+            let result = AgentModelToolResult(toolCallID: "toolu_01", toolName: "read_page", content: "Read.", isError: false)
+            return history + [.assistant(text: reply.text, toolCalls: reply.toolCalls), .toolResults([result])]
+        }
+        /// The block types of each assistant message the next request would send.
+        func sent(_ history: [AgentModelTurn], system: String = "Sys") throws -> [[String]] {
+            let request = try service.makeToolRequest(
+                system: system, messages: history, tools: tools, configuration: configuration, provider: .anthropic, maxTokens: 100)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+            let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+            if let first = messages.dropFirst().first?["content"] as? [[String: Any]], first.first?["type"] as? String == "thinking" {
+                XCTAssertEqual(first[0]["signature"] as? String, "c2lnbmF0dXJl")
+                XCTAssertEqual(first[1]["data"] as? String, "ZGF0YQ==")
+            }
+            return messages.filter { $0["role"] as? String == "assistant" }.map {
+                ($0["content"] as? [[String: Any]] ?? []).compactMap { $0["type"] as? String }
+            }
+        }
+        var history = try await step([.user("Read the page")])
+        history = try await step(history)
+        let whole = ["thinking", "redacted_thinking", "tool_use"]
+        // Both steps, also after the history was saved and read again (a restart, then Continue).
+        let restored = try JSONDecoder().decode([AgentModelTurn].self, from: JSONEncoder().encode(history))
+        XCTAssertEqual(try sent(restored), [whole, whole])
+
+        XCTAssertEqual(try sent(history, system: "Another"), [["tool_use"], ["tool_use"]])
+        func withoutThinking(_ turn: AgentModelTurn) -> AgentModelTurn {
+            guard case .assistant(let text, var calls) = turn else { return turn }
+            calls[0].thinking = nil
+            return .assistant(text: text, toolCalls: calls)
+        }
+        // The oldest may be left out. A reply made without it may not follow it when it is there again.
+        XCTAssertEqual(try sent([history[0], withoutThinking(history[1])] + history.dropFirst(2)), [["tool_use"], whole])
+        let older = [history[0], withoutThinking(history[1]), history[2]]
+        let later = try await step(older)
+        XCTAssertEqual(try sent(Array(history.prefix(3)) + later.dropFirst(3)), [whole, ["tool_use"]])
+        var trimmed = history
+        trimmed[2] = .toolResults([AgentModelToolResult(toolCallID: "toolu_01", toolName: "read_page", content: "[pruned]", isError: false)])
+        XCTAssertEqual(try sent(trimmed), [whole, ["tool_use"]])
+    }
+
     func testAIServiceOpenAIToolCallingWireFormatRoundTrip() async throws {
         let sessionConfig = URLSessionConfiguration.ephemeral
         sessionConfig.protocolClasses = [RecordedToolURLProtocol.self]
