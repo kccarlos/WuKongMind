@@ -36,6 +36,7 @@ struct ClosedBrowserTabSnapshot {
     let hadConversation: Bool
     let addedHistoryRunIDs: [UUID]
     let replacementHomeTabID: String?
+    var closedAt = Date()
 
     /// Whether a person has something to reopen: a page or a conversation (a blank Home tab has neither).
     var isReopenable: Bool { savedTab.url != nil || hadConversation }
@@ -669,6 +670,11 @@ final class BrowserTabs: ObservableObject {
     private static func numericSuffix(of tabID: String) -> Int? {
         guard tabID.hasPrefix("t") else { return nil }
         return Int(tabID.dropFirst())
+    }
+
+    /// New tabs take none of `ids` (the closed tabs a person can still reopen).
+    func keepTabIDsFree(_ ids: [String]) {
+        nextTabNumber = max(nextTabNumber, (ids.compactMap(Self.numericSuffix).max() ?? 0) + 1)
     }
 
     private func allocateTabID() -> String {

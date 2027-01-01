@@ -21,7 +21,7 @@ Someone who closed the wrong tab, or closed it and 20 seconds later needs the pa
 
 **One short list, in memory.** The 10 most recently closed tabs, newest first. Closing pushes an entry; the eleventh drops the oldest. Restoring removes the entry. The single slot becomes this list: **Undo on the toast restores the newest entry**, exactly as now, so the toast, the menu row and ⌘⇧T are three doors to one function and one list.
 
-- **Not kept across launch.** The list lives only in the running app; quitting or the system killing the app empties it. Reason: closing a tab deletes its sidecar files on purpose (`handleTabClosed`); keeping closed tabs on disk would add a new store of page addresses and chat text that Clear browsing data and Website data would also have to know about, and nothing in launch would need it. Open question 1.
+- **Kept after a quit** (2027-01-01; the first version kept it in memory only, because a new store of addresses and chat text must be known to every way of clearing data). One file per entry in `RecentlyClosed/` next to `state.json` (`RecentlyClosedStore.swift`), without the thumbnail. It is read off the main thread after launch, and every clear path of section 8 empties it on disk too.
 - **A tab that has nothing to reopen is not listed**: a Home tab with no conversation. It still goes in the list's newest slot so the toast's Undo works as today, but the menus and ⌘⇧T skip it. (One rule in one place: `isReopenable` = has a URL or a conversation.)
 - No de-duplication: two closed tabs of one page are two rows, newest first.
 - **Memory.** An entry holds the thumbnail image and the conversation value the tab already held; no copy of the page, no `WKWebView` (the closed tab's view is torn down as today). Budget: 10 entries must cost under 20 MB over the same app with an empty list, measured in the build (RC1); if a thumbnail makes it more, the entry keeps the thumbnail only for the newest 3.
@@ -93,17 +93,17 @@ Owner rule: nothing new on page load, navigation, scrolling, typing or launch un
 
 | Where | Cost | Gate |
 |---|---|---|
-| Launch | none: the list starts empty and nothing is read from disk | cold-launch median and p95 within noise |
+| Launch | none on the main thread: the files are read after launch on their own queue | cold-launch median and p95 within noise |
 | Page load, navigation, scrolling, typing | none: no hook on the page, the web view or the address bar | `scripts/ios-perf.sh` before and after: no regression against `docs/wukongmind/bench/baseline-ios-perf-sim.json` |
-| Closing a tab | one array insert of a value that already exists; at most one removal | the close-to-toast time unchanged within noise |
+| Closing a tab | one array insert of a value that already exists; at most one removal; one file written off the main thread | the close-to-toast time unchanged within noise |
 | Opening the Tabs menu or the overview | up to 10 `UIAction`s built from the array | menu appears as fast as today with 10 entries (measure once, 10 vs 0) |
 | Reopen | exactly what undo does today | same |
 
-Nothing is added to `state.json`, `UserDefaults` or the sidecar folders.
+Nothing is added to `state.json`, `UserDefaults` or the tabs' sidecar folders.
 
 ## 8. Privacy and Apple review
 
-- Memory only: page addresses, titles and chat text of closed tabs are never written anywhere new, and are gone on quit. The list is cleared by **Clear Recently Closed** and by clearing browsing history (see the Clear browsing data sheet of [design-website-data.md](design-website-data.md): its history box also empties the list, whatever the range, because the entries are few and short-lived; this is one coupling). The others, each found with `git grep -n "clearAllSavedData\|resetToSingleHomeTab\|clearSavedData"`:
+- On this device only: addresses, titles and chat text of at most 10 closed tabs, in `RecentlyClosed/`, never synced. The list is cleared by **Clear Recently Closed** and by clearing browsing history, whatever the range (the entries are few). Clearing AI conversations alone drops the entries with a chat closed in that range. **Keep history** drops entries closed before its limit, at launch and in the daily pass. Forgetting a site drops its entries. The others, each found with `git grep -n "clearAllSavedData\|resetToSingleHomeTab\|clearSavedData"`:
   - **Settings "Clear all data"** (row removed by WD4 of [design-website-data.md](design-website-data.md); then `AppModel.clearAllSavedData`, `AppModel+Onboarding.swift:386`, also the DEBUG `clear-all`) also empties the list, so no closed tab's address, title or chat is reachable afterwards from the menus or ⌘⇧T.
   - **Tab-id clash:** `clearAllSavedData` calls `tabs.resetToSingleHomeTab()`, which restarts tab numbering (`BrowserTabs.swift:585`); new tabs would then reuse ids of list entries, and `restoreClosedTab` returns an existing tab with the same id (`:502`), so a reopen would silently focus an unrelated tab. So the list is emptied **inside `resetToSingleHomeTab`'s caller path (the model's reset), not only in the Settings row**, and `reopenClosedTab` refuses an entry whose id is in use (the entry is dropped) as a second guard.
   - **Per-site clear** (`clearSavedData(forSiteURL:)`, `AppModel+Onboarding.swift:368`) drops that site's entries (same origin as the entry's URL or its archived runs), so the conversation it just deleted from History cannot come back through a reopen.
@@ -123,9 +123,9 @@ Order: RC1, then RC2 and RC3 in either order, then RC4. For each: the failing te
 
 ## 10. Open questions (with a recommended answer)
 
-1. **Keep the list across launch?** Recommended: no (memory only, section 3). If the owner wants it, the cost is a small file of up to 10 saved tabs plus their conversations, and the Clear browsing data sheet must delete it.
+1. **Keep the list across launch?** Yes since 2027-01-01, as in Safari and Chrome: see section 3 and 8.
 2. **How many?** Recommended: 10 (the menu stays short; Safari keeps a similar short list).
 3. **Overview button, or the menu only?** Recommended: the button (required, see section 6); the overview is where people look for a lost tab, and the long-press is hard to discover.
 4. **Home tab with no conversation in the list?** Recommended: not shown (nothing to reopen), still undoable from the toast.
-5. **"Clear Recently Closed" row, or rely on quit and Clear browsing data?** Recommended: keep the row; a person lending the phone expects a visible way, and it is one inline action.
+5. **"Clear Recently Closed" row, or rely on Clear browsing data?** Recommended: keep the row; a person lending the phone expects a visible way, and it is one inline action.
 6. **Toast after a reopen?** Recommended: none; the page opening is the feedback; VoiceOver is told.

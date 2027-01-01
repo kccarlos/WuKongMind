@@ -143,6 +143,7 @@
 		208D84D5B1417D846E2ED2126BBEE967 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-162a21c3f2e6.json in Resources */ = {isa = PBXBuildFile; fileRef = BCCBF2FEC99E952CFEF6EBF3EF30AEA4 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-162a21c3f2e6.json */; };
 		20B4B2AAA75651CDD539D5ACCF8AB62D /* YourStepLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C2FA63FB06DE589EA07B04B214F4BEF /* YourStepLabel.swift */; };
 		20F89C85BB6B7BB24F786224941876D0 /* CrossSiteJudgeFixtureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134C10CBB41DAEAAC52F615B68B33FDC /* CrossSiteJudgeFixtureTests.swift */; };
+		21372D87BB4AA3D716F1E9D8B48C3650 /* RecentlyClosedStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3CF5C15E9C61C202141885A1E6316D3 /* RecentlyClosedStoreTests.swift */; };
 		21587B35D5D5FDF7EFBB71914A3967E9 /* LiveTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F79CFBA17FF2FE131555DCBD2DF4A7D /* LiveTransport.swift */; };
 		21A83FDA5B67C49FBB012F14A6FA07BE /* TranslationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C01106314F61214B73D5ACD1B4A378C /* TranslationTests.swift */; };
 		21CEA2B8238EE8453237594DE8899168 /* page-09.html in Resources */ = {isa = PBXBuildFile; fileRef = 6768B53638A83EDE2063E96139A9AEC1 /* page-09.html */; };
@@ -678,6 +679,7 @@
 		AFF671572CE5D5CA5E7BC17F2D5140E1 /* VADTestAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92FCD08621164F6D54B69D9C502F4EBF /* VADTestAudio.swift */; };
 		AFFD720FAE08C925F2DAAE6D31D3EAE2 /* page-01.html in Resources */ = {isa = PBXBuildFile; fileRef = FF5BF97BCF94A72315B9FB4097731AB5 /* page-01.html */; };
 		B02B9B06D9FCFEC8F2C3BCC6F4AA82B7 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-1a04680adaff.json in Resources */ = {isa = PBXBuildFile; fileRef = D09FBADCF9671736D09A38BC651355FD /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-1a04680adaff.json */; };
+		B035BC0C6C2B750D1460A018CC20ED89 /* RecentlyClosedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAFCA5C551A3C423F13C5AC5EE436F70 /* RecentlyClosedStore.swift */; };
 		B050449A524447732BC64FAF47990313 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-f2eb01efcb75.json in Resources */ = {isa = PBXBuildFile; fileRef = A982FF6CF87E573EFED13D7DD00E86DC /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-f2eb01efcb75.json */; };
 		B0557F2FB4E24BD662FAFDF428296F63 /* LearningPromptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A8107B554C6601ECDA87A478C4816 /* LearningPromptTests.swift */; };
 		B104B16860EE786EEB8CDA1EBE98C11D /* gate2-wordpress-www-doctorofcredit-com-wp-json-wp-v2-65559d5be774.json in Resources */ = {isa = PBXBuildFile; fileRef = 48500B176A010E8485D1199FC2FA21B9 /* gate2-wordpress-www-doctorofcredit-com-wp-json-wp-v2-65559d5be774.json */; };
@@ -1918,6 +1920,7 @@
 		EAD61918034B2AD21AB0BED8D045359F /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-84cb920f4f35.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-84cb920f4f35.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-84cb920f4f35.json"; sourceTree = "<group>"; };
 		EADF06994330A9A41057839C7E16C595 /* AgentAnswerHistoryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentAnswerHistoryTests.swift; sourceTree = "<group>"; };
 		EAF5DDF9DF30237F043D7BDE1646076B /* IncomingLinkTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IncomingLinkTests.swift; sourceTree = "<group>"; };
+		EAFCA5C551A3C423F13C5AC5EE436F70 /* RecentlyClosedStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecentlyClosedStore.swift; sourceTree = "<group>"; };
 		EB32CC3ADF0210300ACDB7DA2B074239 /* SiteFailureClassifier.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SiteFailureClassifier.swift; sourceTree = "<group>"; };
 		EB70C4ED3D493CBDA7520B54ACF8711C /* TermsAndReportingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TermsAndReportingTests.swift; sourceTree = "<group>"; };
 		EB72B827E1E8586A4BEA7DE9CBCD9BEA /* page-12.html */ = {isa = PBXFileReference; includeInIndex = 1; name = "page-12.html"; path = "Fixtures/CrawlForum/page-12.html"; sourceTree = "<group>"; };
@@ -1962,6 +1965,7 @@
 		F372DC5B74E7E0CEA0361BC326DE7119 /* run-H1.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "run-H1.json"; path = "Fixtures/Comparison/runs/run-H1.json"; sourceTree = "<group>"; };
 		F3899E1AD6A01D5A91205F361D38FD7D /* discourse-meta-appinn-net-search-json-71e5fc3b5d5d.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-71e5fc3b5d5d.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-71e5fc3b5d5d.json"; sourceTree = "<group>"; };
 		F38B5C07A0D01AF2ECAE6453B90F717A /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F3CF5C15E9C61C202141885A1E6316D3 /* RecentlyClosedStoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecentlyClosedStoreTests.swift; sourceTree = "<group>"; };
 		F42A8107B554C6601ECDA87A478C4816 /* LearningPromptTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LearningPromptTests.swift; sourceTree = "<group>"; };
 		F446077D5EE24AAD71E7D983BD655FB1 /* HistoryClearMenu.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistoryClearMenu.swift; sourceTree = "<group>"; };
 		F45F3B23879F1FE8E64A13E4A97966FF /* GMBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GMBridge.swift; sourceTree = "<group>"; };
@@ -2306,6 +2310,7 @@
 				F6E11F3BB41B93049BC23C2097EAEAE1 /* ProviderModels.swift */,
 				E4B393A684DF7008EBFB750DE141BE89 /* ProviderModelsSection.swift */,
 				1C9EB6051C4860B616D8E1880F25DDAD /* ReadAloudControls.swift */,
+				EAFCA5C551A3C423F13C5AC5EE436F70 /* RecentlyClosedStore.swift */,
 				F1D46EE34621EEEC1B1FA5A3556CA80D /* ResultCards.swift */,
 				245564973D1E007E1A07DABA891B2ACD /* RingGesture.swift */,
 				D5D2960427D4C0DA607512DFA762BA58 /* RingPullEdge.swift */,
@@ -2625,6 +2630,7 @@
 				95A52481633C55E6F306274C26E44FD0 /* PodcastTests.swift */,
 				876B01E3169FE1ECBD6C8F8F04BCBE29 /* PostLevelTests.swift */,
 				0CF596BD0D92564AB08070ADA878831B /* ReadPageMaskingTests.swift */,
+				F3CF5C15E9C61C202141885A1E6316D3 /* RecentlyClosedStoreTests.swift */,
 				596E16C2EF01FF4A0273440ABDAB3C2A /* RedactedURLRefusalTests.swift */,
 				4C2983D1342666AEB759E1F81E550697 /* RingGestureTests.swift */,
 				88ED37467AFB4343650A7CA900B11387 /* RunNoticesTests.swift */,
@@ -3831,6 +3837,7 @@
 				BB3E6DEBA308EAAF60970199F62522FA /* PodcastTests.swift in Sources */,
 				F0CE3F649709F8D4311F7FD937E9140B /* PostLevelTests.swift in Sources */,
 				06D7570665236751F4B68AECF3E8B16F /* ReadPageMaskingTests.swift in Sources */,
+				21372D87BB4AA3D716F1E9D8B48C3650 /* RecentlyClosedStoreTests.swift in Sources */,
 				39756385BA9CE657ADCE0F94AC63A787 /* RedactedURLRefusalTests.swift in Sources */,
 				A5A7B6EC03817B5880855D9CF8F65877 /* RingGestureTests.swift in Sources */,
 				7E839108310167F3C7F0011BC097B4E9 /* RunNoticesTests.swift in Sources */,
@@ -4083,6 +4090,7 @@
 				CEF4EE088A49192D151BEC217AEA19ED /* ProviderModels.swift in Sources */,
 				5B130CDEA7E9249397FAFC81E80F8389 /* ProviderModelsSection.swift in Sources */,
 				A2F6AD96C27789D260BB9D0C91C90BCC /* ReadAloudControls.swift in Sources */,
+				B035BC0C6C2B750D1460A018CC20ED89 /* RecentlyClosedStore.swift in Sources */,
 				9072AE5F66BE894B192531852B900887 /* ResultCards.swift in Sources */,
 				70C823A93C5C5652FDC1C8B4E9A0FF95 /* RingGesture.swift in Sources */,
 				545BEF66F74BBB114D067849A5EF436B /* RingPullEdge.swift in Sources */,

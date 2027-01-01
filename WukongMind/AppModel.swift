@@ -350,7 +350,7 @@ final class AppModel: ObservableObject {
     /// iCloud (CloudKit) sync (see CloudSyncController.swift).
     let cloudSync: CloudSyncController
 
-    private let store: PersistentStore
+    let store: PersistentStore
 
     func measureStateStorageStats() async -> StateStorageStats {
         let snapshotSessions = Array(sessions.values)
@@ -460,11 +460,18 @@ final class AppModel: ObservableObject {
     private var lastPersistedTabsState: SavedBrowserTabsState?
     /// Active 5-second Undo toast after closing a tab (`design-browser-bar-tabs-models.md` §2, T3).
     @Published private(set) var tabClosedToast: TabClosedToastState?
-    /// The most recently closed tabs, newest first, at most `Self.recentlyClosedLimit`. Memory only:
-    /// never persisted, emptied by `clearRecentlyClosed()` and by every clear-data path.
-    private(set) var recentlyClosed: [ClosedBrowserTabSnapshot] = [] {
-        didSet { if reopenAvailability.canReopen != canReopenClosedTab { reopenAvailability.canReopen = canReopenClosedTab } }
+    /// The most recently closed tabs, newest first, at most `Self.recentlyClosedLimit`. Kept after
+    /// a quit by `recentlyClosedStore`, emptied by `clearRecentlyClosed()` and by every clear-data path.
+    var recentlyClosed: [ClosedBrowserTabSnapshot] = [] {
+        didSet {
+            if reopenAvailability.canReopen != canReopenClosedTab { reopenAvailability.canReopen = canReopenClosedTab }
+            storeRecentlyClosed()
+        }
     }
+    let recentlyClosedStore: RecentlyClosedStore
+    /// The conversation ids of the entries written, so each is written once.
+    var recentlyClosedOnDisk: Set<UUID> = []
+    var hasLoadedRecentlyClosed = false
     /// Observed by the ⌘⇧T menu item alone, so the menu is not rebuilt on every AppModel change.
     let reopenAvailability = ReopenAvailability()
     static let recentlyClosedLimit = 10
@@ -894,6 +901,7 @@ final class AppModel: ObservableObject {
         self.auditLog = auditLog
         self.taskRecordStore = taskRecordStore
         self.tabStateStore = tabStateStore
+        self.recentlyClosedStore = RecentlyClosedStore(baseDirectory: store.directoryURL)
         // Retention runs at launch: the oldest audit days and task records go.
         DispatchQueue.global(qos: .utility).async { auditLog.prune() }
         Task.detached(priority: .utility) { await taskRecordStore.prune() }
@@ -1132,6 +1140,7 @@ final class AppModel: ObservableObject {
             // Prune any sidecar files not referenced by the restored tabs.
             pruneOrphanTabState()
         }
+        loadRecentlyClosedAfterLaunch()
         self.lastPersistedTabsState = self.tabs.exportState()
         // (DEBUG samples load only their own page: a restored forum's load
         // failing late would replace it with the Forums home.)
@@ -1802,19 +1811,6 @@ final class AppModel: ObservableObject {
         tabClosedToastDismissTask?.cancel()
         tabClosedToastDismissTask = nil
         tabClosedToast = nil
-    }
-
-    func clearRecentlyClosed() {
-        objectWillChange.send() // recentlyClosed is not @Published (the ⌘⇧T menu watches reopenAvailability); the overview button must refresh
-        recentlyClosed.removeAll()
-    }
-
-    /// Drops the entries of one site: a page on it, or a History run the close archived for it.
-    func clearRecentlyClosed(forSiteURL siteURL: String) {
-        recentlyClosed.removeAll { entry in
-            entry.savedTab.url.map { Self.origin(ofPage: $0.absoluteString) == siteURL || $0.absoluteString.hasPrefix(siteURL) } == true
-                || agentRuns.contains { entry.addedHistoryRunIDs.contains($0.id) && $0.siteURL == siteURL }
-        }
     }
 
     /// Saves any unsaved conversation turns in `tab` to `agentRuns` (History), matching
@@ -2570,6 +2566,7 @@ final class AppModel: ObservableObject {
         siteVisits.remove(siteURL: siteURL)
         guard let host = HistoryHost.of(siteURL) else { return }
         let path = URLComponents(string: siteURL)?.path
+        clearRecentlyClosed(host: host, pathPrefix: path ?? "")
         let recorder = historyRecorder
         enqueueHistoryIndex { store in
             await recorder?.flush()
@@ -2698,10 +2695,20 @@ final class AppModel: ObservableObject {
     /// A closed tab keeps its conversation for Reopen: note there that History has had these answers, also the ones
     /// the close itself filed.
     private func noteRemovedFromHistory(_ removed: [AgentRun]) {
+        guard !removed.isEmpty else { return }
+        finishLoadingRecentlyClosed()
+        func isSameTime(_ record: AgentRun, _ run: BrowserAgentRun) -> Bool { abs(record.createdAt.timeIntervalSince(run.startedAt)) < 0.05 }
+        // The goal can differ from the prompt shown, so it only decides between runs of the same time (after a quit
+        // a time is a whole second).
+        let closedRuns = recentlyClosed.flatMap(\.conversation.runs)
+        let gone = removed.filter { record in closedRuns.contains { isSameTime(record, $0) } }
+            .map { record in (record: record, isOnly: closedRuns.filter { isSameTime(record, $0) }.count == 1) }
+        guard !gone.isEmpty else { return }
         for entry in recentlyClosed.indices {
             for index in recentlyClosed[entry].conversation.runs.indices {
-                let startedAt = recentlyClosed[entry].conversation.runs[index].startedAt
-                if removed.contains(where: { abs($0.createdAt.timeIntervalSince(startedAt)) < 0.05 }) {
+                let run = recentlyClosed[entry].conversation.runs[index]
+                if gone.contains(where: { isSameTime($0.record, run) && ($0.isOnly || $0.record.goal == run.prompt) }) {
+                    recentlyClosedOnDisk.remove(recentlyClosed[entry].savedTab.conversationID) // written again
                     recentlyClosed[entry].conversation.runs[index].savedToHistory = true
                 }
             }
@@ -3201,6 +3208,7 @@ final class AppModel: ObservableObject {
     /// were deleted; `compacting` (Clear All) also vacuums the file. `record` is the one a killed clear left.
     func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false, record: URL? = nil) async {
         let plan = plan.excluding(protectedItemKeys().union(sessions.values.filter(\.kept).map { "s:" + $0.topicKey }))
+        clearRecentlyClosed(with: plan, pruning: pruning, resumed: record != nil)
         // Nothing counted: no save, no index write.
         guard plan.count > 0 else {
             record.map { try? FileManager.default.removeItem(at: $0) }
@@ -3275,6 +3283,7 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(retention.rawValue, forKey: HistoryRetention.defaultsKey)
         lastHistoryRetentionPass = Date()
         guard deleting, let cutoff = retention.cutoff(now: Date()) else { return }
+        dropRecentlyClosed { $0.closedAt < cutoff }
         let fresh = counted == nil ? await historyClearPlan(from: .distantPast, to: cutoff) : nil
         guard let plan = counted ?? fresh else {
             presentError(String(localized: "History could not be read, so nothing was deleted."))
@@ -3341,12 +3350,13 @@ final class AppModel: ObservableObject {
     /// What is scheduled and the last visit must reach the disk before the app is suspended; the main thread
     /// only asks the system for the time. Writes are atomic: if it runs out, the old file stays whole.
     private func finishWritesInBackground() {
-        let store = store, tabStateStore = tabStateStore, recorder = historyRecorder
+        let store = store, tabStateStore = tabStateStore, recentlyClosedStore = recentlyClosedStore, recorder = historyRecorder
         let end = holdBackgroundTime(saveGrace, name: "flush")
         Task {
             await recorder?.flush()
             await store.flushed()
             await tabStateStore.flushed()
+            await recentlyClosedStore.flushed()
             end()
         }
     }
@@ -3627,6 +3637,7 @@ final class AppModel: ObservableObject {
         savePendingChanges()
         store.flush()
         tabStateStore.flush()
+        recentlyClosedStore.flush()
     }
 
     private func savePendingChanges() {

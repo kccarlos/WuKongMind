@@ -51,6 +51,8 @@ struct ClearBrowsingDataPlan: Equatable {
     let history: HistoryClearPlan?
     /// A tab has work running, which clearing site data for all time may stop.
     let runningWork: Bool
+    /// Recently closed tabs the history box takes, whatever the range; they are not in the counts of the alert.
+    var closedTabs = 0
 
     /// Counts what the boxes would delete. The history boxes are counted on a current index.
     @MainActor
@@ -58,7 +60,8 @@ struct ClearBrowsingDataPlan: Equatable {
         let start = range.start(now: now, calendar: calendar)
         let kinds = boxes.historyKinds
         let history = kinds.isEmpty ? nil : await app.historyClearPlan(from: start, to: now, kinds: kinds)
-        return ClearBrowsingDataPlan(boxes: boxes, range: range, start: start, end: now, history: history, runningWork: app.tabs.runningTabCount > 0)
+        return ClearBrowsingDataPlan(boxes: boxes, range: range, start: start, end: now, history: history, runningWork: app.tabs.runningTabCount > 0,
+                                     closedTabs: boxes.contains(.history) ? app.recentlyClosedRows.count : 0)
     }
 
     var countFailed: Bool { !boxes.historyKinds.isEmpty && history == nil }
@@ -66,8 +69,8 @@ struct ClearBrowsingDataPlan: Equatable {
     var aiItems: Int { history?.itemKeys.count ?? 0 }
     var items: Int { pageVisits + aiItems }
 
-    /// "Clear data" has nothing to do: only history boxes are checked and they count 0.
-    var isEmpty: Bool { boxes.isDisjoint(with: [.siteData, .cache]) && !countFailed && items == 0 }
+    /// "Clear data" has nothing to do: only history boxes are checked, they count 0 and no closed tab is listed.
+    var isEmpty: Bool { boxes.isDisjoint(with: [.siteData, .cache]) && !countFailed && items == 0 && closedTabs == 0 }
 
     // MARK: Alert
 
@@ -79,6 +82,7 @@ struct ClearBrowsingDataPlan: Equatable {
         }
         if items > 0 { return String(localized: "Delete \(items) items?", comment: "Alert title; the argument is a count") }
         if countFailed { return String(localized: "Delete items?") }
+        if !boxes.contains(.cache) { return String(localized: "Clear recently closed tabs?", comment: "Alert title: no page visit is in the range, only the list of closed tabs goes") }
         return String(localized: "Clear cache?")
     }
 
