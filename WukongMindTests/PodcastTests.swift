@@ -1,4 +1,5 @@
 import AVFoundation
+import MediaPlayer
 import XCTest
 @testable import WukongMind
 
@@ -324,6 +325,119 @@ final class PodcastTests: XCTestCase {
         XCTAssertEqual(player.state, .paused)
     }
 
+    /// The speed is a setting: it reaches a file that plays and the next one, and the lock screen counts at it.
+    func testTheSpeedIsASettingAndTheLockScreenFollowsIt() throws {
+        let audio = FakePodcastAudio()
+        let lockScreen = FakeNowPlaying()
+        let player = PodcastPlayer(
+            audio: audio, session: FakePodcastSession(),
+            positions: PodcastPositionStore(defaults: UserDefaults(suiteName: UUID().uuidString)!), nowPlaying: lockScreen
+        )
+        let app = makeHarness(player: player).app
+        app.podcast.setSpeed(1.5)
+        XCTAssertEqual(app.settings.readAloudSpeed, 1.5)
+        player.load(Self.playlist(durations: [10, 30]), autoplay: true)
+        XCTAssertEqual(audio.rate, 1.5)
+        player.skip(by: 15)
+        audio.currentTime = 7
+
+        app.podcast.setSpeed(2)
+        XCTAssertEqual(audio.rate, 2)
+        XCTAssertEqual(player.position, .init(chapter: 1, time: 7), "a new speed keeps the place")
+        func shown(_ key: String) -> Double? {
+            lockScreen.info.flatMap { SystemPodcastNowPlaying.nowPlayingInfo($0)[key] as? Double }
+        }
+        XCTAssertEqual(shown(MPNowPlayingInfoPropertyPlaybackRate), 2)
+        XCTAssertEqual(shown(MPNowPlayingInfoPropertyElapsedPlaybackTime), 17, "time in the recording, which passes at the rate")
+        XCTAssertEqual(shown(MPMediaItemPropertyPlaybackDuration), 40)
+        player.pause()
+        XCTAssertEqual(shown(MPNowPlayingInfoPropertyPlaybackRate), 0)
+        XCTAssertEqual(shown(MPNowPlayingInfoPropertyDefaultPlaybackRate), 2)
+
+        let saved = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(app.settings))
+        XCTAssertEqual(saved.readAloudSpeed, 2)
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8)).readAloudSpeed, 1)
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: Data(#"{"readAloudSpeed": 9}"#.utf8)).readAloudSpeed, 2)
+    }
+
+    /// The sleep timer pauses the reading, and a call that ends later does not start it again.
+    func testTheSleepTimerPausesForGood() async throws {
+        let audio = FakePodcastAudio()
+        let player = PodcastPlayer(audio: audio, session: FakePodcastSession(), positions: PodcastPositionStore(defaults: UserDefaults(suiteName: UUID().uuidString)!))
+        var waits: [(length: Duration, end: CheckedContinuation<Void, Never>)] = []
+        player.sleepTimerWait = { length in await withCheckedContinuation { waits.append((length, $0)) } }
+        player.load(Self.playlist(durations: [10, 10]), autoplay: true)
+
+        player.setSleepTimer(minutes: 5)
+        try await waitUntil { waits.count == 1 }
+        player.setSleepTimer(minutes: 15)
+        try await waitUntil { waits.count == 2 }
+        XCTAssertEqual(waits.map(\.length), [.seconds(300), .seconds(900)])
+        player.interruptionBegan()
+        waits[0].end.resume()
+        waits[1].end.resume()
+        try await waitUntil { player.sleepMinutes == nil }
+        player.interruptionEnded(shouldResume: true)
+        XCTAssertEqual(player.state, .paused)
+        XCTAssertFalse(audio.isPlaying)
+
+        player.play()
+        player.setSleepTimer(minutes: 5)
+        try await waitUntil { waits.count == 3 }
+        waits[2].end.resume()
+        try await waitUntil { player.state == .paused }
+        XCTAssertNil(player.sleepMinutes)
+
+        player.setSleepTimer(minutes: 5)
+        player.unload()
+        XCTAssertNil(player.sleepMinutes, "nothing is left to stop")
+        try await waitUntil { waits.count == 4 }
+        waits[3].end.resume()
+    }
+
+    /// Another summary or answer starts without the timer of the last one.
+    func testTheSleepTimerIsNotKeptForTheNextReading() {
+        let player = PodcastPlayer(audio: FakePodcastAudio(), session: FakePodcastSession(), positions: PodcastPositionStore(defaults: UserDefaults(suiteName: UUID().uuidString)!))
+        let first = Self.playlist(durations: [10])
+        player.load(first, autoplay: true)
+        player.setSleepTimer(minutes: 15)
+        player.load(first, autoplay: true)
+        XCTAssertEqual(player.sleepMinutes, 15, "the same reading, with more of it made")
+        player.load(PodcastPlaylist(id: "read-aloud:next", title: "Next", items: first.items), autoplay: true)
+        XCTAssertNil(player.sleepMinutes)
+        XCTAssertEqual(player.state, .playing)
+    }
+
+    /// Voice or dictation has ended and the reading waits for the audio session or the AirPods: a timer that ends then counts.
+    func testTheSleepTimerEndsAReadingThatWaitsToGoOnAfterVoice() async throws {
+        for waitsForRoute in [false, true] {
+            let audio = FakePodcastAudio(), session = FakePodcastSession()
+            let player = PodcastPlayer(audio: audio, session: session, positions: PodcastPositionStore(defaults: UserDefaults(suiteName: UUID().uuidString)!))
+            player.routeSettleLimit = .seconds(60)
+            player.routeSettleStep = .milliseconds(1)
+            var timer: CheckedContinuation<Void, Never>?
+            player.sleepTimerWait = { _ in await withCheckedContinuation { timer = $0 } }
+            player.load(Self.playlist(durations: [10]), autoplay: true)
+            player.setSleepTimer(minutes: 5)
+            try await waitUntil { timer != nil }
+
+            player.suspendForVoice()
+            session.isHeld = !waitsForRoute
+            session.handsFree = waitsForRoute
+            let activations = session.activations
+            let resuming = Task { await player.resumeAfterVoice() }
+            try await waitUntil { session.activations == activations + 1 }
+            timer?.resume()
+            try await waitUntil { player.sleepMinutes == nil }
+            session.isHeld = false
+            session.handsFree = false
+            session.answer()
+            await resuming.value
+            XCTAssertEqual(player.state, .paused, "waits for the route: \(waitsForRoute)")
+            XCTAssertFalse(audio.isPlaying)
+        }
+    }
+
     // MARK: Read aloud
 
     func testAFailedReadAloudLeavesNothingLoadedSoTheNextTapTriesAgain() async throws {
@@ -517,7 +631,7 @@ final class PodcastTests: XCTestCase {
         let ai: PodcastAIStub
     }
 
-    private func makeHarness() -> Harness {
+    private func makeHarness(player: PodcastPlayer? = nil) -> Harness {
         let folder = temporaryFolder()
         let store = PersistentStore(fileURL: folder.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
         let ai = PodcastAIStub()
@@ -527,7 +641,8 @@ final class PodcastTests: XCTestCase {
         let app = AppModel(
             store: store,
             aiService: ai,
-            podcastDirectory: folder.appendingPathComponent("Podcasts", isDirectory: true)
+            podcastDirectory: folder.appendingPathComponent("Podcasts", isDirectory: true),
+            podcastPlayer: player
         )
         app.usesDirectForumRequests = true
         app.browser.onPageContextChanged = nil
@@ -645,6 +760,7 @@ final class FakePodcastAudio: PodcastAudioPlayback {
     private(set) var loaded: [URL] = []
     private(set) var isPlaying = false
     var currentTime: TimeInterval = 0
+    var rate = 1.0
     var onFinish: (() -> Void)?
 
     func load(_ url: URL, done: @escaping @MainActor (Error?) -> Void) {
@@ -664,6 +780,13 @@ final class FakePodcastAudio: PodcastAudioPlayback {
         isPlaying = false
         onFinish?()
     }
+}
+
+@MainActor
+final class FakeNowPlaying: PodcastNowPlayingCenter {
+    private(set) var info: PodcastNowPlayingInfo?
+    func attach(_ player: PodcastPlayer) {}
+    func update(_ info: PodcastNowPlayingInfo?) { self.info = info }
 }
 
 @MainActor

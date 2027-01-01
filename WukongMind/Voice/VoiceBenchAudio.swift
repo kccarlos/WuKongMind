@@ -311,8 +311,13 @@ final class VoiceBenchPlayer: PodcastAudioPlayback {
     private var ending: Task<Void, Never>?
 
     var isPlaying: Bool { startedAt != nil }
+    var rate = ReadAloudSpeed.normal {
+        // Keeps the place reached at the old speed.
+        willSet { place = currentTime; if isPlaying { startedAt = Date() } }
+        didSet { if isPlaying, rate != oldValue { currentTime = place } }
+    }
     var currentTime: TimeInterval {
-        get { min(length, place + (startedAt.map { Date().timeIntervalSince($0) } ?? 0)) }
+        get { min(length, place + (startedAt.map { Date().timeIntervalSince($0) * rate } ?? 0)) }
         set {
             let wasPlaying = isPlaying
             pause()
@@ -332,7 +337,7 @@ final class VoiceBenchPlayer: PodcastAudioPlayback {
 
     func play(done: @escaping @MainActor () -> Void) {
         startedAt = Date()
-        let left = length - place
+        let left = (length - place) / rate
         ending = Task { [weak self] in
             try? await Task.sleep(for: .seconds(left))
             guard !Task.isCancelled, let self else { return }

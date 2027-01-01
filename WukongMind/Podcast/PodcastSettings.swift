@@ -65,6 +65,20 @@ struct PodcastSettings: Codable, Equatable {
     }
 }
 
+/// The speeds of read aloud (`AppSettings.readAloudSpeed`).
+enum ReadAloudSpeed {
+    static let normal = 1.0
+    static let choices = [0.75, 1, 1.25, 1.5, 1.75, 2]
+
+    /// The choice nearest to a saved value.
+    static func nearest(_ value: Double) -> Double {
+        choices.min { abs($0 - value) < abs($1 - value) } ?? normal
+    }
+
+    /// "1.25×", with the language's decimal mark.
+    static func label(_ speed: Double) -> String { "\(speed.formatted(.number))×" }
+}
+
 /// The Gemini voice of each speaker.
 struct PodcastVoices: Codable, Equatable {
     var a: String
