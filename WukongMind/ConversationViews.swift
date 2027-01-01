@@ -557,14 +557,19 @@ struct DCSourcesList: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Source \(source.number): \(source.title)")
                 .accessibilityValue(source.postNumber.map { String(localized: "Post \($0)", comment: "Accessibility value of an Ask the forum source that is one post of a topic; the number is the post number") } ?? "")
-                .accessibilityHint(
-                    source.postNumber == nil
-                        ? String(localized: "Opens the topic in the browser")
-                        : String(localized: "Opens the topic at this post in the browser", comment: "Accessibility hint of an Ask the forum source that is one post of a topic")
-                )
+                .accessibilityHint(hint(of: source))
                 .accessibilityIdentifier("agentSource-\(source.number)")
             }
         }
+    }
+
+    private func hint(of source: AgentSources.Source) -> String {
+        if source.postNumber != nil {
+            return String(localized: "Opens the topic at this post in the browser", comment: "Accessibility hint of an Ask the forum source that is one post of a topic")
+        }
+        return source.topicID == nil
+            ? String(localized: "Opens the page in the browser", comment: "Accessibility hint of an answer's source that is an ordinary web page")
+            : String(localized: "Opens the topic in the browser")
     }
 
     /// The forum host, with the post number for a post-level source.

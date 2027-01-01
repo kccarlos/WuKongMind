@@ -1850,13 +1850,6 @@ final class AppModel: ObservableObject {
             let resolvedSiteURL = forumURL ?? fallbackSiteURL
             let trimmed = run.assistantText.trimmingCharacters(in: .whitespacesAndNewlines)
 
-            var sources: [SavedSource] = []
-            if !trimmed.isEmpty, forumURL != nil || !shapes.isEmpty {
-                let parse = linkParser(siteURL: resolvedSiteURL, shapes: shapes)
-                sources = AgentSources.extract(from: trimmed, visits: AgentSources.visits(of: shapes), parse: parse)
-                    .prefix(SavedSource.limit).map(SavedSource.init)
-            }
-
             var archived = AgentRun(
                 id: run.id, // as the task record has it
                 siteURL: resolvedSiteURL,
@@ -1870,7 +1863,7 @@ final class AppModel: ObservableObject {
             archived.completedAt = Date()
             archived.answer = trimmed
             archived.initialAnswer = trimmed
-            archived.sources = sources
+            if !trimmed.isEmpty { archived.sources = savedSources(of: trimmed, siteURL: resolvedSiteURL, shapes: shapes) }
 
             switch run.state {
             case .completed:
@@ -2748,13 +2741,6 @@ final class AppModel: ObservableObject {
         let forumURL = sample.flatMap { siteURL(containing: $0) }
         let siteURL = forumURL ?? Self.origin(ofPage: answer.pageURL) ?? ""
 
-        let visits = AgentSources.visits(of: answer.shapes)
-        var sources: [SavedSource] = []
-        if forumURL != nil || !answer.shapes.isEmpty {
-            let parse = linkParser(siteURL: siteURL, shapes: answer.shapes)
-            sources = AgentSources.extract(from: text, visits: visits, parse: parse)
-                .prefix(SavedSource.limit).map(SavedSource.init)
-        }
         // Only cited Markdown links count; topics read but not linked are listed, not "sources".
         guard Self.shouldSaveAnswer(text: text, shapes: answer.shapes) else { return nil }
 
@@ -2765,10 +2751,10 @@ final class AppModel: ObservableObject {
         run.result = .completed
         run.answer = text
         run.initialAnswer = text
-        run.sources = sources
+        run.sources = savedSources(of: text, siteURL: siteURL, shapes: answer.shapes)
         if forumURL != nil {
             var seen = Set<String>()
-            run.topicIDs = visits.compactMap(\.topicID).filter { !$0.isEmpty && seen.insert($0).inserted }
+            run.topicIDs = AgentSources.visits(of: answer.shapes).compactMap(\.topicID).filter { !$0.isEmpty && seen.insert($0).inserted }
             if let links = adapter(for: siteURL)?.links {
                 var found: [(url: URL, topicID: String)] = []
                 for shape in answer.shapes {
