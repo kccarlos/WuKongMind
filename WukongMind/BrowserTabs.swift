@@ -93,6 +93,8 @@ final class BrowserTab: ObservableObject, Identifiable {
     /// Keeps weak closures inside `agentSession` and `httpClient` connected for
     /// the lifetime of this tab without retaining `agentSession` in cycles.
     let sessionBox: WeakBox<BrowserAgentSession>
+    /// Other tabs picked for this tab's next question.
+    let picks = TabPicks()
 
     init(
         id: String,
@@ -223,7 +225,12 @@ final class BrowserTabs: ObservableObject {
         )
     }
 
-    @Published private(set) var tabs: [BrowserTab]
+    @Published private(set) var tabs: [BrowserTab] {
+        didSet {
+            let open = Set(tabs.map(\.id))
+            tabs.forEach { $0.picks.keep(only: open) }
+        }
+    }
     @Published private(set) var currentTabID: String
     /// IDs of tabs whose `agentSession.isRunning` is currently `true`.
     @Published private(set) var runningTabIDs: Set<String> = []

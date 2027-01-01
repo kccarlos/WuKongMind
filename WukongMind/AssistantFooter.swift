@@ -31,6 +31,8 @@ struct AssistantFooter: View {
     @ObservedObject var voice: VoiceController
     /// The front tab's quoted passage.
     @ObservedObject var quotes: PageQuoteBox
+    /// The other tabs picked for the front tab's question.
+    @ObservedObject var picks: TabPicks
     private var session: BrowserAgentSession { app.browserAgent }
     let suggestions: [RowSuggestion]
     let isKeyboardVisible: Bool
@@ -38,7 +40,7 @@ struct AssistantFooter: View {
     let onFocusChange: (Bool) -> Void
     let onSuggestion: (RowSuggestion) -> Void
     /// Provider and run-limit checks, then the send.
-    let onSend: (_ prompt: String, _ attachedBlock: String?, _ quote: PageQuote?) -> ComposerSendOutcome
+    let onSend: (_ prompt: String, _ attachedBlock: String?, _ quote: PageQuote?, _ pickedTabs: PickedTabs?) -> ComposerSendOutcome
 
     @StateObject private var draft = ComposerDraft()
     /// The composer's microphone: speech to text in `draft`, nothing else.
@@ -47,6 +49,8 @@ struct AssistantFooter: View {
     @State private var dictationSuspendedPodcast = false
     /// The spoken sentence being edited in the box, and what the box held before.
     @State private var correcting: (id: UUID, kept: String)?
+    /// The list of tabs is open; `atSign`: where the "@" that opened it stands.
+    @State private var tabPicker: (atSign: Int?, hadFocus: Bool)?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.composerBottomInset) private var bottomInset
@@ -65,9 +69,9 @@ struct AssistantFooter: View {
         RowSuggestion.row(nextSteps: app.firstRun == .prompts ? [] : session.runs.last?.nextSteps ?? [], page: suggestions)
     }
 
-    /// While the box is empty and the Agent is idle; it hides once you type, and for a quoted passage.
+    /// While the box is empty and the Agent is idle; it hides once you type, and for a quoted passage or picked tabs.
     private var showsSuggestionRow: Bool {
-        draft.isEmpty && quotes.quote == nil && !session.isRunning && !rowSuggestions.isEmpty
+        draft.isEmpty && quotes.quote == nil && picks.ids.isEmpty && !session.isRunning && !rowSuggestions.isEmpty
     }
 
     var body: some View {
@@ -113,10 +117,16 @@ struct AssistantFooter: View {
                     .transition(.opacity)
             }
 
+            if !picks.ids.isEmpty {
+                PickedTabChips(app: app, tabs: app.tabs, picks: picks, isWaiting: session.isRunning)
+                    .modifier(WukongClearance())
+                    .transition(.opacity)
+            }
+
             AssistantComposer(
                 draft: draft,
                 isRunning: session.isRunning,
-                onSend: { if correcting == nil { send(draft.text, quote: quotes.quote) } else { sendCorrection() } },
+                onSend: { if correcting == nil { send(draft.text, quote: quotes.quote, withPickedTabs: true) } else { sendCorrection() } },
                 onStop: { session.stop() },
                 isBusy: dictation.isBusy,
                 isListening: dictation.isListening,
@@ -128,7 +138,8 @@ struct AssistantFooter: View {
                     // The keyboard pauses a session: it goes before one starts.
                     draft.isFocused = false
                     voice.toggle()
-                }
+                },
+                onAdd: app.firstRun == nil ? { openTabPicker(atSign: nil) } : nil
             )
             // His feet on the box's top edge; his head may stand out over the strip, which keeps its height.
             .overlay(alignment: .topLeading) {
@@ -169,6 +180,10 @@ struct AssistantFooter: View {
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: dictation.failure)
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: correcting?.id)
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: quotes.quote?.id)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: picks.ids)
+        .sheet(isPresented: Binding(get: { tabPicker != nil }, set: { if !$0 { closeTabPicker() } })) {
+            TabPickerSheet(app: app, tabs: app.tabs, picks: picks)
+        }
         // Ask on selected page text: ready to type, also when this view has only now come up.
         .onChange(of: quotes.wantsFocus, initial: true) { _, wantsFocus in
             guard wantsFocus else { return }
@@ -196,6 +211,9 @@ struct AssistantFooter: View {
             // Typing, or a write that isn't dictation's: the microphone gives way.
             draft.onDictationOverridden = { [dictation] in
                 if dictation.isBusy { dictation.toggle(voiceBusy: false) }
+            }
+            draft.onAtSign = { place in
+                if app.firstRun == nil, !app.pickableTabs.isEmpty { openTabPicker(atSign: place) }
             }
             takeWaitingText()
             drafts.handler = { perform($0) }
@@ -240,6 +258,24 @@ struct AssistantFooter: View {
         if text != draft.text { draft.set(text) }
     }
 
+    // MARK: Picking tabs
+
+    private func openTabPicker(atSign: Int?) {
+        guard tabPicker == nil else { return }
+        DCHaptics.tap()
+        endCorrection()
+        stopDictation(keepingText: true)
+        tabPicker = (atSign, draft.isFocused)
+    }
+
+    /// The "@" stood for the tabs: it goes once there are any, and stays as typed text otherwise.
+    private func closeTabPicker() {
+        guard let closed = tabPicker else { return }
+        tabPicker = nil
+        if let place = closed.atSign, !picks.ids.isEmpty { draft.removeAtSign(at: place) }
+        if closed.hadFocus { draft.isFocused = true }
+    }
+
     // MARK: Commands from the panel
 
     private func perform(_ command: ComposerCommand) {
@@ -268,14 +304,15 @@ struct AssistantFooter: View {
 
     /// Sends to the Agent: typed, suggested and completed "Search this forum…"
     /// all take this one path, with no hand-off context.
-    private func send(_ text: String, attachedBlock: String? = nil, quote: PageQuote? = nil) {
+    private func send(_ text: String, attachedBlock: String? = nil, quote: PageQuote? = nil, withPickedTabs: Bool = false) {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
         // Sending takes what is in the box; the microphone closes.
         stopDictation(keepingText: false)
-        switch onSend(prompt, attachedBlock, quote) {
+        switch onSend(prompt, attachedBlock, quote, withPickedTabs ? app.pickedTabs() : nil) {
         case .sent:
             if quote != nil { quotes.clear() }
+            if withPickedTabs { picks.clear() }
             draft.set("")
             drafts.discardSaved()
             draft.isFocused = false

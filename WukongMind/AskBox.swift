@@ -27,6 +27,8 @@ struct AssistantComposer: View {
     /// A voice session is on: the button ends it.
     var isTalking = false
     var onTalk: () -> Void = {}
+    /// "+" in the box: what else goes with the question. Nil leaves it out.
+    var onAdd: (() -> Void)?
     @Environment(\.composerFocusChanged) private var composerFocusChanged
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var listeningPulse = false
@@ -53,6 +55,23 @@ struct AssistantComposer: View {
     }
 
     private var inputField: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            if let onAdd { ComposerAddButton(action: onAdd) }
+            textField
+        }
+            .background(
+                DCTheme.surface,
+                in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous)
+                    .strokeBorder(isListening ? DCTheme.cinnabar : DCTheme.borderStrong, lineWidth: isListening ? DCTheme.ringWidth : 1)
+                    .allowsHitTesting(false)
+            }
+            .dcFocusRing(draft.isFocused, cornerRadius: DCTheme.radiusMd)
+    }
+
+    private var textField: some View {
         ComposerTextView(draft: draft, isFocused: draft.isFocused, label: placeholder, onSend: onSend)
             .frame(maxWidth: .infinity, minHeight: DCTheme.controlHeight, alignment: .leading)
             .background(alignment: .topLeading) {
@@ -73,15 +92,6 @@ struct AssistantComposer: View {
                 }
                 .transaction { $0.animation = nil }
             }
-            .background(
-                DCTheme.surface,
-                in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous)
-                    .strokeBorder(isListening ? DCTheme.cinnabar : DCTheme.borderStrong, lineWidth: isListening ? DCTheme.ringWidth : 1)
-            }
-            .dcFocusRing(draft.isFocused, cornerRadius: DCTheme.radiusMd)
             .onChange(of: draft.isFocused) {
                 composerFocusChanged(draft.isFocused)
             }
