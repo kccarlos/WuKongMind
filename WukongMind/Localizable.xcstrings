@@ -6371,6 +6371,23 @@
         }
       }
     },
+    "Clear recently closed tabs?" : {
+      "comment" : "Alert title: no page visit is in the range, only the list of closed tabs goes",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除最近关闭的标签页？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除最近關閉的分頁？"
+          }
+        }
+      }
+    },
     "Couldn't download. Tap to try again." : {
       "comment" : "Downloads row caption for a download that failed; tapping the row retries it",
       "localizations" : {
@@ -8475,18 +8492,18 @@
         }
       }
     },
-    "Pages you visited." : {
+    "Pages you visited and recently closed tabs." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你访问过的页面。"
+            "value" : "你访问过的页面和最近关闭的标签页。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你造訪過的頁面。"
+            "value" : "你造訪過的頁面和最近關閉的分頁。"
           }
         }
       }
