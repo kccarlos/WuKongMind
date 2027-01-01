@@ -998,6 +998,23 @@
         }
       }
     },
+    "Bookmarks, forum topics you read and their saved summaries" : {
+      "comment" : "Settings: what Show in Spotlight covers",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "书签、你读过的论坛话题及其已保存的摘要"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書籤、你讀過的論壇話題及其已儲存的摘要"
+          }
+        }
+      }
+    },
     "A web page’s address. Leave empty to ask without a page." : {
       "comment" : "Shortcuts action Ask the Agent: the Link field",
       "localizations" : {
@@ -19586,22 +19603,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "閱讀頁面數：%lld"
-          }
-        }
-      }
-    },
-    "Pages you read and their saved summaries" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你读过的页面及其已保存的摘要"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你讀過的頁面及其已儲存的摘要"
           }
         }
       }

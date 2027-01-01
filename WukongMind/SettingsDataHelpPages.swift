@@ -26,7 +26,7 @@ struct SettingsDataPage: View {
                 Toggle(isOn: $app.settings.spotlightEnabled) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Show in Spotlight")
-                        Text("Pages you read and their saved summaries")
+                        Text("Bookmarks, forum topics you read and their saved summaries")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

@@ -337,7 +337,9 @@ final class AppModel: ObservableObject {
     /// Saved pages (BookmarkStore.swift); created on first use: the first Home, which reads only the small snapshot.
     private var bookmarkStoreInstance: BookmarkStore?
     /// Home's newest bookmarks; refreshed after every add and delete.
-    private(set) lazy var homeBookmarks = HomeBookmarks(store: bookmarkStore())
+    private(set) lazy var homeBookmarks = HomeBookmarks(store: bookmarkStore()) { [weak self] in
+        self?.spotlight.bookmarks?.update(.change)
+    }
     /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
     private var historyIndexTail: Task<Void, Never>?
     private var lastHistoryRetentionPass: Date?
@@ -1240,6 +1242,7 @@ final class AppModel: ObservableObject {
         // Launch: bring Spotlight up to date (only the difference, or
         // everything once after a new index version).
         spotlightDataDidChange()
+        startBookmarkSpotlight(directory: store.directoryURL)
     }
 
     var currentSession: TopicSession? {

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 // MARK: - Spotlight (CoreSpotlight)
 //
+// Bookmarks are in SpotlightBookmarks.swift.
 // Read topics and saved summaries are searchable in Spotlight: one item per
 // topic key (`topic:<topicKey>`, the forum's site URL as the domain), with
 // the title, the forum's name, the start of the saved summary and, when the
@@ -227,6 +228,9 @@ final class SpotlightIndexer {
     /// Icon data already on the device for a forum icon URL.
     var thumbnail: (URL) -> Data? = SpotlightIndexer.cachedImageData
 
+    /// The bookmarks' part of the same index (SpotlightBookmarks.swift).
+    var bookmarks: BookmarkSpotlight?
+
     /// The last queued job; jobs run one after another.
     private var tail: Task<Void, Never>?
     /// The queued reconcile, which a newer change replaces.
@@ -262,8 +266,17 @@ final class SpotlightIndexer {
         tail = Task { @MainActor [weak self] in
             await previous?.value
             guard let self else { return }
-            try? await self.index.deleteAll()
+            await self.emptyIndex()
             self.baseline.save(nil)
+        }
+    }
+
+    /// Takes the bookmarks with it, so they are indexed again (or, with the switch off, checked to be gone).
+    private func emptyIndex() async {
+        if let bookmarks {
+            await bookmarks.emptyIndex()
+        } else {
+            try? await index.deleteAll()
         }
     }
 
@@ -281,7 +294,7 @@ final class SpotlightIndexer {
         let previous = baseline.load()
         guard let entries else {
             if previous != nil {
-                try? await index.deleteAll()
+                await emptyIndex()
                 baseline.save(nil)
             }
             return
@@ -289,7 +302,7 @@ final class SpotlightIndexer {
         var known = previous?.fingerprints ?? [:]
         if previous?.version != Self.version {
             // A first run, or a new item format: start from an empty index.
-            try? await index.deleteAll()
+            await emptyIndex()
             known = [:]
         }
         let wanted = Dictionary(entries.map { ($0.identifier, $0.fingerprint) }, uniquingKeysWith: { first, _ in first })
