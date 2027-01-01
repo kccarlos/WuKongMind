@@ -305,6 +305,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         handler.quotes = quotes
         return handler
     }()
+    /// A link's long-press menu (PageLinkMenu.swift): nil means no app is there to act.
+    var linkMenuCanOpenTab: (() -> Bool?)?
+    var onLinkAction: ((PageLinkAction, URL) -> Void)?
     /// What the assistant knows about the current page.
     @Published private(set) var pageContext = PageContext.empty {
         didSet {
