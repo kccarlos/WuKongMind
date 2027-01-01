@@ -3,7 +3,8 @@
   "registry": {
     "files": "WukongMind",
     "labels": "WukongMind/ConversationViews.swift",
-    "voice_only": ["WukongMind/ToolRegistry+Browse.swift"]
+    "voice_only": ["WukongMind/ToolRegistry+Browse.swift"],
+    "off": {"WukongMind/ToolRegistry+Research.swift": ["WukongMind/Research/ResearchFeature.swift", "static let isOnByDefault = false"]}
   },
   "groups": ["page", "scripts", "browser", "net", "files", "site", "more", "run"],
   "tools": [
