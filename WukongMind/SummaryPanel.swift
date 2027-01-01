@@ -1874,6 +1874,7 @@ struct DrawerSummary: View, Equatable {
                     summaryMoreMenu(session)
                 }
             }
+            ReadAloudControls(podcast: app.podcast, id: "summary-\(session.topicKey)")
         }
     }
 

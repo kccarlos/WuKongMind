@@ -1506,22 +1506,25 @@ private struct CapabilityListenCard: View {
             : fallbackDetail
         let summarySource = isCurrent ? currentTopicSummary?.summary : session?.summary
         let speakText = summarySource.map { PostCitations.stripped($0) } ?? rawText.map { PostCitations.stripped($0) }
-        Button {
-            DCHaptics.tap()
-            if matches { player.toggle() }
-            else if !readID.isEmpty, let speakText, !speakText.isEmpty { podcast.readAloud(id: readID, title: title, text: speakText) }
-            else if !readID.isEmpty, let workspacePath {
-                Task { @MainActor in
-                    guard let read = try? await app.agentWorkspace.read(path: workspacePath, offset: 0, length: Int.max) else { return }
-                    let cleaned = PostCitations.stripped(read.text).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !cleaned.isEmpty { podcast.readAloud(id: readID, title: title, text: cleaned) }
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                DCHaptics.tap()
+                if matches { player.toggle() }
+                else if !readID.isEmpty, let speakText, !speakText.isEmpty { podcast.readAloud(id: readID, title: title, text: speakText) }
+                else if !readID.isEmpty, let workspacePath {
+                    Task { @MainActor in
+                        guard let read = try? await app.agentWorkspace.read(path: workspacePath, offset: 0, length: Int.max) else { return }
+                        let cleaned = PostCitations.stripped(read.text).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !cleaned.isEmpty { podcast.readAloud(id: readID, title: title, text: cleaned) }
+                    }
                 }
+            } label: {
+                DCListenRow(title: title, detail: detail, progress: progress, isPlaying: matches && player.isActive)
             }
-        } label: {
-            DCListenRow(title: title, detail: detail, progress: progress, isPlaying: matches && player.isActive)
+            .buttonStyle(.plain)
+            .accessibilityValue(matches && player.isActive ? Text("Pause") : Text("Listen"))
+            .accessibilityIdentifier("capabilityListenRow")
+            ReadAloudControls(podcast: podcast, id: readID, showsTime: false)
         }
-        .buttonStyle(.plain)
-        .accessibilityValue(matches && player.isActive ? Text("Pause") : Text("Listen"))
-        .accessibilityIdentifier("capabilityListenRow")
     }
 }

@@ -23,6 +23,7 @@ final class PodcastController: ObservableObject {
     private weak var app: AppModel?
     private var readTask: Task<Void, Never>?
     private var playerSubscription: AnyCancellable?
+    private var speedSubscription: AnyCancellable?
 
     init(app: AppModel, store: PodcastStore, player: PodcastPlayer? = nil) {
         self.app = app
@@ -47,6 +48,13 @@ final class PodcastController: ObservableObject {
             player.$isSuspendedForVoice.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             player.$failure.dropFirst().map { _ in () }.eraseToAnyPublisher()
         ).sink { [weak self] in self?.objectWillChange.send() }
+        // Also when the speed comes from another device.
+        speedSubscription = app.$settings.map(\.readAloudSpeed).removeDuplicates().sink { [weak player] in player?.rate = $0 }
+    }
+
+    /// Saves the speed; the player follows the setting.
+    func setSpeed(_ speed: Double) {
+        app?.settings.readAloudSpeed = speed
     }
 
     deinit {

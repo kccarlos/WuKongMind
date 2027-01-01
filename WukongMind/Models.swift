@@ -182,6 +182,8 @@ struct AppSettings: Codable, Equatable {
     var voiceConsent: [String: Date] = [:]
     /// Read aloud speech settings (WukongMind/Podcast).
     var podcast = PodcastSettings()
+    /// How fast read aloud speaks. Not in `podcast`, for the reason given at `voiceModel`.
+    var readAloudSpeed = ReadAloudSpeed.normal
     /// The language summaries and posts are translated into
     /// (Translation/ReadingLanguage.swift). Empty: the app's language.
     var readingLanguage = ""
@@ -245,6 +247,7 @@ struct AppSettings: Codable, Equatable {
         case aiConsent
         case voiceConsent
         case podcast
+        case readAloudSpeed
         case readingLanguage
         case suggestions
         case spotlightEnabled
@@ -357,6 +360,7 @@ struct AppSettings: Codable, Equatable {
         aiConsent = try container.decodeIfPresent([String: AIConsentDecision].self, forKey: .aiConsent) ?? [:]
         voiceConsent = try container.decodeIfPresent([String: Date].self, forKey: .voiceConsent) ?? [:]
         podcast = try container.decodeIfPresent(PodcastSettings.self, forKey: .podcast) ?? PodcastSettings()
+        readAloudSpeed = ReadAloudSpeed.nearest(try container.decodeIfPresent(Double.self, forKey: .readAloudSpeed) ?? ReadAloudSpeed.normal)
         readingLanguage = try container.decodeIfPresent(String.self, forKey: .readingLanguage) ?? ""
         // An unreadable list loses only the list, not every setting.
         suggestions = try? container.decodeIfPresent([SuggestionEntry].self, forKey: .suggestions)

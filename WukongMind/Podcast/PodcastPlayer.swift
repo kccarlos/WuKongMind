@@ -110,7 +110,10 @@ protocol PodcastAudioPlayback: AnyObject {
     func play(done: @escaping @MainActor () -> Void)
     func pause()
     func stop()
+    /// Seconds into the file, whatever the speed.
     var currentTime: TimeInterval { get set }
+    /// The speed: 1 is normal.
+    var rate: Double { get set }
     var isPlaying: Bool { get }
     /// The loaded file played to its end.
     var onFinish: (() -> Void)? { get set }
@@ -141,6 +144,8 @@ struct PodcastNowPlayingInfo: Equatable {
     var duration: TimeInterval
     var elapsed: TimeInterval
     var isPlaying: Bool
+    /// The chosen speed, also while paused.
+    var rate: Double = 1
 }
 
 /// Where each playlist was left, across launches.
@@ -196,6 +201,23 @@ final class PodcastPlayer: ObservableObject {
     @Published private(set) var isSuspendedForVoice = false
     /// The last audio failure, for the mini player.
     @Published private(set) var failure: String?
+
+    /// The speed; `AppSettings.readAloudSpeed` sets it.
+    @Published var rate = ReadAloudSpeed.normal {
+        didSet {
+            guard rate != oldValue else { return }
+            audio.rate = rate
+            syncTime()
+            publishNowPlaying()
+        }
+    }
+    /// The minutes the running sleep timer was set to; nil without one.
+    @Published private(set) var sleepMinutes: Int?
+    /// How the sleep timer waits (tests end it by hand).
+    var sleepTimerWait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    private var sleepTimer: Task<Void, Never>?
+    /// How often the timer has ended a reading: `resumeAfterVoice` sees that it did so while it waited.
+    private var sleepTimerEnds = 0
 
     /// Remote "play" is refused while this says so (a voice session is on).
     var blocksRemotePlay: () -> Bool = { false }
@@ -255,6 +277,8 @@ final class PodcastPlayer: ObservableObject {
 
     var isActive: Bool { state == .playing || state == .waiting }
     var currentItem: PodcastPlaylist.Item? { playlist?.items[safe: chapterIndex] }
+    /// The current piece is made: a skip has somewhere to go from.
+    var canSkip: Bool { timeline.isReady(chapterIndex) }
 
     // MARK: Playlist
 
@@ -268,6 +292,8 @@ final class PodcastPlayer: ObservableObject {
         }
         savePosition()
         stopAudio()
+        // The timer was set for the reading that ends here.
+        setSleepTimer(minutes: nil)
         self.playlist = playlist
         let saved = positions.position(for: playlist.id)
         let start = chapter.map { PodcastTimeline.Position(chapter: $0, time: 0) }
@@ -302,6 +328,7 @@ final class PodcastPlayer: ObservableObject {
             if forgettingPosition { positions.remove(id) } else { savePosition() }
         }
         stopAudio()
+        setSleepTimer(minutes: nil)
         playlist = nil
         state = .idle
         chapterIndex = 0
@@ -373,6 +400,27 @@ final class PodcastPlayer: ObservableObject {
         select(timeline.position(atElapsed: elapsed))
     }
 
+    // MARK: Sleep timer
+
+    /// Pauses after `minutes`; nil ends the timer. A new one replaces the last.
+    func setSleepTimer(minutes: Int?) {
+        sleepTimer?.cancel()
+        sleepTimer = nil
+        sleepMinutes = minutes
+        guard let minutes else { return }
+        let wait = sleepTimerWait
+        sleepTimer = Task { [weak self] in
+            guard (try? await wait(.seconds(minutes * 60))) != nil, !Task.isCancelled, let self else { return }
+            sleepTimer = nil
+            sleepMinutes = nil
+            sleepTimerEnds += 1
+            pause()
+            // A call or a voice session that ends later does not start it again.
+            wasPlayingBeforeInterruption = false
+            wasPlayingBeforeVoice = false
+        }
+    }
+
     // MARK: Events
 
     /// A call or Siri took the audio; resumes if iOS says it may.
@@ -415,6 +463,7 @@ final class PodcastPlayer: ObservableObject {
             return
         }
         wasPlayingBeforeVoice = false
+        let timerEnds = sleepTimerEnds
         await withCheckedContinuation { continuation in
             session.activateForPlayback { _ in continuation.resume() }
         }
@@ -423,7 +472,7 @@ final class PodcastPlayer: ObservableObject {
             try? await Task.sleep(for: routeSettleStep)
             waited += routeSettleStep
         }
-        guard !isSuspendedForVoice, playlist != nil else { return }
+        guard !isSuspendedForVoice, playlist != nil, timerEnds == sleepTimerEnds else { return }
         loadedChapter = nil
         play()
     }
@@ -484,6 +533,7 @@ final class PodcastPlayer: ObservableObject {
 
     private func playLoaded(_ start: UUID) {
         audio.currentTime = time
+        audio.rate = rate
         audio.play { [weak self] in
             guard let self, starting == start else { return }
             starting = nil
@@ -565,7 +615,8 @@ final class PodcastPlayer: ObservableObject {
             chapterCount: playlist.items.count,
             duration: timeline.total,
             elapsed: timeline.elapsed(position),
-            isPlaying: state == .playing
+            isPlaying: state == .playing,
+            rate: rate
         ))
     }
 }
@@ -609,7 +660,11 @@ final class SystemPodcastAudio: NSObject, PodcastAudioPlayback, AVAudioPlayerDel
             return done(error)
         }
         made.delegate = self
-        PodcastAudioQueue.run({ made.prepareToPlay() }, done: { [weak self] _ in
+        PodcastAudioQueue.run({
+            // Only before it is prepared; then the speed can change while it plays.
+            made.enableRate = true
+            made.prepareToPlay()
+        }, done: { [weak self] _ in
             // Stopped or replaced meanwhile: this file is not wanted any more.
             guard let self, id == loadID else { return }
             player = made
@@ -639,6 +694,13 @@ final class SystemPodcastAudio: NSObject, PodcastAudioPlayback, AVAudioPlayerDel
         set {
             let player = self.player
             PodcastAudioQueue.run { player?.currentTime = newValue }
+        }
+    }
+
+    var rate = ReadAloudSpeed.normal {
+        didSet {
+            let player = self.player, rate = Float(self.rate)
+            PodcastAudioQueue.run { player?.rate = rate }
         }
     }
 
@@ -748,19 +810,24 @@ final class SystemPodcastNowPlaying: PodcastNowPlayingCenter {
         }
         registerIfNeeded()
         setCommandsEnabled(true)
-        center.nowPlayingInfo = [
+        center.nowPlayingInfo = Self.nowPlayingInfo(info)
+        center.playbackState = info.isPlaying ? .playing : .paused
+    }
+
+    /// The times are the recording's; the rate tells the lock screen how fast they go by.
+    static func nowPlayingInfo(_ info: PodcastNowPlayingInfo) -> [String: Any] {
+        [
             MPMediaItemPropertyTitle: info.title,
             MPMediaItemPropertyArtist: info.chapterTitle,
             MPMediaItemPropertyAlbumTitle: "WukongMind",
             MPMediaItemPropertyPlaybackDuration: info.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: info.elapsed,
-            MPNowPlayingInfoPropertyPlaybackRate: info.isPlaying ? 1.0 : 0.0,
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyPlaybackRate: info.isPlaying ? info.rate : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: info.rate,
             MPNowPlayingInfoPropertyChapterNumber: info.chapter,
             MPNowPlayingInfoPropertyChapterCount: info.chapterCount,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
         ]
-        center.playbackState = info.isPlaying ? .playing : .paused
     }
 
     private func registerIfNeeded() {
@@ -843,6 +910,7 @@ final class SystemPodcastNowPlaying: PodcastNowPlayingCenter {
 final class DisabledPodcastAudio: PodcastAudioPlayback {
     var onFinish: (() -> Void)?
     var currentTime: TimeInterval = 0
+    var rate = ReadAloudSpeed.normal
     private(set) var isPlaying = false
 
     func load(_ url: URL, done: @escaping @MainActor (Error?) -> Void) {
