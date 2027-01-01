@@ -131,15 +131,15 @@ struct AIDrawerModifier: ViewModifier {
 }
 
 extension AppModel {
-    /// The drawer shows on web pages, not on the Forums home or over the tab overview.
+    /// The drawer shows on web pages and on an empty tab with a chat, not on Home otherwise or over the tab overview.
     var isDrawerAvailable: Bool {
-        router.usesDrawer && !browser.showsForumsHome && !router.isTabOverviewPresented
+        router.usesDrawer && (!browser.showsForumsHome || homeHasChat) && !router.isTabOverviewPresented
     }
 
     /// Whether the split layout's AI panel has content to show: always on a web
-    /// page, and over Home once a page or topic has been opened or History is up.
+    /// page or an empty tab with a chat, and over Home once a page or topic has been opened or History is up.
     var isSplitPanelAvailable: Bool {
-        if !browser.showsForumsHome { return true }
+        if !browser.showsForumsHome || homeHasChat { return true }
         if panelRoute != .topic { return true }
         if assistantPageState == .loading, !browser.isLoading { return false }
         return browser.currentURL != nil || currentTopic != nil
@@ -148,11 +148,15 @@ extension AppModel {
     /// The AI view comes forward: in the drawer layout the drawer at medium,
     /// in the split layout the panel. Every entry point goes through here
     /// (the AI button, the hint row, Answer ready, ⌘ shortcuts, hand-offs).
-    /// Not over the Forums home (the AI view is for pages): nothing changes
-    /// there, so no request is left armed. Returns whether it shows.
+    /// Not on Home without a chat: nothing changes there, so no request is
+    /// left armed. Returns whether it shows.
     @discardableResult
     func showAIView() -> Bool {
-        guard !browser.showsForumsHome else { return false }
+        if browser.showsForumsHome {
+            guard homeHasChat else { return false }
+            // Stays open when the conversation is cleared.
+            router.homeChatTabID = tabs.currentTabID
+        }
         if appleIntelligenceStatus == .unavailable(.modelNotReady) {
             refreshAppleIntelligenceStatus()
         }
@@ -162,7 +166,7 @@ extension AppModel {
             } else if router.drawerDetent == .card {
                 router.drawerDetent = .medium
             }
-        } else if !router.splitPanelMode.isVisible(onHome: false) {
+        } else if !router.splitPanelMode.isVisible(onHome: browser.showsForumsHome) {
             router.splitPanelMode = .shown
         }
         return true
@@ -278,7 +282,7 @@ struct AIDrawerCoordinator: ViewModifier {
     @ObservedObject var router: PresentationRouter
     /// What the last Home check saw. `onReceive` replays when `body` rebuilds
     /// its publisher, which must not reset a panel the reader just hid.
-    @State private var lastOnHome: Bool?
+    @State private var lastPlace: AIViewPlace?
 
     init(app: AppModel) {
         self.app = app
@@ -293,6 +297,7 @@ struct AIDrawerCoordinator: ViewModifier {
             .background { ApprovalCardWatcher(app: app, tabs: tabs, router: router) }
             .onChange(of: router.wantsDrawer) { app.syncDrawer() }
             .onChange(of: router.isTabOverviewPresented) { app.syncDrawer() }
+            .onChange(of: router.homeChatTabID) { syncHomeVisibility() }
             .onChange(of: app.isAIViewShown) { app.aiViewVisibilityChanged() }
             // Closed again by the watchdog (a dropped presentation): retry.
             .onChange(of: router.drawerPhase) { app.syncDrawer() }
@@ -318,14 +323,15 @@ struct AIDrawerCoordinator: ViewModifier {
     }
 
     private func syncHomeVisibility() {
-        guard app.browser.showsForumsHome != lastOnHome else { return }
-        lastOnHome = app.browser.showsForumsHome
+        let place = AIViewPlace(app), last = lastPlace
+        guard place != last else { return }
+        lastPlace = place
         // Leaving for Home closes the drawer; leaving Home pops
         // the pages pushed over it. The split panel goes back to
         // collapsed on Home, shown on pages (a hide or show by
         // the reader holds until Home comes or goes).
-        if app.browser.showsForumsHome { router.closeDrawer() }
-        router.splitPanelMode = .auto
+        if place == .home { router.closeDrawer() }
+        router.splitPanelMode = place.panelMode(from: last, mode: router.splitPanelMode)
         app.aiViewVisibilityChanged()
         app.syncDrawer()
     }

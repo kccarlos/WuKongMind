@@ -874,16 +874,17 @@ struct PhoneMorphingBar: View {
         return showsHomeRing || !browser.showsForumsHome ? 2 : 1
     }
 
-    /// Home without a page has no chat: the ring is there only to talk.
+    /// An empty tab nothing was asked in has no chat: the ring is there only to talk.
     private var showsHomeRing: Bool {
-        browser.currentURL != nil || (!voice.isActive && app.ringFace != .chat)
+        browser.currentURL != nil || app.homeHasChat || (!voice.isActive && app.ringFace != .chat)
     }
 
-    /// Opens the chat about the page, from Home over it too. Nil without a page and in the split layout.
+    /// Opens the chat about the page, from Home over it too, or an empty tab's own. Nil without either and in the
+    /// split layout.
     private var openChat: (() -> Void)? {
-        guard !isSplit, browser.currentURL != nil else { return nil }
+        guard !isSplit, browser.currentURL != nil || app.homeHasChat else { return nil }
         return {
-            browser.hideForumsHome()
+            if browser.currentURL != nil { browser.hideForumsHome() }
             actions.openAssistant()
         }
     }
@@ -2283,9 +2284,9 @@ struct ForumMenuButton: View {
             // A palette keeps the menu open after a tap (the page would
             // change behind it, e.g. Back from Home); these are commands.
             .menuActionDismissBehavior(.enabled)
-            if app.router.usesDrawer, browser.currentURL != nil {
+            if app.router.usesDrawer, browser.currentURL != nil || app.homeHasChat {
                 Button {
-                    browser.hideForumsHome()
+                    if browser.currentURL != nil { browser.hideForumsHome() }
                     actions.openAssistant()
                 } label: {
                     Text("Chat", comment: "Browser menu row and the edge that follows the finger: the chat with the Agent")

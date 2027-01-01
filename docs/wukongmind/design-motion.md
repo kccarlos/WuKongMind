@@ -180,7 +180,9 @@ Gemini sends a reply about four times faster than it plays, so `VoiceLevels` kee
 - A new tab has no page, so **Home is its content** (as today), and the bar shows its field (today it hides it). `browser.showsForumsHome` keeps its meaning, "this tab has no page", so the about forty places that read it (drawer, voice, scripts, content blocking) do not change. Home over a page does not set it.
 - **No keyboard by default** on a new tab opened by touch: the sites stay visible and most new tabs are one tap on a tile. ⌘T with a hardware keyboard focuses the field.
 - **Cancel on an empty tab** lowers the keyboard; Home stays, since there is nothing else to show.
-- **No "Ask the Agent" row on an empty tab** in this version: the Agent works on a page, and the bar ring is unavailable there today. Asking the Agent from an empty tab (it would have to open pages by itself) is a design gap for design-unified.md, not something to patch in here.
+- **Asking from the empty tab** (`HomeChat.swift`). On Home the search stays row 1, so Return does what it did; "Ask the Agent" is row 2 for a question, two or more words, or six or more Chinese or Japanese characters, never for an address. The question runs in this tab and the chat opens over Home (the panel on iPad). From then on the tab has a chat: the bar shows the ring, the drawer and the "Answer ready" and "Needs you" rows work as on a page, and a first page, opened by the Agent or from a source, lands in the same tab.
+  - **Home over a page** asks in a new tab, so nothing of the covered page or its chat goes along.
+  - **A run without a page:** the tools that act on the page answer "No page is open in this tab" (`NoPageGate`) until one is. No site counts as the user's own, so the cross-site ask comes for every address the user did not write or `find_site` did not offer.
 
 ### How input is classified
 
@@ -254,7 +256,7 @@ Ordered by felt value per effort. Each is one pull request with its own check. S
 
 **Order with the App Store work.** Tasks 1 to 6 do not touch onboarding's flow and can run beside App Store tasks 2, 4 and 5. Task 7 waits for them, because they decide when "saved" and "verified" really happen. If App Store task 2 or 5 is in flight, task 3 leaves `Onboarding.swift`'s `openSite` to whichever merges second (a three-line change).
 
-**Not planned** (deferred above): the page outline and its API, live rings in Recent, the Agent from an empty tab.
+**Not planned** (deferred above): the page outline and its API, live rings in Recent.
 
 ## 5. Design files to update
 

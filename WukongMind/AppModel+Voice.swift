@@ -345,11 +345,11 @@ extension AppModel: VoiceNavigator {
         }
     }
 
-    /// The chat as the ring's pull opens it: there is one about a page, also from Home over it. False without a
-    /// page and under the tab overview.
+    /// The chat as the ring's pull opens it: there is one about a page, also from Home over it, or an empty
+    /// tab's own. False without either and under the tab overview.
     func openChatForAgent() -> Bool {
-        guard browser.currentURL != nil, !router.isTabOverviewPresented else { return false }
-        browser.hideForumsHome()
+        guard browser.currentURL != nil || homeHasChat, !router.isTabOverviewPresented else { return false }
+        if browser.currentURL != nil { browser.hideForumsHome() }
         return showAIView()
     }
 

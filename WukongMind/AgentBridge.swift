@@ -752,10 +752,12 @@ final class AgentBridge: NSObject, AgentPageDriving {
             world: Self.isolatedWorld,
             timeout: 2
         ) as? [String: Any] {
-            return AgentPageMetadata(
+            let page = AgentPageMetadata(
                 url: (raw["url"] as? String) ?? "",
                 title: BrowseText.pageTitle(raw["title"] as? String)
             )
+            // A web view that never loaded anything says about:blank: that is no page.
+            return page.url == "about:blank" && page.title.isEmpty && webView.url == nil ? .empty : page
         }
         return .empty
     }

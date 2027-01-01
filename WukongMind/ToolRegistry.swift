@@ -721,6 +721,8 @@ struct ToolRegistry: Sendable {
     var cookieRedactionSource: (@Sendable () async -> [KnownCookie])?
     /// What the page did to a call that its output doesn't show (a dialog it opened).
     var pageNote: (@MainActor @Sendable () -> String?)?
+    /// Whether this tab has a page (`NoPageGate`); nil: always.
+    var hasPage: (@MainActor @Sendable () -> Bool)?
     /// Where output over the limit is saved (`results/<task-id>/`). Without a
     /// workspace or a task ID, output is truncated and marked instead.
     var workspace: AgentWorkspace?
@@ -1029,6 +1031,9 @@ struct ToolRegistry: Sendable {
 
         do {
             try validateArguments(arguments, for: toolName)
+            if NoPageGate.tools.contains(toolName), let hasPage, await !hasPage() {
+                throw ToolValidationError(NoPageGate.message)
+            }
             if let yourStep, toolName == YourStep.askTool {
                 return try await handOver(yourStep, arguments: arguments, started: started)
             }

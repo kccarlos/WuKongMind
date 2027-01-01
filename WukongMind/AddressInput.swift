@@ -4,8 +4,8 @@ import Foundation
 /// actions; the first action is what Return runs.
 ///
 /// Motion task 3 unified the three separate resolvers; Motion task 5 adds the
-/// conservative question/instruction rule ("Ask the Agent") when a page is
-/// underneath (`Context.canAskAgent`).
+/// conservative question/instruction rule ("Ask the Agent") in the browser's
+/// address bar (`Context.canAskAgent`); on Home the search stays first.
 enum AddressInput {
     enum ActionKind: Equatable {
         case open
@@ -38,8 +38,10 @@ enum AddressInput {
 
     struct Context {
         var currentSiteURL: String?
-        /// True when a web page is underneath the address overlay (never on an empty tab or onboarding).
+        /// True in the browser's address bar (never in onboarding).
         var canAskAgent: Bool = false
+        /// Home: Return searches as it always did, and the Agent is the second row.
+        var searchesFirst: Bool = false
         var webSearchURL: (String) -> URL?
     }
 
@@ -74,6 +76,12 @@ enum AddressInput {
                 if let webURL = context.webSearchURL(text) {
                     result.append(.webSearch(webURL))
                 }
+                return result
+            }
+
+            if context.canAskAgent, context.searchesFirst {
+                if let webURL = context.webSearchURL(text) { result.append(.webSearch(webURL)) }
+                if couldBeQuestion(text) { result.append(.askAgent(text)) }
                 return result
             }
 
