@@ -251,6 +251,9 @@ struct AgentNavigationOutcome: Equatable, Sendable {
     var failure: String?
     /// Set when the browser intercepted a `.user.js` navigation to open import review.
     var interceptedMessage: String? = nil
+    /// `AgentBridge.documentNumber` of what this load put in the web view, as it ended. Nil when nothing was committed:
+    /// then the previous document is still there.
+    var document: Int? = nil
 }
 
 /// The browser that owns the page: awaitable loads and reloads for the
@@ -1017,10 +1020,12 @@ final class AgentBridge: NSObject, AgentPageDriving {
 
     nonisolated static let maxPageLinks = 40
 
-    func pageLinks() async throws -> [PageLink] {
+    func pageLinks() async throws -> [PageLink] { try await pageLinks(limit: Self.maxPageLinks) }
+
+    func pageLinks(limit: Int) async throws -> [PageLink] {
         try Task.checkCancellation()
         let raw = try await callAsyncJS(
-            script: Self.pageLinksScript, arguments: ["limit": Self.maxPageLinks],
+            script: Self.pageLinksScript, arguments: ["limit": limit],
             world: Self.isolatedWorld, timeout: Self.defaultJSTimeout
         )
         guard let items = raw as? [[String: Any]] else { return [] }
@@ -1031,7 +1036,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
             let text = Self.cleanLinkText((item["text"] as? String) ?? "")
             guard !text.isEmpty, seen.insert(url.absoluteString).inserted else { continue }
             links.append(PageLink(text: text, url: url, host: host, inViewport: (item["inViewport"] as? Bool) ?? false))
-            if links.count >= Self.maxPageLinks { break }
+            if links.count >= limit { break }
         }
         return links
     }

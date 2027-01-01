@@ -141,7 +141,7 @@ protocol AppForeground: AnyObject, Sendable {
 }
 
 @MainActor
-private final class SystemForeground: AppForeground {
+final class SystemForeground: AppForeground {
     static let shared = SystemForeground()
     private(set) var departures = 0
     var isInBackground: Bool { UIApplication.shared.applicationState == .background }

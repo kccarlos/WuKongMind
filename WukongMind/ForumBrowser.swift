@@ -2452,6 +2452,9 @@ final class AgentNavigationWaiter {
     private var continuation: CheckedContinuation<AgentNavigationEnding, Never>?
     private var pending: AgentNavigationEnding?
     var timeoutTask: Task<Void, Never>?
+    /// The number of the document on screen, read at the moment the wait ends.
+    var documentNumber: () -> Int = { 0 }
+    private(set) var document = 0
 
     func install(_ continuation: CheckedContinuation<AgentNavigationEnding, Never>) {
         if let pending {
@@ -2464,6 +2467,7 @@ final class AgentNavigationWaiter {
     func finish(_ ending: AgentNavigationEnding) {
         guard pending == nil else { return }
         pending = ending
+        document = documentNumber()
         timeoutTask?.cancel()
         timeoutTask = nil
         if let continuation {
@@ -2539,6 +2543,8 @@ extension ForumBrowserModel: AgentPageNavigating {
         finishAgentNavigation(.cancelled)
         agentDownloadClaimedAt = nil
         let waiter = AgentNavigationWaiter()
+        let bridge = agentBridge, before = bridge.documentNumber
+        waiter.documentNumber = { bridge.documentNumber }
         agentNavigationWaiter = waiter
         mainDocumentStatus = nil
         let started = ContinuousClock.now
@@ -2571,7 +2577,8 @@ extension ForumBrowserModel: AgentPageNavigating {
             url: allocatedWebView?.url?.absoluteString ?? currentURL?.absoluteString ?? "",
             title: BrowseText.pageTitle(allocatedWebView?.title),
             status: mainDocumentStatus,
-            loadMs: loadMs
+            loadMs: loadMs,
+            document: waiter.document > before ? waiter.document : nil
         )
         switch ending {
         case .finished:
