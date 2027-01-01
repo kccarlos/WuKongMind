@@ -3213,6 +3213,23 @@
         }
       }
     },
+    "Could not be read" : {
+      "comment" : "State of a page of a research: it opened, but the model gave no notes of it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能读取"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取"
+          }
+        }
+      }
+    },
     "Set a passcode on this device to use the app lock." : {
       "comment" : "Settings: app lock footer",
       "localizations" : {

@@ -179,6 +179,7 @@ extension ResearchPage {
         case .notFound: return String(localized: "Page not found", comment: "State of a page of a research that could not be read")
         case .slow: return String(localized: "Took too long", comment: "State of a page of a research that could not be read")
         case .empty: return String(localized: "No text on it", comment: "State of a page of a research that could not be read")
+        case .noAnswer: return String(localized: "Could not be read", comment: "State of a page of a research: it opened, but the model gave no notes of it")
         default: return String(localized: "Could not open", comment: "State of a page of a research that could not be read")
         }
     }

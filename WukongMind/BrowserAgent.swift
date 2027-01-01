@@ -2266,7 +2266,7 @@ final class BrowserAgentSession {
 
     /// A research that ended before its report: its pages and notes are on disk.
     var canContinueResearch: Bool {
-        guard !isRunning, research != nil, ResearchFeature.isOn, runs.last?.research != nil else { return false }
+        guard !isRunning, let research, ResearchFeature.isOn, runs.last?.research != nil, !research.isBusyElsewhere() else { return false }
         switch runState {
         case .stopped, .failed, .stepLimitReached: return true
         case .idle, .running, .completed: return false

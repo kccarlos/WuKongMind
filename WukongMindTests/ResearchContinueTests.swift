@@ -53,6 +53,10 @@ final class ResearchContinueTests: XCTestCase {
         let first = it.session.runs[0].id.uuidString
         XCTAssertFalse(it.pages.isOpen)
         XCTAssertTrue(it.session.canContinueResearch)
+        let elsewhere = it.desk.isBusyElsewhere
+        it.desk.isBusyElsewhere = { true }
+        XCTAssertFalse(it.session.canContinueResearch, "While another tab has one.")
+        it.desk.isBusyElsewhere = elsewhere
 
         it.pages.onVisit = nil
         it.pages.opened = []
@@ -114,6 +118,28 @@ final class ResearchContinueTests: XCTestCase {
         await it.session.retryLastTurnAndWait()
         XCTAssertEqual(it.session.runs.last?.assistantText, "From one page.")
         XCTAssertEqual(it.pages.opened.count, 2, "The search and one page.")
+    }
+
+    func testOfTwoContinuedAtOnceOnlyOneGoesOn() async {
+        it = ResearchApp(rule: .planIsApproval, model: ResearchModel([]))
+        let store = it.app.researchStore, gate = it.app.tabs.tabs[0].confirmations
+        func desk(_ id: String) async -> ResearchDesk {
+            let date = Date(timeIntervalSince1970: 1_800_000_000)
+            await store.save(ResearchRecord(id: id, question: "q", createdAt: date, updatedAt: date, summary: ResearchSummary(pageLimit: 20, tokenLimit: 500_000)))
+            let desk = ResearchDesk(store: store, confirmations: gate, crossSite: { nil }, engine: { .google }, pages: { FakeResearchPages() })
+            desk.begin(ResearchDesk.Turn(id: id + "-next") { _, _ in AgentModelTurnResponse(text: "NOTHING") })
+            return desk
+        }
+        let a = await desk("a"), b = await desk("b")
+        a.isBusyElsewhere = { [weak b] in b?.isGoing == true }
+        b.isBusyElsewhere = { [weak a] in a?.isGoing == true }
+        async let first = a.resume("a")
+        async let second = b.resume("b")
+        let both = await [first, second]
+        XCTAssertEqual(both.count { $0 != nil }, 1)
+        XCTAssertEqual([a, b].count(where: \.isGoing), 1)
+        let left = await store.all().map(\.id).sorted()
+        XCTAssertTrue([["a", "b-next"], ["a-next", "b"]].contains(left), "The other one's notes stay where they are: \(left)")
     }
 
     func testWithoutItsNotesItPlansAnew() async {

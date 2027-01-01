@@ -77,7 +77,9 @@ final class ResearchDesk: ObservableObject {
         self.scrub = scrub
     }
 
-    var isGoing: Bool { phase != .none }
+    var isGoing: Bool { phase != .none || isResuming }
+    /// Holds the place while the notes come from disk.
+    private var isResuming = false
     /// A card of this tab waits for the person.
     var isAsking: Bool { confirmations.current != nil }
 
@@ -152,7 +154,10 @@ final class ResearchDesk: ObservableObject {
     /// Goes on with the research of run `id` in the run that `begin` named: its pages are not opened again. Gives what the
     /// Agent has to know, or nil when the notes are gone; then it has to plan anew.
     func resume(_ id: String) async -> String? {
-        guard let turn, !isBusyElsewhere(), var record = await store.move(id, to: turn.id, earlier: turn.earlier), self.turn?.id == turn.id else { return nil }
+        guard let turn, !isBusyElsewhere() else { return nil }
+        isResuming = true
+        defer { isResuming = false }
+        guard var record = await store.move(id, to: turn.id, earlier: turn.earlier), self.turn?.id == turn.id else { return nil }
         let isSpent = record.summary.tokens + ResearchFeature.reportTokens >= record.summary.tokenLimit
         // The person asks for the report: it gets its tokens, also when all were used.
         record.summary.tokenLimit = max(record.summary.tokenLimit, record.summary.tokens + 2 * ResearchFeature.reportTokens)
@@ -256,10 +261,12 @@ final class ResearchDesk: ObservableObject {
 
     // MARK: research_plan
 
+    private static let busy = ResearchToolError("Another research is going on in another tab. Tell the user to wait for it or stop it. Do not retry.")
+
     func plan(question: String, searches: [String], pages: Int?) async throws -> ToolExecutionOutput {
         guard let turn else { throw ResearchToolError("There is no run to plan for.") }
         guard run == nil else { throw ResearchToolError("This research has its plan already. Go on with \(ResearchTool.read).") }
-        guard !isBusyElsewhere() else { throw ResearchToolError("Another research is going on in another tab. Tell the user to wait for it or stop it. Do not retry.") }
+        guard !isBusyElsewhere() else { throw Self.busy }
         // Nothing may be read before the yes, so the tab limit is found out first.
         let tab = makePages()
         do { try tab.open() } catch { throw ResearchToolError("The research needs a tab of its own. \(error.localizedDescription). Tell the user to close one, and do not retry.") }
@@ -275,6 +282,8 @@ final class ResearchDesk: ObservableObject {
             )
         }
         guard !tab.isGone, self.turn?.id == turn.id else { throw ResearchToolError("The Research tab was closed. Ask the user whether to start again.") }
+        // Two tabs can show their plan at once: the first yes has the place. Nothing waits from here to `phase = .reading`.
+        guard !isBusyElsewhere() else { throw Self.busy }
         started = true
         if searchRule == .planIsApproval, clean { crossSite()?.offer(addresses: plan.searches.compactMap { searchURL($0)?.absoluteString }) }
         let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
