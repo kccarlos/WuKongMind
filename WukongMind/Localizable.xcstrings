@@ -998,6 +998,40 @@
         }
       }
     },
+    "Another tab" : {
+      "comment" : "Row above the browser bar, before what the Agent's run in a tab without a site needs",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一個分頁"
+          }
+        }
+      }
+    },
+    "In another tab, %1$@: %2$@" : {
+      "comment" : "VoiceOver label of the row about an Agent run in another tab: the site, then for example Answer ready",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在另一个标签页，%1$@：%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在另一個分頁，%1$@：%2$@"
+          }
+        }
+      }
+    },
     "Bookmarks, forum topics you read and their saved summaries" : {
       "comment" : "Settings: what Show in Spotlight covers",
       "localizations" : {

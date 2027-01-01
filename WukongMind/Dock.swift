@@ -16,6 +16,10 @@ enum BottomLayer: Equatable {
     case barWithNeedsYou
     /// The bar with an "Answer ready" row.
     case barWithAnswerReady
+    /// The bar with a row for a run that stopped with a problem.
+    case barWithProblem
+    /// The bar with a row about a run in another tab (OtherTabRow.swift).
+    case barWithOtherTab(OtherTabNews)
     /// The bar with the AI drawer's hint row (DrawerHint): first-run tip,
     /// new replies, or AI to set up.
     case barWithHint(DrawerHint.Row)
@@ -32,13 +36,18 @@ enum BottomLayer: Equatable {
         voiceShowing: Bool,
         needsYou: Bool = false,
         answerReady: Bool,
+        problem: Bool = false,
+        otherTab: OtherTabNews? = nil,
         ringTip: Bool = false,
         hint: DrawerHint.Row? = nil
     ) -> BottomLayer {
         if drawerOpen { return .drawer }
         if voiceShowing { return .barWithVoice }
         if needsYou { return .barWithNeedsYou }
+        if let otherTab, otherTab.state == .needsYou { return .barWithOtherTab(otherTab) }
         if answerReady { return .barWithAnswerReady }
+        if problem { return .barWithProblem }
+        if let otherTab { return .barWithOtherTab(otherTab) }
         if ringTip { return .barWithRingTip }
         if let hint { return .barWithHint(hint) }
         return .bar
@@ -49,7 +58,7 @@ enum BottomLayer: Equatable {
     func showsNewRepliesDot(hint: DrawerHint.Row?) -> Bool {
         guard case .checkNew? = hint?.action else { return false }
         switch self {
-        case .barWithAnswerReady, .barWithNeedsYou, .barWithRingTip, .barWithVoice: return true
+        case .barWithAnswerReady, .barWithNeedsYou, .barWithProblem, .barWithOtherTab, .barWithRingTip, .barWithVoice: return true
         case .bar, .barWithHint, .drawer: return false
         }
     }
@@ -125,6 +134,8 @@ extension AppModel {
             voiceShowing: voice.showsLine && (!voice.isResting || readyAnswer == nil),
             needsYou: agent == .needsYou,
             answerReady: agent == .done || (activeResearch == nil && readyAnswer != nil),
+            problem: agent == .failed,
+            otherTab: otherTabNews,
             ringTip: router.ringTipPending && isDrawerAvailable && ringFace == .talk,
             hint: drawerHint
         )
@@ -238,6 +249,17 @@ struct DockLayer: View {
                     }
                     .modifier(DockSurface())
                     .accessibilityIdentifier("dockAnswerReady")
+                case .barWithProblem:
+                    DockAgentRow(symbol: "exclamationmark.triangle.fill", text: AgentRingState.failed.accessibilityValue ?? "") {
+                        app.showAIView()
+                    }
+                    .modifier(DockSurface())
+                    .accessibilityIdentifier("dockProblem")
+                case .barWithOtherTab(let news):
+                    DockAgentRow(symbol: news.symbol, text: news.text, chevron: "chevron.right") { app.openOtherTab(news) }
+                        .modifier(DockSurface())
+                        .accessibilityLabel(news.spoken)
+                        .accessibilityIdentifier("dockOtherTab")
                 case .barWithRingTip:
                     DockRingTip(router: router, barOnTop: app.settings.browserBarPosition.resolved(isSplit: false) == .top)
                         .modifier(DockSurface())
@@ -255,10 +277,11 @@ struct DockLayer: View {
 
 // MARK: - Rows
 
-/// The Agent waits or has answered; the whole row opens it.
+/// The Agent waits, has answered or stopped; the whole row opens it.
 private struct DockAgentRow: View {
     let symbol: String
     let text: String
+    var chevron = "chevron.up"
     let open: () -> Void
 
     var body: some View {
@@ -273,7 +296,7 @@ private struct DockAgentRow: View {
                 Text(verbatim: text)
                     .font(.subheadline.weight(.semibold))
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.up")
+                Image(systemName: chevron)
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
