@@ -30,7 +30,7 @@ struct SavedAnswerView: View {
         run.loop == .research && !run.initialAnswer.isEmpty ? run.initialAnswer : run.answer
     }
 
-    /// What Copy, Share and Listen take: the answer, then the follow-up questions and answers.
+    /// What Listen takes: the answer, then the follow-up questions and answers.
     static func fullText(of run: AgentRun) -> String {
         ([mainAnswer(of: run)] + run.followUps.map(\.content)).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
@@ -39,7 +39,10 @@ struct SavedAnswerView: View {
     /// from its answers and the topics it read, as its old panel did.
     static func sources(of run: AgentRun, sessions: [String: TopicSession], parse: AgentSources.Parse) -> [AgentSources.Source] {
         switch run.loop {
-        case .agent: run.sources.compactMap(\.source)
+        // An ordinary page's answer saved before its links were kept has none: take them from its text.
+        case .agent: run.sources.isEmpty
+            ? AgentSources.extract(from: mainAnswer(of: run), visits: [], parse: parse)
+            : run.sources.compactMap(\.source)
         case .research: AgentSources.extract(from: mainAnswer(of: run), run: run, sessions: sessions, parse: parse)
         }
     }
@@ -74,7 +77,7 @@ struct SavedAnswerView: View {
                 .accessibilityIdentifier("savedAnswerBack")
                 Spacer(minLength: 0)
                 let text = Self.fullText(of: run)
-                if let app, !text.isEmpty { SavedAnswerActions(app: app, run: run, text: text) }
+                if let app, !text.isEmpty { SavedAnswerActions(app: app, run: run, text: text, sharedText: text + AgentSources.list(of: sources)) }
             }
             .padding(.horizontal, 12)
 

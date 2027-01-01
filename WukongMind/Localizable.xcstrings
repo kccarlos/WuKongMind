@@ -19926,6 +19926,23 @@
         }
       }
     },
+    "Opens the page in the browser" : {
+      "comment" : "Accessibility hint of an answer's source that is an ordinary web page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在浏览器中打开该网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在瀏覽器中打開該網頁"
+          }
+        }
+      }
+    },
     "Opens the topic in the browser" : {
       "localizations" : {
         "zh-Hans" : {

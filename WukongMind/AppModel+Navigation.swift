@@ -752,6 +752,7 @@ extension AppModel {
     /// current list, at that source, so the cards and Next follow them.
     func followSources(_ sources: [AgentSources.Source], selecting source: AgentSources.Source, siteURL: String) {
         let items = sourceItems(sources, siteURL: siteURL)
+        guard !items.isEmpty else { return } // ordinary pages make no cards: the list on screen stays
         let parse = linkParser(siteURL: siteURL)
         let topicID = source.topicID ?? parse(source.url)?.topicID
         let index = items.firstIndex { $0.topicID == topicID && $0.postNumber == source.postNumber }

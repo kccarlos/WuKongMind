@@ -41,4 +41,14 @@ final class AnswerActionsUITests: DCUITestCase {
         app.buttons["Share"].tap()
         XCTAssertTrue(waitOrDump(app.otherElements["ActivityListView"], timeout: 20, in: app), "No share sheet.")
     }
+
+    func testAnOrdinaryPagesAnswerListsItsSourcesAndOpensOne() throws {
+        let app = launch(["-dc-sample", "-dc-open-saved-answer", "page"])
+        XCTAssertTrue(waitOrDump(any(app, "savedAnswerView"), timeout: 20, in: app), "The saved answer did not open.")
+        let second = app.buttons["Source 2: City budget 2027"]
+        XCTAssertTrue(reveal(second, in: app), "The cited page is not listed.")
+        XCTAssertTrue(app.buttons["Source 1: Harbour timetable"].exists)
+        second.tap()
+        XCTAssertTrue(waitForGone(any(app, "savedAnswerView"), timeout: 10), "History stayed open.")
+    }
 }

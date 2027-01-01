@@ -148,6 +148,8 @@ final class AgentAnswerHistoryTests: XCTestCase {
         // A page-change turn, no sources, a short answer: nothing.
         let before = app.agentRuns.count
         XCTAssertNil(app.saveAgentAnswer(answer("Done, the page is dark now.")))
+        // A link of an ordinary page does not change that, though it would be the saved answer's source.
+        XCTAssertNil(app.saveAgentAnswer(answer("Opened [the plan](https://ferry.invalid/plan).")))
         XCTAssertNil(app.saveAgentAnswer(answer(String(repeating: "x", count: 199))))
         XCTAssertNil(app.saveAgentAnswer(answer("   ")))
         XCTAssertEqual(app.agentRuns.count, before)

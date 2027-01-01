@@ -38,7 +38,10 @@ struct AnswerTranslateButton: View {
 struct SavedAnswerActions: View {
     let app: AppModel
     let run: AgentRun
+    /// What Listen reads.
     let text: String
+    /// What Copy and Share take: the text and its list of sources.
+    let sharedText: String
     @State private var shareAnchor = ExportShareAnchor()
     @State private var isPreparingShare = false
 
@@ -47,7 +50,7 @@ struct SavedAnswerActions: View {
             AnswerListenButton(app: app, id: run.id, question: run.goal, answer: text)
             Menu {
                 Button {
-                    UIPasteboard.general.string = text
+                    UIPasteboard.general.string = sharedText
                     DCHaptics.success()
                 } label: {
                     Label(String(localized: "Copy", comment: "Button to copy an AI answer"), systemImage: "doc.on.doc")
@@ -77,7 +80,7 @@ struct SavedAnswerActions: View {
         isPreparingShare = true
         Task {
             do {
-                shareAnchor.present(try await Self.delivery(of: text))
+                shareAnchor.present(try await Self.delivery(of: sharedText))
             } catch {
                 app.presentError(error.localizedDescription)
             }

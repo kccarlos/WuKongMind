@@ -538,8 +538,8 @@ extension AppModel {
         let pageAnswer = savedAnswer(
             "https://news.example.com",
             goal: "Summarize the story about the new ferry line",
-            answer: "The article reports that a new ferry line opens next spring, linking the harbour district with the airport in 18 minutes. Tickets start at 4 euros, and the city expects about 2,000 riders a day. Critics in the comments worry about noise near the old pier.",
-            sources: [],
+            answer: "The article reports that a new ferry line opens next spring, linking the harbour district with the airport in 18 minutes ([Harbour timetable](https://ferry.example.com/timetable)). Tickets start at 4 euros ([City budget 2027](https://city.example.com/budget)), and the city expects about 2,000 riders a day. Critics in the comments worry about noise near the old pier.",
+            sources: [], // saved before the links of such answers were kept
             minutes: 200
         )
 
@@ -764,8 +764,12 @@ extension AppModel {
         }
         if AssistantDebug.has("-dc-open-history") { panelRoute = .history }
         if AssistantDebug.has("-dc-open-saved-answer") {
-            // `-dc-open-saved-answer research`: the old Research run instead.
-            savedAnswerRunID = AssistantDebug.value("-dc-open-saved-answer") == "research" ? currentRun.id : fanless.id
+            // `-dc-open-saved-answer research`: the old Research run instead; `page`: the ordinary page's answer.
+            savedAnswerRunID = switch AssistantDebug.value("-dc-open-saved-answer") {
+            case "research": currentRun.id
+            case "page": pageAnswer.id
+            default: fanless.id
+            }
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(1))
                 self.openPanelRoute(.history)
