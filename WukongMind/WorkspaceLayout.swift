@@ -199,6 +199,8 @@ enum WorkspaceCommand: String {
     case focusAddress, reload, back, forward, forumsHome, settings, history
     case addBookmark
     case newTab, closeTab, reopenTab, nextTab, previousTab
+    case tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9
+    case zoomIn, zoomOut, actualSize
     case togglePanel, nextResult, previousResult
 }
 

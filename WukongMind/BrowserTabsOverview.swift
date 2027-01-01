@@ -1668,6 +1668,7 @@ struct TabKeyCommandResponder: UIViewRepresentable {
 
             rootVC.addKeyCommand(nextTab)
             rootVC.addKeyCommand(prevTab)
+            TabKeyCommands.make().forEach(rootVC.addKeyCommand)
         }
     }
 }

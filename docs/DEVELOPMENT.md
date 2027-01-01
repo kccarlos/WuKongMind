@@ -510,6 +510,7 @@ phone, then takes the lock, and holds it only for device time:
 
 Defined in `WorkspaceCommands` (`WorkspaceLayout.swift`); UI tests send them with `app.typeKey`.
 New Tab ⌘T · Close Tab ⌘W · Reopen Closed Tab ⇧⌘T · Open Location ⌘L · Reload ⌘R · Back ⌘[ · Forward ⌘] · Next / Previous Tab ⌃Tab / ⌃⇧Tab ·
+Tab 1 to 8 ⌘1 to ⌘8 · Last Tab ⌘9 · Zoom In ⌘+ or ⌘= · Zoom Out ⌘- · Actual Size ⌘0 (these in `TabKeys.swift`) ·
 Home ⇧⌘H · Settings ⌘, · History ⇧⌘Y · Show or Hide AI Panel ⌥⌘0 · Next / Previous Result ⌘J / ⌘K.
 
 ## DEBUG launch arguments
