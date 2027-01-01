@@ -2816,6 +2816,8 @@ actor BrowserAgentDemoClient: AgentModelClient {
         case spaOpOnly = "spa-op-only"
         case forumSample = "forum-sample"
         case running
+        /// The model never answers: a run that goes on without a page.
+        case waiting
         case stepLimit = "step-limit"
         case error
         case screenshot
@@ -2887,6 +2889,10 @@ actor BrowserAgentDemoClient: AgentModelClient {
                 stopReason: "tool_use",
                 usage: AgentTokenUsage(inputTokens: 420, outputTokens: 65)
             )
+
+        case .waiting:
+            try await Task.sleep(for: .seconds(86_400))
+            throw CancellationError()
 
         case .running:
             if turn == 1 {

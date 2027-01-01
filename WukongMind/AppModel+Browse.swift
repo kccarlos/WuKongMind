@@ -403,7 +403,7 @@ extension AppModel {
                     tab1.browser.ignoresNavigationFailures = true
                     tab1.browser.load(customOpenURL)
                 }
-                tab1.agentSession.configureDebugModelClient(BrowserAgentDemoClient(mode: .running))
+                tab1.agentSession.configureDebugModelClient(BrowserAgentDemoClient(mode: .waiting))
                 tab1.agentSession.send("Summarize this page")
                 for index in 2...3 {
                     if let bgTab = tabs.openTab(inFront: false) {
@@ -413,7 +413,7 @@ extension AppModel {
                             bgTab.browser.ignoresNavigationFailures = true
                             bgTab.browser.load(customOpenURL)
                         }
-                        bgTab.agentSession.configureDebugModelClient(BrowserAgentDemoClient(mode: .running))
+                        bgTab.agentSession.configureDebugModelClient(BrowserAgentDemoClient(mode: .waiting))
                         bgTab.agentSession.send("Inspect tab \(index)")
                     }
                 }
