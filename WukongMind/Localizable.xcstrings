@@ -2345,6 +2345,40 @@
         }
       }
     },
+    "New Question" : {
+      "comment" : "Shortcuts action: the Agent in an empty tab with the keyboard in its box",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新問題"
+          }
+        }
+      }
+    },
+    "New Search" : {
+      "comment" : "Shortcuts action: an empty tab with the keyboard in the address bar",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新搜索"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新搜尋"
+          }
+        }
+      }
+    },
     "Open Link" : {
       "comment" : "Shortcuts action and Siri shortcut",
       "localizations" : {
@@ -2392,6 +2426,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 WukongMind 的新分頁中打開網頁。"
+          }
+        }
+      }
+    },
+    "Opens an empty tab in WukongMind, ready for search words or an address." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 WukongMind 中打开一个空标签页，可直接输入搜索词或地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 WukongMind 中打開一個空白分頁，可直接輸入搜尋詞或網址。"
+          }
+        }
+      }
+    },
+    "Opens the Agent in an empty tab in WukongMind, ready for your question." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 WukongMind 的空标签页中打开代理，可直接输入问题。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 WukongMind 的空白分頁中打開代理，可直接輸入問題。"
           }
         }
       }

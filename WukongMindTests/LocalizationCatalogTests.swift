@@ -13,7 +13,8 @@ final class LocalizationCatalogTests: XCTestCase {
         "WukongMind/InfoPlist.xcstrings",
         "WukongMind/AppShortcuts.xcstrings",
         "WukongMindShare/Localizable.xcstrings",
-        "WukongMindShare/InfoPlist.xcstrings"
+        "WukongMindShare/InfoPlist.xcstrings",
+        "WukongMindWidgets/Localizable.xcstrings"
     ]
 
     /// The repository root, from this file's compile-time path.

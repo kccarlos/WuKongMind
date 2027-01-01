@@ -51,7 +51,7 @@ DEBUG_SYMBOLS='AssistantDebug|OnboardingDebug|swizzleWebKitScreenTime|disableWeb
 # Every "-dc-..." and "-ui-test-..." literal in the app and extension sources.
 DEBUG_ARGS=()
 while IFS= read -r arg; do DEBUG_ARGS+=("$arg"); done < <(
-  grep -rhoE '"-(dc|ui-test)-[A-Za-z0-9-]*"' "$ROOT/WukongMind" "$ROOT/WukongMindShare" --include='*.swift' | tr -d '"' | sort -u
+  grep -rhoE '"-(dc|ui-test)-[A-Za-z0-9-]*"' "$ROOT/WukongMind" "$ROOT/WukongMindShare" "$ROOT/WukongMindWidgets" --include='*.swift' | tr -d '"' | sort -u
 )
 
 fail=0

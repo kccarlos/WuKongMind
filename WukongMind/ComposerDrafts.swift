@@ -38,6 +38,8 @@ enum ComposerSendOutcome {
 @MainActor
 final class ComposerDrafts: ObservableObject {
     @Published var goal = ""
+    /// The next composer on screen takes the keyboard (New Question); it puts this back.
+    @Published var wantsFocus = false
     /// The draft of a footer that left the screen (History is open), for the next one.
     var parked = ""
     /// Set by the footer while it is on screen. Not published.

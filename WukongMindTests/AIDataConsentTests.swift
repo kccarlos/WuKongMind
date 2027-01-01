@@ -246,6 +246,7 @@ final class AIDataConsentTests: XCTestCase {
     func testAnOlderVoiceConsentAsksAgainAndNothingIsSentAfterDontAllow() async {
         let app = makeApp()
         app.settings.hasCompletedOnboarding = true
+        app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
         select(app, .gemini, model: "gemini-test", key: "voice-key")
         app.settings.voiceEnabled = true
         app.settings.voiceConsent = ["aistudio": Date(timeIntervalSince1970: 1_790_000_000)]
