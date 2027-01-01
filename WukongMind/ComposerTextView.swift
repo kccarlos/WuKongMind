@@ -15,6 +15,8 @@ final class ComposerDraft: ObservableObject {
     private(set) var dictationBase: String?
     /// Something other than dictation changed the box while dictation owned it.
     var onDictationOverridden: () -> Void = {}
+    /// An "@" was typed where a word starts; its place in the text.
+    var onAtSign: (Int) -> Void = { _ in }
     private var view: ComposerUITextView?
     /// The text while there is no view.
     private var unmounted = ""
@@ -35,6 +37,13 @@ final class ComposerDraft: ObservableObject {
         overrideDictation()
         view?.textChanged()
         refresh()
+    }
+
+    /// Takes out the "@" at `place`, if it is still there.
+    func removeAtSign(at place: Int) {
+        let text = self.text as NSString
+        guard place < text.length, ["@", "＠"].contains(text.substring(with: NSRange(location: place, length: 1))) else { return }
+        set(text.replacingCharacters(in: NSRange(location: place, length: 1), with: ""))
     }
 
     func beginDictation() { dictationBase = text }
@@ -199,11 +208,21 @@ struct ComposerTextView: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ComposerTextView
 
+        private var typedAtSign: Int?
+
         init(_ parent: ComposerTextView) { self.parent = parent }
+
+        /// "@" at the start, or after a space or a Chinese character; inside an address ("me@example.org") it is only a letter.
+        static func startsMention(_ text: NSString, at place: Int) -> Bool {
+            guard place > 0 else { return true }
+            guard place <= text.length, let before = UnicodeScalar(text.character(at: place - 1)) else { return false }
+            return !before.isASCII || CharacterSet.whitespacesAndNewlines.contains(before)
+        }
 
         /// Return sends, also while a run is going. A pasted new line is a new line;
         /// with marked text Return belongs to the input method.
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            typedAtSign = (text == "@" || text == "＠") && Self.startsMention(textView.textStorage.mutableString, at: range.location) ? range.location : nil
             guard text == "\n", textView.markedTextRange == nil else { return true }
             if parent.draft.hasText { parent.onSend() }
             return false
@@ -211,6 +230,10 @@ struct ComposerTextView: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             parent.draft.userEdited()
+            if let place = typedAtSign {
+                typedAtSign = nil
+                parent.draft.onAtSign(place)
+            }
         }
 
         func textViewDidBeginEditing(_ textView: UITextView) {

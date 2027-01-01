@@ -2920,6 +2920,23 @@
         }
       }
     },
+    "Add tabs" : {
+      "comment" : "VoiceOver: the plus button in the composer, which puts open tabs into the question",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入分頁"
+          }
+        }
+      }
+    },
     "Add to this request…" : {
       "comment" : "Composer placeholder while the Agent works; what is sent reaches it before its next step",
       "localizations" : {
@@ -4902,6 +4919,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "問網站"
+          }
+        }
+      }
+    },
+    "Ask About Tabs" : {
+      "comment" : "Title of the list of open tabs to put into one question",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "就标签页提问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "就分頁提問"
           }
         }
       }
@@ -8256,6 +8290,23 @@
         }
       }
     },
+    "No other pages are open." : {
+      "comment" : "In the list of tabs for a question when there is nothing to add",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有打开其他网页。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有打開其他網頁。"
+          }
+        }
+      }
+    },
     "No result" : {
       "comment" : "Developer mode: a tool call of the voice model whose result never went back",
       "localizations" : {
@@ -8629,6 +8680,23 @@
         }
       }
     },
+    "Other tabs" : {
+      "comment" : "Header in the list of tabs for a question",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他分頁"
+          }
+        }
+      }
+    },
     "Opens a tab with this answer in the chat" : {
       "comment" : "Accessibility hint of Continue on a saved answer",
       "localizations" : {
@@ -8776,6 +8844,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 的提醒"
+          }
+        }
+      }
+    },
+    "Remove %@ from the question" : {
+      "comment" : "VoiceOver: a picked tab over the composer; a tap takes it out",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从问题中移除 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從問題中移除 %@"
           }
         }
       }
@@ -9674,6 +9759,23 @@
         }
       }
     },
+    "This tab" : {
+      "comment" : "Header in the list of tabs for a question: the tab in front, which is always part of it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前分頁"
+          }
+        }
+      }
+    },
     "Title" : {
       "comment" : "Field: a bookmark's title",
       "localizations" : {
@@ -9891,6 +9993,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "哪裡不對"
+          }
+        }
+      }
+    },
+    "With %@" : {
+      "comment" : "Under a sent question: the titles of the other tabs it was about",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时包括 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同時包括 %@"
+          }
+        }
+      }
+    },
+    "You can add up to %lld tabs. The Agent reads them after you send your question." : {
+      "comment" : "Under the list of tabs for a question",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多可添加 %lld 个标签页。发送问题后，Agent 才会读取它们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多可加入 %lld 個分頁。傳送問題後，Agent 才會讀取它們。"
           }
         }
       }

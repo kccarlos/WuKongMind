@@ -1402,14 +1402,8 @@ private struct TabCardSiteBadge: View {
             }
             .frame(width: 16, height: 16)
             .accessibilityHidden(true)
-        } else if let siteURL = tab.browser.pageContext.siteURL,
-                  let forum = app.forum(for: siteURL) {
-            ForumIcon(forum: forum, size: 16)
         } else {
-            let host = BrowserAddress.host(tab.url)
-            let origin = tab.url.flatMap { AppModel.origin(ofPage: $0.absoluteString) } ?? host
-            let displayName = host.isEmpty ? tab.title : host
-            ForumIcon(siteURL: origin.isEmpty ? tab.id : origin, name: displayName, iconURL: nil, size: 16)
+            TabSiteIcon(app: app, tab: tab, size: 16)
         }
     }
 }

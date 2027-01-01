@@ -256,6 +256,10 @@ extension AppModel {
                 _ = await firstTab.captureSnapshotIfAvailable()
             }
         }
+        // Each opens one more tab, behind the front one.
+        for index in arguments.indices where arguments[index] == "-dc-open-also" && index + 1 < arguments.count {
+            if let url = URL(string: arguments[index + 1]) { _ = tabs.openTab(url: url, inFront: false) }
+        }
         if let index = arguments.firstIndex(of: "-dc-seed-open-tabs"),
            index + 1 < arguments.count,
            let targetCount = Int(arguments[index + 1]),

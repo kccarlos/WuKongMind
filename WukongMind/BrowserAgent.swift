@@ -954,6 +954,8 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     var continuedFrom: ContinuedAnswer?
     /// The opening of the page passage the question was about.
     var quote: String? = nil
+    /// Titles of the other tabs the user picked for the question.
+    var pickedTabs: [String]? = nil
 
     init(
         id: UUID, prompt: String, toolCalls: [BrowserAgentToolCallRow], assistantText: String,
@@ -1898,18 +1900,21 @@ final class BrowserAgentSession {
         displayPrompt: String? = nil,
         origin: AgentRunOrigin = .typed,
         repairTarget: ScriptRepairTarget? = nil,
-        quote: PageQuote? = nil
+        quote: PageQuote? = nil,
+        pickedTabs: PickedTabs? = nil
     ) {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isRunning else { return }
+        let blocks = [pickedTabs?.block, quote?.block, attachedBlock].compactMap { $0 }
         startTurn(
             userPrompt: trimmed,
             displayPrompt: displayPrompt,
             appendUserMessage: true,
-            modelPrompt: Self.modelPrompt(trimmed, context: context, attachedBlock: quote?.block ?? attachedBlock),
+            modelPrompt: Self.modelPrompt(trimmed, context: context, attachedBlock: blocks.isEmpty ? nil : blocks.joined(separator: "\n\n")),
             origin: origin,
             repairTarget: repairTarget,
-            quote: quote
+            quote: quote,
+            pickedTabs: pickedTabs
         )
     }
 
@@ -2324,7 +2329,8 @@ final class BrowserAgentSession {
         origin: AgentRunOrigin = .typed,
         repairTarget: ScriptRepairTarget? = nil,
         resumption: RunResumption? = nil,
-        quote: PageQuote? = nil
+        quote: PageQuote? = nil,
+        pickedTabs: PickedTabs? = nil
     ) {
         guard checkRunStartGate() else { return }
         takeOverConversation()
@@ -2390,6 +2396,7 @@ final class BrowserAgentSession {
         runRecord.repairTarget = repairTarget
         runRecord.resumption = resumption
         runRecord.quote = quote?.excerpt
+        runRecord.pickedTabs = pickedTabs?.titles
         runs.append(runRecord)
         onRunStateChanged?(true)
         onConversationChanged?()
@@ -2451,6 +2458,7 @@ final class BrowserAgentSession {
             let crossSite = (appendUserMessage ? nil : self.crossSite)
                 ?? AgentRunCrossSiteState(prompt: question, pageURL: pageMeta.url, readEverything: !appendUserMessage)
             if let quote { crossSite.noteRead(quote.sourceURLs) }
+            if let pickedTabs { crossSite.noteRead(pickedTabs.sourceURLs) }
             self.crossSite = crossSite
 
             let matchingScripts = runtime.allScripts.filter {

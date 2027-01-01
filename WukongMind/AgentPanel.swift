@@ -656,6 +656,20 @@ private struct AgentRunSectionView: View, Equatable {
                         .accessibilityIdentifier("agentUserQuote")
                 }
                 UserPromptBubble(text: run.prompt)
+                if let titles = run.pickedTabs, !titles.isEmpty {
+                    Label {
+                        Text("With \(titles.joined(separator: " · "))", comment: "Under a sent question: the titles of the other tabs it was about")
+                            .lineLimit(2)
+                    } icon: {
+                        Image(systemName: "square.on.square")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(DCTheme.inkMuted)
+                    .padding(.leading, 44)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("agentUserTabs")
+                }
             }
 
             if !run.toolCalls.isEmpty || run.state.isRunning {
