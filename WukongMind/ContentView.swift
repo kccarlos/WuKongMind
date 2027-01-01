@@ -246,6 +246,10 @@ struct ContentView: View {
                 app.dismissTabOverview(reduceMotion: reduceMotion)
             }
             _ = app.switchPreviousTab()
+        case .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .tab9:
+            if let id = command.tabNumber.flatMap(app.tabs.tabID) { app.switchToTabFromUI(id: id, reduceMotion: reduceMotion) }
+        case .zoomIn, .zoomOut, .actualSize:
+            app.stepPageZoom(command, in: browser)
         case .reload:
             if browser.currentURL != nil { browser.reload() }
         case .addBookmark:
