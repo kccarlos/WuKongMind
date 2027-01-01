@@ -80,6 +80,12 @@ final class PageActionNavigationTests: XCTestCase {
             <a href="/none">No content</a>
             <a href="/file">Download</a>
             <button onclick="window.open('/next'); location.href = '/next'">Window and page</button>
+            <script>
+            document.modelContext?.registerTool({ name: "leave", execute: async () => {
+              document.querySelector("a").click();
+              await new Promise(() => {});
+            } });
+            </script>
             """
         }
     }
@@ -191,5 +197,87 @@ final class PageActionNavigationTests: XCTestCase {
         let reply = try await click("Push state", in: browser)
         XCTAssertTrue(reply.content.contains("dispatched: yes") && reply.url?.hasSuffix("/pushed") == true, reply.content)
         XCTAssertEqual(server.requests(for: "/next"), 1)
+    }
+
+    // MARK: Scripts, waits and page tools
+
+    private func open(_ text: String) -> String {
+        "[...document.querySelectorAll('a, button')].find(e => e.textContent === '\(text)').click();"
+    }
+
+    /// The script waits for something on a page that is gone: it gets no answer from there, and is not sent to the next page.
+    func testAScriptThatOpensAPageEndsWithIt() async throws {
+        for (name, world) in [("Plain link", AgentExecutionEnvironment.isolated), ("Plain link", .page), ("Other origin", .isolated), ("Submit form", .isolated)] {
+            let browser = try await openStart()
+            let before = server.requests(for: "/next")
+            let result = try await browser.agentBridge.runAgentJS(code: "\(open(name)) await new Promise(() => {});", environment: world, timeout: 60)
+            XCTAssertTrue(result.pageReplaced, "\(name), \(world): \(result)")
+            XCTAssertNil(result.error, "\(name), \(world)")
+            XCTAssertEqual(browser.webView.url?.path, "/next", "\(name), \(world)")
+            XCTAssertFalse(browser.webView.isLoading, "\(name), \(world): the new page is ready to be read")
+            XCTAssertEqual(server.requests(for: "/next"), before + 1, "\(name), \(world): run once")
+            XCTAssertTrue(browser.agentBridge.pageCalls.isEmpty)
+        }
+    }
+
+    func testTheModelIsToldThatTheResultIsLost() async throws {
+        let browser = try await openStart()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("PageActionNavigation-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let registry = ToolRegistry.m3(context: AgentToolContext(
+            bridge: browser.agentBridge, workspace: nil, scriptStore: ScriptStore(directoryURL: folder),
+            settings: AgentToolSettings(confirmBeforeWrites: false)
+        ))
+        let result = try await registry.dispatch(toolName: "run_js", arguments: [
+            "code": .string("\(open("Plain link")) await new Promise(() => {});"), "timeout": .int(60)
+        ])
+        XCTAssertFalse(result.isError)
+        XCTAssertTrue(result.modelContent.hasPrefix("\(ToolNote.label) \(ToolNote.pageReplaced.text)"), result.modelContent)
+    }
+
+    /// Here the document stays, or the script is over before the page is: its own value counts.
+    func testAScriptKeepsItsValueWhileItsPageStays() async throws {
+        for (name, world) in [("Push state", AgentExecutionEnvironment.isolated), ("No content", .page), ("Cancelled load", .isolated)] {
+            let browser = try await openStart()
+            let result = try await browser.agentBridge.runAgentJS(
+                code: "\(open(name)) await new Promise(r => setTimeout(r, 300)); return document.title;", environment: world, timeout: 60
+            )
+            XCTAssertEqual(result.valueJSON, "\"Start\"", "\(name): \(result)")
+        }
+        let browser = try await openStart()
+        let call = Task { try await browser.agentBridge.runAgentJS(code: "await new Promise(r => setTimeout(r, 300)); return 1;", timeout: 60) }
+        while browser.agentBridge.pageCalls.isEmpty { await Task.yield() }
+        browser.agentBridge.documentCommitted()
+        let result = try await call.value
+        XCTAssertEqual(result.valueJSON, "1", "a call sent into the new document goes on")
+    }
+
+    /// A wait only looks, so it goes on in the page that came.
+    func testWaitForGoesOnInTheNextPage() async throws {
+        let browser = try await openStart()
+        let wait = Task { try await browser.agentBridge.waitFor(selector: "h1", milliseconds: 20_000) }
+        // The page runs its calls in the order they were sent: the wait is there before the link opens.
+        while browser.agentBridge.pageCalls.isEmpty { await Task.yield() }
+        _ = try await browser.agentBridge.runJS(code: "setTimeout(() => { \(open("Plain link")) }, 0);")
+        let result = try await wait.value
+        XCTAssertTrue(result.matched)
+        XCTAssertEqual(browser.webView.url?.path, "/next")
+    }
+
+    func testAPageToolThatOpensAPageEndsWithIt() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("PageActionNavigation-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let browser = try await openStart()
+        let tools = PageToolBridge(webView: browser.webView)
+        let scripts = ScriptWebController(
+            webView: browser.webView, store: ScriptStore(directoryURL: folder), agentBridge: browser.agentBridge, pageToolBridge: tools
+        )
+        try await load("/start", in: browser)
+        let before = server.requests(for: "/next")
+        let outcome = await tools.callSiteTool(name: "leave")
+        guard case .failure(let failure) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(failure.code, .pageReplaced, failure.message)
+        XCTAssertEqual(server.requests(for: "/next"), before + 1, "run once")
+        withExtendedLifetime(scripts) {}
     }
 }

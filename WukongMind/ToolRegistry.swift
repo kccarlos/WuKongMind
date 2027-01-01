@@ -476,6 +476,10 @@ struct ToolNote: Codable, Equatable, Sendable {
     static let slotBroken = ToolNote("The saved reading tool for this site no longer works. Repair it before answering: "
         + "fix its script with `script_update` using the script below, and don't save a second reader.")
 
+    /// `run_js` while the page it ran in was replaced.
+    static let pageReplaced = ToolNote("Another page took the place of this one while the script ran, so the script's "
+        + "result is lost. What it did before that is done, and it was not run again. Read the page before you act.")
+
     /// `run_js` in the page world failed on the page's Content Security Policy.
     static let pageWorldCSP = ToolNote("The page's Content Security Policy restricts eval or cross-origin requests "
         + "in the 'page' world; retry with environment: 'isolated' unless you specifically need page JS globals.")
@@ -1442,6 +1446,14 @@ extension ToolRegistry {
                 let result = (workspace == nil && tabsContext == nil && cookieRedactionSource == nil)
                     ? try await bridge.runJS(code: code, environment: env, timeout: timeout)
                     : try await bridge.runAgentJS(code: code, environment: env, timeout: timeout)
+                if result.pageReplaced {
+                    let opened = result.openedTabs.map(\.id).joined(separator: ", ")
+                    return ToolExecutionOutput(
+                        content: opened.isEmpty ? "No result." : "No result.\n\nOpened background tab: \(opened)",
+                        summary: "The page was replaced", notes: [.pageReplaced], openedTabID: result.openedTabs.last?.id,
+                        touchedURLs: result.openedTabs.map(\.url).filter { !$0.isEmpty }
+                    )
+                }
                 if let errorMessage = result.error {
                     var sections = ["Error: \(errorMessage)"]
                     if !result.consoleOutput.isEmpty {
@@ -3345,11 +3357,12 @@ extension ToolRegistry {
     private static func settleWebViewAfterCandidate(bridge: AgentPageDriving, milliseconds: Int) async {
         let clampedMs = max(1, milliseconds)
         let timeoutSec = max(2.0, Double(clampedMs) / 1000.0 + 2.0)
+        // No value: the page did not answer, or another one took its place.
         if (try? await bridge.runJS(
             code: "await new Promise(r => setTimeout(r, \(clampedMs))); return true;",
             environment: .isolated,
             timeout: timeoutSec
-        )) == nil {
+        ))?.valueJSON == nil {
             try? await Task.sleep(for: .milliseconds(clampedMs))
         }
     }
