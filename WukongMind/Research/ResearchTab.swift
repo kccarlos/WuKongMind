@@ -3,9 +3,11 @@ import Foundation
 /// Why a page of a research could not be read. Kept by its raw value in `ResearchPage.problem`.
 enum ResearchProblem: String, Sendable {
     case signIn, refused, notFound, serverError, slow, noConnection, empty, wall, movedOn, notAPage
+    /// The page opened, but the model gave no notes of it.
+    case noAnswer
 
     /// Worth a second try when it is asked for again.
-    var mayPass: Bool { self == .slow || self == .noConnection || self == .movedOn }
+    var mayPass: Bool { [.slow, .noConnection, .movedOn, .noAnswer].contains(self) }
 }
 
 /// What one page showed.
