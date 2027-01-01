@@ -1937,6 +1937,9 @@ final class BrowserAgentSession {
         return returnedText
     }
 
+    /// A question that could not be sent waits for this tab's box, next to what the person typed there.
+    func keepInBox(_ text: String) { giveBack([text]) }
+
     private func giveBack(_ texts: [String]) {
         guard !texts.isEmpty else { return }
         returnedText = ComposerDrafts.joined(returnedText, texts.joined(separator: "\n"))

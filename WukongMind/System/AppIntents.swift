@@ -225,6 +225,24 @@ struct TopicEntityQuery: EntityStringQuery {
 struct WukongMindShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
+            intent: AskAgentIntent(),
+            phrases: [
+                "Ask the Agent in \(.applicationName)",
+                "Ask \(.applicationName) a question"
+            ],
+            shortTitle: "Ask the Agent",
+            systemImageName: "sparkles"
+        )
+        AppShortcut(
+            intent: SearchWebIntent(),
+            phrases: [
+                "Search the web with \(.applicationName)",
+                "Search the web in \(.applicationName)"
+            ],
+            shortTitle: "Search the Web",
+            systemImageName: "magnifyingglass"
+        )
+        AppShortcut(
             intent: SummarizeLinkIntent(),
             phrases: [
                 "Summarize a link with \(.applicationName)",
@@ -250,6 +268,15 @@ struct WukongMindShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Voice Chat",
             systemImageName: "waveform"
+        )
+        AppShortcut(
+            intent: OpenLinkIntent(),
+            phrases: [
+                "Open a link in \(.applicationName)",
+                "Open a link with \(.applicationName)"
+            ],
+            shortTitle: "Open Link",
+            systemImageName: "link"
         )
     }
 }

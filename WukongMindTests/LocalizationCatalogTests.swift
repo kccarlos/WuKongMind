@@ -217,7 +217,7 @@ final class LocalizationCatalogTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(phrases, 6)
+        XCTAssertEqual(phrases, 12)
     }
 
     func testSiriPhrasesResolveInChineseFromTheBundle() throws {

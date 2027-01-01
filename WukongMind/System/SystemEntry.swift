@@ -23,6 +23,11 @@ enum SystemEntryAction: Equatable {
     case openTopic(topicKey: String)
     /// A notice about a run was tapped (RunNotices.swift).
     case openRun(tabID: String)
+    /// Ask the Agent, about a page or without one.
+    case askAgent(question: String, url: URL?)
+    /// Search the Web.
+    case search(String)
+    case openLink(URL)
 }
 
 /// The AppModel side (a fake in tests).
@@ -36,11 +41,15 @@ protocol SystemEntryRouting: AnyObject {
 enum SystemEntryError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case noLink
     case emptyQuestion
+    case emptySearch
+    case notAWebLink
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .noLink: "There’s no web link to summarize. Copy a link first, or choose one."
         case .emptyQuestion: "Say or type a question to ask."
+        case .emptySearch: "Say or type what to search for."
+        case .notAWebLink: "WukongMind opens only web links that start with http or https."
         }
     }
 }

@@ -998,6 +998,91 @@
         }
       }
     },
+    "A web page’s address. Leave empty to ask without a page." : {
+      "comment" : "Shortcuts action Ask the Agent: the Link field",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页地址。留空则不带网页提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網頁位址。留空則不附網頁提問。"
+          }
+        }
+      }
+    },
+    "Ask the Agent" : {
+      "comment" : "Shortcuts action and Siri shortcut",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "问代理"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "問代理"
+          }
+        }
+      }
+    },
+    "Ask the Agent ${question}" : {
+      "comment" : "Shortcuts action summary",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "问代理 ${question}"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "問代理 ${question}"
+          }
+        }
+      }
+    },
+    "Asks the Agent in WukongMind, in a new tab. With a link, about that page. Without one, the Agent starts in an empty tab." : {
+      "comment" : "Description of the Shortcuts action Ask the Agent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 WukongMind 的新标签页中向代理提问。提供链接时，就该网页提问；未提供时，代理在空白标签页中开始。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 WukongMind 的新分頁中向代理提問。提供連結時，就該網頁提問；未提供時，代理在空白分頁中開始。"
+          }
+        }
+      }
+    },
+    "Browse" : {
+      "comment" : "Category of Shortcuts actions: search, open a link, ask the Agent",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浏览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "瀏覽"
+          }
+        }
+      }
+    },
     "A notice names the site, never your question or the answer." : {
       "comment" : "Settings › Agent footer under the switch Tell me when a task ends",
       "localizations" : {
@@ -2086,6 +2171,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 千字元"
+          }
+        }
+      }
+    },
+    "Open Link" : {
+      "comment" : "Shortcuts action and Siri shortcut",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開連結"
+          }
+        }
+      }
+    },
+    "Open ${url}" : {
+      "comment" : "Shortcuts action summary",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 ${url}"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開 ${url}"
+          }
+        }
+      }
+    },
+    "Opens a web page in WukongMind, in a new tab." : {
+      "comment" : "Description of the Shortcuts action Open Link",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 WukongMind 的新标签页中打开网页。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 WukongMind 的新分頁中打開網頁。"
+          }
+        }
+      }
+    },
+    "Say or type what to search for." : {
+      "comment" : "Error of the Shortcuts action Search the Web",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请说出或输入要搜索的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請說出或輸入要搜尋的內容。"
+          }
+        }
+      }
+    },
+    "Search the Web" : {
+      "comment" : "Shortcuts action and Siri shortcut",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋網頁"
+          }
+        }
+      }
+    },
+    "Search the web for ${words}" : {
+      "comment" : "Shortcuts action summary",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在网页中搜索 ${words}"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在網頁中搜尋 ${words}"
+          }
+        }
+      }
+    },
+    "Search Words" : {
+      "comment" : "Shortcuts action Search the Web: the field",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索词"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋字詞"
+          }
+        }
+      }
+    },
+    "Searches the web in WukongMind, in a new tab, with the search engine chosen in Settings." : {
+      "comment" : "Description of the Shortcuts action Search the Web",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用“设置”中选择的搜索引擎，在 WukongMind 的新标签页中搜索网页。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用「設定」中選擇的搜尋引擎，在 WukongMind 的新分頁中搜尋網頁。"
           }
         }
       }
@@ -9198,6 +9419,23 @@
         }
       }
     },
+    "What do you want to search for?" : {
+      "comment" : "Siri asks for the words of Search the Web",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你想搜索什么？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你想搜尋什麼？"
+          }
+        }
+      }
+    },
     "Voice names and styles are Google’s." : {
       "comment" : "Settings › Read aloud: below the picker of Google's voices",
       "localizations" : {
@@ -9279,6 +9517,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "哪裡不對"
+          }
+        }
+      }
+    },
+    "Which link do you want to open?" : {
+      "comment" : "Siri asks for the link of Open Link",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你想打开哪个链接？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你想打開哪個連結？"
+          }
+        }
+      }
+    },
+    "WukongMind opens only web links that start with http or https." : {
+      "comment" : "Error of a Shortcuts action that got another kind of link",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WukongMind 只能打开以 http 或 https 开头的网页链接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WukongMind 只能打開以 http 或 https 開頭的網頁連結。"
           }
         }
       }

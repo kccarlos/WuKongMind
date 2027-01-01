@@ -559,6 +559,10 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     var onWebViewDetached: (() -> Void)?
     /// Called when a main-frame load finishes so tab snapshots/scroll state can refresh.
     var onDidFinishPageLoad: (() -> Void)?
+    /// The number of `load` calls, and the last of them whose page finished: one that failed, was stopped or was replaced
+    /// never becomes `finishedLoad`.
+    private(set) var loadCount = 0
+    private(set) var finishedLoad = 0
     /// One page visit (or a late title for the page just recorded) for the history store; see `HistoryTracker`.
     var onVisit: ((HistoryEvent) -> Void)?
     private var historyTracker = HistoryTracker()
@@ -985,6 +989,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     }
 
     func load(_ url: URL, silentOnFailure: Bool = false, restoringScroll: CGPoint? = nil, history: Any? = nil) {
+        loadCount += 1
         guard Self.isBrowsableURL(url) else { return }
         if ScriptImporter.isUserScriptURL(url) {
             onUserScriptNavigation?(url)
@@ -1973,6 +1978,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
             return
         }
         PerfProbe.mark("nav.finish")
+        finishedLoad = loadCount
         activeNavigation = nil
         activeNavigationStarted = false
         holdsHomeOverLoad = false
