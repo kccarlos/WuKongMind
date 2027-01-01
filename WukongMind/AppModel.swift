@@ -1658,7 +1658,7 @@ final class AppModel: ObservableObject {
         let savedSnapshot = closingTab.snapshot
         let savedConversation = closingTab.agentSession.exportConversation()
         let wasCurrent = tabs.isCurrent(closingTab)
-        let wasOnlyTab = tabs.tabs.count == 1
+        let wasOnlyTab = wasCurrent && tabs.shownTabs.count == 1
         let addedHistoryRunIDs = hadConversation ? archiveTabConversationToHistory(closingTab) : []
 
         guard tabs.closeTab(id: id) else { return false }
@@ -1806,6 +1806,8 @@ final class AppModel: ObservableObject {
         }
         guard let restored = tabs.restoreClosedTab(record) else { return nil }
         recentlyClosed.remove(at: entryIndex)
+        // A tab of another group would come back where nobody sees it.
+        if restored.groupID != tabs.currentGroupID { _ = tabs.switchToTab(id: restored.id) }
         persistTabSnapshot(restored)
         if restored.agentSession.hasConversation {
             persistTabConversation(restored)

@@ -1,0 +1,212 @@
+import XCTest
+@testable import WukongMind
+
+/// Tab groups (`TabGroups.swift`): one list of tabs, the group shown, saving, closing, reopening and moving.
+@MainActor
+final class TabGroupsTests: XCTestCase {
+    private struct NoOpBackgroundGrace: BackgroundGracing {
+        func begin(name: String, expiration: @escaping () -> Void) -> UIBackgroundTaskIdentifier { .invalid }
+        func end(_ id: UIBackgroundTaskIdentifier) {}
+    }
+
+    private var folder: URL!
+    private var app: AppModel!
+    private var tabs: BrowserTabs { app.tabs }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("TabGroups-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        app = makeApp()
+    }
+
+    override func tearDown() async throws {
+        end(app)
+        app = nil
+        try? FileManager.default.removeItem(at: folder)
+        try await super.tearDown()
+    }
+
+    /// Every app of one test reads and writes the same files, like one app that quits and starts again.
+    private func makeApp() -> AppModel {
+        AppModel(
+            store: PersistentStore(fileURL: folder.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()),
+            browser: nil,
+            websiteDataStore: .nonPersistent(),
+            cloudSync: CloudSyncController(transport: nil, files: nil, defaults: nil, schedulesAutomatically: false),
+            podcastDirectory: folder.appendingPathComponent("Podcasts", isDirectory: true),
+            workspaceDirectory: folder.appendingPathComponent("Workspace", isDirectory: true),
+            spotlightIndex: FakeSpotlightIndex(),
+            topicActivityDonor: FakeTopicActivityDonor(),
+            backgroundGrace: NoOpBackgroundGrace()
+        )
+    }
+
+    private func end(_ app: AppModel) {
+        for tab in app.tabs.tabs { tab.browser.stopLoading() }
+        app.podcast.cancelReadAloud()
+    }
+
+    private func quitAndStartAgain() {
+        app.flushPendingSaves()
+        app.recentlyClosedStore.flush()
+        end(app)
+        app.suppressesPersistence = true
+        app = makeApp()
+    }
+
+    private func ids(_ tabs: [BrowserTab]) -> [String] { tabs.map(\.id) }
+
+    /// Tabs t1, t2; group Work with t3 (front) and t4. Tabs is shown, t2 in front.
+    private func makeWork() throws -> UUID {
+        _ = tabs.openTab()
+        let work = try XCTUnwrap(tabs.addGroup(named: " Work\n")).id
+        XCTAssertTrue(tabs.showGroup(work))
+        _ = tabs.openTab(inFront: false)
+        XCTAssertTrue(tabs.showGroup(nil))
+        XCTAssertEqual(ids(tabs.shownTabs), ["t1", "t2"])
+        XCTAssertEqual(ids(tabs.tabs(in: work)), ["t3", "t4"])
+        XCTAssertEqual(tabs.currentTabID, "t2")
+        return work
+    }
+
+    func testGroupsNamesAndFrontTabsComeBackAfterAQuit() throws {
+        let work = try makeWork()
+        let empty = try XCTUnwrap(tabs.addGroup(named: "Trip")).id
+        XCTAssertTrue(tabs.showGroup(work))
+        XCTAssertTrue(tabs.switchToTab(id: "t4"))
+        XCTAssertTrue(tabs.renameGroup(work, to: "Office"))
+
+        quitAndStartAgain()
+
+        XCTAssertEqual(tabs.groups.map(\.id), [work, empty])
+        XCTAssertEqual(tabs.groups.map(\.name), ["Office", "Trip"])
+        XCTAssertEqual(tabs.currentGroupID, work)
+        XCTAssertEqual(tabs.currentTabID, "t4")
+        XCTAssertEqual(ids(tabs.shownTabs), ["t3", "t4"])
+        XCTAssertTrue(tabs.tabs(in: empty).isEmpty)
+        XCTAssertTrue(tabs.showGroup(nil))
+        XCTAssertEqual(tabs.currentTabID, "t2", "Tabs forgot which tab was in front.")
+        XCTAssertTrue(tabs.showGroup(work))
+        XCTAssertEqual(tabs.currentTabID, "t4")
+    }
+
+    func testAnOldFileOpensAndATabOfAnUnknownGroupGoesToTabs() throws {
+        XCTAssertNil(tabs.exportState().groups)
+        let plain = try JSONEncoder().encode(tabs.exportState())
+        XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("roup"), "Without groups the file must stay as it was.")
+        XCTAssertEqual(try JSONDecoder().decode(SavedBrowserTabsState.self, from: plain), tabs.exportState())
+
+        let lost = SavedBrowserTab(id: "t7", url: nil, title: "", conversationID: UUID(), groupID: UUID())
+        let store = PersistentStore(fileURL: folder.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+        end(app)
+        app.suppressesPersistence = true
+        try store.save(AppSnapshot(browserTabs: SavedBrowserTabsState(tabs: [lost], currentTabID: "t7", nextTabNumber: 8)))
+        app = makeApp()
+        XCTAssertEqual(ids(tabs.tabs(in: nil)), ["t7"])
+        XCTAssertNil(tabs.currentGroupID)
+    }
+
+    func testTabsStayInTheirGroupAndKeysAndOrderStayInside() throws {
+        let work = try makeWork()
+        // A tab opened from a tab joins it, also when its group is not shown (a page's pop-up, the Agent's open).
+        let fromWork = try tabs.openTabForTool(after: "t3").get()
+        XCTAssertEqual(ids(tabs.tabs(in: work)), ["t3", fromWork.id, "t4"])
+        XCTAssertNil(tabs.currentGroupID)
+        XCTAssertNil(try XCTUnwrap(tabs.openTab(inFront: false)).groupID)
+
+        XCTAssertTrue(tabs.showGroup(work))
+        XCTAssertEqual(tabs.currentTabID, "t3")
+        XCTAssertEqual([1, 2, 3, 4, 9].map { tabs.tabID(number: $0) }, ["t3", fromWork.id, "t4", nil, "t4"])
+        XCTAssertTrue(app.switchPreviousTab())
+        XCTAssertEqual(tabs.currentTabID, "t4")
+        XCTAssertTrue(app.switchNextTab())
+        XCTAssertEqual(tabs.currentTabID, "t3")
+
+        XCTAssertFalse(tabs.moveTabEarlier(id: "t3"), "The first of its group has no earlier place.")
+        XCTAssertFalse(tabs.moveTabLater(id: "t4"))
+        XCTAssertTrue(tabs.moveTabEarlier(id: "t4"))
+        XCTAssertEqual(ids(tabs.shownTabs), ["t3", "t4", fromWork.id])
+    }
+
+    func testClosingTheLastTabOfAGroupStaysThereAndUndoBringsItBack() throws {
+        let work = try makeWork()
+        XCTAssertTrue(tabs.showGroup(work))
+        XCTAssertTrue(app.closeTabWithUndo(id: "t3"))
+        XCTAssertEqual(tabs.currentTabID, "t4", "The front goes to the next tab of the group, not of another one.")
+        XCTAssertTrue(app.closeTabWithUndo(id: "t4"))
+        XCTAssertEqual(tabs.currentGroupID, work, "The browser must not jump to another group.")
+        XCTAssertEqual(tabs.shownTabs.count, 1)
+        XCTAssertTrue(tabs.currentTab.showsHome)
+
+        XCTAssertEqual(app.undoCloseTab()?.id, "t4")
+        XCTAssertEqual(ids(tabs.shownTabs), ["t4"], "The Home tab that took its place goes away.")
+        XCTAssertEqual(ids(tabs.tabs(in: nil)), ["t1", "t2"])
+        XCTAssertEqual(tabs.currentTabID, "t4")
+        XCTAssertEqual(tabs.currentGroupID, work)
+    }
+
+    func testAReopenedTabShowsItsGroupOrTheShownOneWhenThatIsGone() throws {
+        let work = try makeWork()
+        let t4 = try XCTUnwrap(tabs.tab(id: "t4"))
+        t4.agentSession.appendVoiceTurn(.voiceUser, text: "Keep this")
+        XCTAssertTrue(app.closeTabWithUndo(id: "t4"))
+        quitAndStartAgain()
+        app.finishLoadingRecentlyClosed()
+        XCTAssertNil(tabs.currentGroupID)
+        XCTAssertEqual(app.reopenClosedTab(id: "t4")?.groupID, work)
+        XCTAssertEqual(tabs.currentTabID, "t4", "A tab reopened in another group must not stay out of sight.")
+
+        XCTAssertTrue(app.closeTabWithUndo(id: "t4"))
+        tabs.removeGroup(work)
+        XCTAssertEqual(ids(tabs.tabs(in: nil)), ["t1", "t2", "t3"], "Tabs of a removed group go to Tabs.")
+        let trip = try XCTUnwrap(tabs.addGroup(named: "Trip")).id
+        XCTAssertTrue(tabs.showGroup(trip))
+        XCTAssertEqual(app.reopenClosedTab(id: "t4")?.groupID, trip)
+    }
+
+    func testMovingATabKeepsTheGroupShownUnlessItWasTheOnlyTab() throws {
+        let work = try makeWork()
+        XCTAssertTrue(tabs.switchToTab(id: "t1"))
+        XCTAssertTrue(tabs.moveTab(id: "t1", toGroup: work))
+        XCTAssertEqual(ids(tabs.tabs(in: work)), ["t3", "t4", "t1"])
+        XCTAssertNil(tabs.currentGroupID)
+        XCTAssertEqual(tabs.currentTabID, "t2")
+        XCTAssertFalse(tabs.moveTab(id: "t1", toGroup: work))
+        XCTAssertFalse(tabs.moveTab(id: "t1", toGroup: UUID()))
+
+        // Works at the limit too: nothing opens for it.
+        while tabs.canOpenTab { _ = tabs.openTab(after: "t3", inFront: false) }
+        let trip = try XCTUnwrap(tabs.addGroup(named: "Trip")).id
+        XCTAssertFalse(tabs.showGroup(trip), "An empty group needs a Home tab, and there is no room for one.")
+        XCTAssertTrue(tabs.moveTab(id: "t2", toGroup: work))
+        XCTAssertEqual(tabs.currentTabID, "t2")
+        XCTAssertEqual(tabs.currentGroupID, work, "The only tab takes the browser with it.")
+        XCTAssertTrue(tabs.tabs(in: nil).isEmpty)
+
+        // The page menu's move: the person stays on the page.
+        XCTAssertTrue(tabs.moveTab(id: "t2", toGroup: trip, staysInFront: true))
+        XCTAssertEqual(tabs.currentTabID, "t2")
+        XCTAssertEqual(tabs.currentGroupID, trip)
+        XCTAssertEqual(tabs.tabs.count, BrowserTabs.maxTabs)
+    }
+
+    func testAGroupFromTheTabsShownNamesLimitsAndClearAllData() throws {
+        _ = tabs.openTab()
+        XCTAssertNil(tabs.addGroup(named: " \n "))
+        let all = try XCTUnwrap(tabs.addGroup(named: String(repeating: "a", count: 50), takingShownTabs: true))
+        XCTAssertEqual(all.name.count, 40)
+        XCTAssertEqual(ids(tabs.shownTabs), ["t1", "t2"])
+        XCTAssertEqual(tabs.currentGroupID, all.id)
+        XCTAssertEqual(tabs.currentTabID, "t2")
+        XCTAssertFalse(tabs.renameGroup(all.id, to: ""))
+        while tabs.canAddGroup { _ = tabs.addGroup(named: "Same name") }
+        XCTAssertEqual(tabs.groups.count, 20)
+        XCTAssertNil(tabs.addGroup(named: "One more"))
+
+        app.clearAllSavedData()
+        XCTAssertTrue(tabs.groups.isEmpty)
+        XCTAssertEqual(tabs.tabs.count, 1)
+        XCTAssertNil(tabs.currentGroupID)
+    }
+}

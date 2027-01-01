@@ -74,6 +74,8 @@ final class BrowserTab: ObservableObject, Identifiable {
     let viewID = UUID()
     /// Stable UUID linking this tab to its on-disk Agent conversation file.
     private(set) var conversationID: UUID
+    /// The group this tab is in; nil is the unnamed Tabs. Only `BrowserTabs` changes it.
+    fileprivate(set) var groupID: UUID?
     /// Last captured thumbnail of the page (kept across lazy restore and memory unload).
     @Published var snapshot: UIImage? {
         didSet {
@@ -198,7 +200,8 @@ final class BrowserTab: ObservableObject, Identifiable {
             url: savedURL,
             title: savedTitle,
             scrollPosition: browser.scrollPosition,
-            conversationID: conversationID
+            conversationID: conversationID,
+            groupID: groupID
         )
     }
 }
@@ -231,7 +234,13 @@ final class BrowserTabs: ObservableObject {
             tabs.forEach { $0.picks.keep(only: open) }
         }
     }
-    @Published private(set) var currentTabID: String
+    @Published private(set) var currentTabID: String {
+        didSet { setFrontTab(currentTabID, ofGroup: currentGroupID) }
+    }
+    /// The named groups, in the order they were made (`TabGroups.swift`). The group shown is the current tab's.
+    @Published private(set) var groups: [TabGroup] = []
+    /// The tab last in front among the tabs without a group.
+    private var ungroupedFrontTabID: String?
     /// IDs of tabs whose `agentSession.isRunning` is currently `true`.
     @Published private(set) var runningTabIDs: Set<String> = []
     /// IDs of background tabs currently being loaded or read by the `tabs` tool so
@@ -308,6 +317,8 @@ final class BrowserTabs: ObservableObject {
             let resolvedCurrentID = cappedSavedTabs.contains(where: { $0.id == restoredState.currentTabID })
                 ? restoredState.currentTabID
                 : cappedSavedTabs[0].id
+            var knownGroups = Set<UUID>()
+            let restoredGroups = (restoredState.groups ?? []).filter { knownGroups.insert($0.id).inserted }
             var restoredTabs: [BrowserTab] = []
             restoredTabs.reserveCapacity(cappedSavedTabs.count)
             for saved in cappedSavedTabs {
@@ -321,6 +332,8 @@ final class BrowserTabs: ObservableObject {
                 )
                 let snapshot = loadRestoredSnapshot?(saved.id)
                 let tab = makeTab(saved.id, saved.conversationID, snapshot, browser)
+                // A tab of a group that is not there goes to Tabs: no tab is ever lost.
+                tab.groupID = saved.groupID.flatMap { knownGroups.contains($0) ? $0 : nil }
                 if let loadRestoredConversation {
                     let conversationID = saved.conversationID
                     tab.agentSession.unreadConversation = { try loadRestoredConversation(conversationID) }
@@ -331,6 +344,8 @@ final class BrowserTabs: ObservableObject {
             self.tabs = restoredTabs
             self.currentTabID = resolvedCurrentID
             self.nextTabNumber = max(restoredState.nextTabNumber, maxNumericID + 1)
+            self.groups = restoredGroups
+            self.ungroupedFrontTabID = restoredState.ungroupedFrontTabID
             for tab in restoredTabs {
                 installTabHandlers(on: tab)
             }
@@ -355,6 +370,7 @@ final class BrowserTabs: ObservableObject {
             installTabHandlers(on: firstTab)
         }
 
+        setFrontTab(currentTabID, ofGroup: currentGroupID)
         self.memoryWarningObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
@@ -464,8 +480,8 @@ final class BrowserTabs: ObservableObject {
         return true
     }
 
-    /// Closes the tab with `id`, stopping any active Agent run in it. Closing the
-    /// last remaining tab replaces it with a fresh Home tab so `currentTab` stays valid.
+    /// Closes the tab with `id`, stopping any active Agent run in it. Closing the last tab of the group
+    /// shown replaces it with a fresh Home tab, so the browser stays in that group and `currentTab` stays valid.
     @discardableResult
     func closeTab(id: String) -> Bool {
         guard let closingIndex = index(of: id) else { return false }
@@ -475,8 +491,10 @@ final class BrowserTabs: ObservableObject {
         tearDown(closingTab)
         onTabClosed?(closingTab)
 
-        if tabs.count == 1 {
-            let replacement = appendOrInsertTab(browser: makeBrowser(nil, false, nil, "", .zero), after: nil)
+        let wasCurrent = closingTab.id == currentTabID
+        let siblings = tabs(in: closingTab.groupID)
+        if wasCurrent, siblings.count == 1 {
+            let replacement = appendOrInsertTab(browser: makeBrowser(nil, false, nil, "", .zero), after: id)
             tabs.remove(at: closingIndex)
             currentTabID = replacement.id
             onActiveTabChanged?(replacement, closingTab)
@@ -484,11 +502,8 @@ final class BrowserTabs: ObservableObject {
             return true
         }
 
-        let wasCurrent = closingTab.id == currentTabID
         tabs.remove(at: closingIndex)
-        if wasCurrent {
-            let nextIndex = min(closingIndex, tabs.count - 1)
-            let nextTab = tabs[nextIndex]
+        if wasCurrent, let nextTab = Self.neighbor(of: id, in: siblings) {
             nextTab.loadIfNeeded()
             currentTabID = nextTab.id
             onActiveTabChanged?(nextTab, closingTab)
@@ -511,30 +526,125 @@ final class BrowserTabs: ObservableObject {
 
     @discardableResult
     func moveTabEarlier(id: String) -> Bool {
-        guard let currentIndex = index(of: id), currentIndex > 0 else { return false }
-        return moveTab(id: id, to: currentIndex - 1)
+        moveTab(id: id, by: -1)
     }
 
     @discardableResult
     func moveTabLater(id: String) -> Bool {
-        guard let currentIndex = index(of: id), currentIndex < tabs.count - 1 else { return false }
-        return moveTab(id: id, to: currentIndex + 1)
+        moveTab(id: id, by: 1)
     }
 
-    /// Cycles forward through open tabs (`⌃Tab`), wrapping from last to first.
+    /// One place on among the tabs of its group.
+    private func moveTab(id: String, by step: Int) -> Bool {
+        guard let moving = tab(id: id) else { return false }
+        let siblings = tabs(in: moving.groupID)
+        guard let place = siblings.firstIndex(where: { $0 === moving }), siblings.indices.contains(place + step),
+              let destination = index(of: siblings[place + step].id) else { return false }
+        return moveTab(id: id, to: destination)
+    }
+
+    /// Cycles forward through the tabs of the group shown (`⌃Tab`), wrapping from last to first.
     @discardableResult
     func switchToNextTab() -> Bool {
-        guard tabs.count > 1, let currentIndex = index(of: currentTabID) else { return false }
-        let nextIndex = (currentIndex + 1) % tabs.count
-        return switchToTab(id: tabs[nextIndex].id)
+        switchToTab(steppingBy: 1)
     }
 
-    /// Cycles backward through open tabs (`⌃⇧Tab`), wrapping from first to last.
+    /// Cycles backward through the tabs of the group shown (`⌃⇧Tab`), wrapping from first to last.
     @discardableResult
     func switchToPreviousTab() -> Bool {
-        guard tabs.count > 1, let currentIndex = index(of: currentTabID) else { return false }
-        let prevIndex = (currentIndex - 1 + tabs.count) % tabs.count
-        return switchToTab(id: tabs[prevIndex].id)
+        switchToTab(steppingBy: -1)
+    }
+
+    private func switchToTab(steppingBy step: Int) -> Bool {
+        let shown = shownTabs
+        guard shown.count > 1, let place = shown.firstIndex(where: { $0.id == currentTabID }) else { return false }
+        return switchToTab(id: shown[(place + step + shown.count) % shown.count].id)
+    }
+
+    // MARK: Groups
+
+    /// The tab last in front in a group, else its first one; nil for an empty group.
+    func frontTab(ofGroup groupID: UUID?) -> BrowserTab? {
+        let id = groupID == nil ? ungroupedFrontTabID : group(groupID)?.frontTabID
+        let inGroup = tabs(in: groupID)
+        return inGroup.first { $0.id == id } ?? inGroup.first
+    }
+
+    private func setFrontTab(_ tabID: String, ofGroup groupID: UUID?) {
+        guard let groupID else {
+            ungroupedFrontTabID = tabID
+            return
+        }
+        if let index = groups.firstIndex(where: { $0.id == groupID }), groups[index].frontTabID != tabID {
+            groups[index].frontTabID = tabID
+        }
+    }
+
+    /// The tab that takes the front when `id` leaves `siblings`: the next one, or the last.
+    private static func neighbor(of id: String, in siblings: [BrowserTab]) -> BrowserTab? {
+        guard let place = siblings.firstIndex(where: { $0.id == id }) else { return nil }
+        let rest = siblings.filter { $0.id != id }
+        return rest.isEmpty ? nil : rest[min(place, rest.count - 1)]
+    }
+
+    /// Makes an empty group; nil without a name or at the limit. `takingShownTabs`: the tabs shown go into it, in
+    /// their order, and stay shown.
+    @discardableResult
+    func addGroup(named rawName: String, takingShownTabs: Bool = false) -> TabGroup? {
+        let name = TabGroup.cleanName(rawName)
+        guard !name.isEmpty, groups.count < TabGroup.limit else { return nil }
+        let group = TabGroup(name: name, frontTabID: takingShownTabs ? currentTabID : nil)
+        groups.append(group)
+        if takingShownTabs { shownTabs.forEach { $0.groupID = group.id } }
+        onTabsMutated?()
+        return group
+    }
+
+    @discardableResult
+    func renameGroup(_ id: UUID, to rawName: String) -> Bool {
+        let name = TabGroup.cleanName(rawName)
+        guard !name.isEmpty, let index = groups.firstIndex(where: { $0.id == id }) else { return false }
+        groups[index].name = name
+        onTabsMutated?()
+        return true
+    }
+
+    /// Takes the group away. Tabs still in it go to Tabs.
+    func removeGroup(_ id: UUID) {
+        guard groups.contains(where: { $0.id == id }) else { return }
+        for tab in tabs(in: id) { tab.groupID = nil }
+        groups.removeAll { $0.id == id }
+        setFrontTab(currentTabID, ofGroup: currentGroupID)
+        onTabsMutated?()
+    }
+
+    /// Shows a group by its front tab. An empty group gets a Home tab, so at the tab limit it cannot be shown.
+    @discardableResult
+    func showGroup(_ id: UUID?) -> Bool {
+        guard id == nil || group(id) != nil else { return false }
+        if id == currentGroupID { return true }
+        if let front = frontTab(ofGroup: id) { return switchToTab(id: front.id) }
+        guard canOpenTab else { return false }
+        let home = appendOrInsertTab(browser: makeBrowser(nil, false, nil, "", .zero), after: nil)
+        home.groupID = id
+        return switchToTab(id: home.id)
+    }
+
+    /// Puts a tab at the end of another group; its page, chat and run go on. When it was in front, the next tab of the
+    /// group shown takes its place, unless it was the only one or `staysInFront`: then the browser goes with it.
+    @discardableResult
+    func moveTab(id: String, toGroup groupID: UUID?, staysInFront: Bool = false) -> Bool {
+        guard let moving = tab(id: id), moving.groupID != groupID, groupID == nil || group(groupID) != nil else { return false }
+        if moving.id == currentTabID, let next = Self.neighbor(of: id, in: shownTabs) {
+            if staysInFront { setFrontTab(next.id, ofGroup: moving.groupID) } else { switchToTab(id: next.id, notifyMutated: false) }
+        }
+        moving.groupID = groupID
+        var order = tabs.filter { $0 !== moving }
+        order.insert(moving, at: order.lastIndex { $0.groupID == groupID }.map { $0 + 1 } ?? order.count)
+        tabs = order
+        if moving.id == currentTabID { setFrontTab(id, ofGroup: groupID) }
+        onTabsMutated?()
+        return true
     }
 
     /// Restores a recently closed tab for Undo. Any run that closing stopped stays
@@ -544,22 +654,25 @@ final class BrowserTabs: ObservableObject {
         if let existing = tab(id: record.savedTab.id) {
             return existing
         }
-        let shouldReplaceBlankHome: Bool = {
+        let placeholder: BrowserTab? = {
             guard let replacementID = record.replacementHomeTabID,
-                  tabs.count == 1,
-                  let onlyTab = tabs.first,
-                  onlyTab.id == replacementID,
+                  currentTabID == replacementID,
+                  shownTabs.count == 1,
+                  let onlyTab = tab(id: replacementID),
                   onlyTab.showsHome,
                   !onlyTab.agentSession.hasConversation else {
-                return false
+                return nil
             }
-            return true
+            return onlyTab
         }()
+        let shouldReplaceBlankHome = placeholder != nil
         if !shouldReplaceBlankHome, !canOpenTab {
             return nil
         }
 
         let previousCurrent = currentTab
+        // Back into its group; when that is gone, into the one shown.
+        let groupID = record.savedTab.groupID.flatMap { group($0) == nil ? currentGroupID : $0 }
         let shouldMakeCurrent = record.wasCurrent || shouldReplaceBlankHome
         if shouldMakeCurrent, !shouldReplaceBlankHome, previousCurrent.isWebViewLoaded {
             previousCurrent.browser.refreshScrollPositionFromWebView()
@@ -581,6 +694,7 @@ final class BrowserTabs: ObservableObject {
             record.snapshot,
             browser
         )
+        restored.groupID = groupID
         if !record.conversation.isEmpty {
             restored.agentSession.restoreConversation(record.conversation)
         }
@@ -589,14 +703,13 @@ final class BrowserTabs: ObservableObject {
             nextTabNumber = max(nextTabNumber, num + 1)
         }
 
-        if shouldReplaceBlankHome, let placeholder = tabs.first {
+        if let placeholder {
             tearDown(placeholder)
             onTabClosed?(placeholder)
-            tabs = [restored]
-        } else {
-            let insertIndex = min(max(0, record.index), tabs.count)
-            tabs.insert(restored, at: insertIndex)
         }
+        var order = tabs.filter { $0 !== placeholder }
+        order.insert(restored, at: min(max(0, record.index), order.count))
+        tabs = order
 
         if shouldMakeCurrent {
             currentTabID = restored.id
@@ -629,6 +742,7 @@ final class BrowserTabs: ObservableObject {
         let freshTab = makeTab(freshID, UUID(), nil, makeBrowser(nil, false, nil, "", .zero))
         installTabHandlers(on: freshTab)
         tabs = [freshTab]
+        groups = []
         currentTabID = freshID
         onActiveTabChanged?(freshTab, oldCurrent)
         onTabsMutated?()
@@ -668,7 +782,9 @@ final class BrowserTabs: ObservableObject {
         SavedBrowserTabsState(
             tabs: tabs.map { $0.exportSavedTab() },
             currentTabID: currentTabID,
-            nextTabNumber: nextTabNumber
+            nextTabNumber: nextTabNumber,
+            groups: groups.isEmpty ? nil : groups,
+            ungroupedFrontTabID: groups.isEmpty ? nil : ungroupedFrontTabID
         )
     }
 
@@ -694,6 +810,7 @@ final class BrowserTabs: ObservableObject {
         }
     }
 
+    /// A new tab joins the group of the tab it comes from, else the group shown.
     private func appendOrInsertTab(
         browser: ForumBrowserModel,
         after anchorTabID: String?
@@ -701,7 +818,9 @@ final class BrowserTabs: ObservableObject {
         let id = allocateTabID()
         let tab = makeTab(id, UUID(), nil, browser)
         installTabHandlers(on: tab)
+        tab.groupID = currentGroupID
         if let anchorTabID, let anchorIndex = index(of: anchorTabID) {
+            tab.groupID = tabs[anchorIndex].groupID
             tabs.insert(tab, at: anchorIndex + 1)
         } else {
             tabs.append(tab)

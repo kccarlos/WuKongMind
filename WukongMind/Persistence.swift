@@ -10,6 +10,8 @@ struct SavedBrowserTab: Codable, Equatable, Sendable {
     var scrollX: Double
     var scrollY: Double
     var conversationID: UUID
+    /// The tab's group; nil for the unnamed Tabs, and in files from before there were groups.
+    var groupID: UUID?
 
     var scrollPosition: CGPoint {
         CGPoint(x: scrollX, y: scrollY)
@@ -20,7 +22,8 @@ struct SavedBrowserTab: Codable, Equatable, Sendable {
         url: URL?,
         title: String,
         scrollPosition: CGPoint = .zero,
-        conversationID: UUID
+        conversationID: UUID,
+        groupID: UUID? = nil
     ) {
         self.id = id
         self.url = url
@@ -28,6 +31,7 @@ struct SavedBrowserTab: Codable, Equatable, Sendable {
         self.scrollX = Double(max(0, scrollPosition.x))
         self.scrollY = Double(max(0, scrollPosition.y))
         self.conversationID = conversationID
+        self.groupID = groupID
     }
 }
 
@@ -35,11 +39,19 @@ struct SavedBrowserTabsState: Codable, Equatable, Sendable {
     var tabs: [SavedBrowserTab]
     var currentTabID: String
     var nextTabNumber: Int
+    /// Both nil while there are no groups, so the file stays as it was before them. The group shown is the current tab's.
+    var groups: [TabGroup]?
+    var ungroupedFrontTabID: String?
 
-    init(tabs: [SavedBrowserTab], currentTabID: String, nextTabNumber: Int = 2) {
+    init(
+        tabs: [SavedBrowserTab], currentTabID: String, nextTabNumber: Int = 2,
+        groups: [TabGroup]? = nil, ungroupedFrontTabID: String? = nil
+    ) {
         self.tabs = tabs
         self.currentTabID = currentTabID
         self.nextTabNumber = nextTabNumber
+        self.groups = groups
+        self.ungroupedFrontTabID = ungroupedFrontTabID
     }
 }
 
