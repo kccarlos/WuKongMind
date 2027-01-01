@@ -990,6 +990,7 @@
 		F1BCD583B60B13A6A3C668A456C6F859 /* WebsiteDataClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51DDF10804D410A0E459D773465E121F /* WebsiteDataClientTests.swift */; };
 		F1CC374E78AA570B65CD68472FB5A4FA /* SuggestionRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFE5272C2A38B83D495166117C8844B0 /* SuggestionRow.swift */; };
 		F1E711E540458F593008573602BB53CF /* discourse-meta-appinn-net-t-75519-json-cf0ac6c6236f.json in Resources */ = {isa = PBXBuildFile; fileRef = 9C32F5F504B752878AC5ADEE98007859 /* discourse-meta-appinn-net-t-75519-json-cf0ac6c6236f.json */; };
+		F2958E264D356BA7D8BBC6AED414003F /* PDFPageScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = C68A61F4DC4D6C6D370074D9E59F5016 /* PDFPageScan.swift */; };
 		F2B5C2EA9DE1F6A2AC2190C9987979BB /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-950935adca66.json in Resources */ = {isa = PBXBuildFile; fileRef = 70487045FCD71F6D4614F05E54B05D04 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-950935adca66.json */; };
 		F2E9A1F99EB8604C1A9E2A892F49E02C /* AskBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3302DDE3E18BFF284368ADF0CD0D7186 /* AskBox.swift */; };
 		F2F8283747DDD8EB15855472B8A5AE4B /* ConfirmationDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 889F6E8528D55CB2D9467108DF0B4E71 /* ConfirmationDesk.swift */; };
@@ -1800,6 +1801,7 @@
 		C5578EF24C8D0AF4B3523AC19EFC53AC /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-6c002c2a1eb8.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-6c002c2a1eb8.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-6c002c2a1eb8.json"; sourceTree = "<group>"; };
 		C5A8BB64A0E12FCC70D2E2D1446BDD53 /* gate2-hackernews-hn-algolia-com-api-v1-search-c4c824231f30.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "gate2-hackernews-hn-algolia-com-api-v1-search-c4c824231f30.json"; path = "Fixtures/Comparison/gate2/hackernews/gate2-hackernews-hn-algolia-com-api-v1-search-c4c824231f30.json"; sourceTree = "<group>"; };
 		C5D0297BBFD07A482DA31FBFB6188115 /* HackerNewsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HackerNewsTests.swift; path = Sites/HackerNewsTests.swift; sourceTree = "<group>"; };
+		C68A61F4DC4D6C6D370074D9E59F5016 /* PDFPageScan.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PDFPageScan.swift; sourceTree = "<group>"; };
 		C6E4CE4375D37CA7AEE1E84F42B35CDD /* gate2-run-H4.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "gate2-run-H4.json"; path = "Fixtures/Comparison/gate2/runs/gate2-run-H4.json"; sourceTree = "<group>"; };
 		C79775858B9C4F74C8330D4EB36B0AD7 /* gate2-run-H3.summaries.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "gate2-run-H3.summaries.json"; path = "Fixtures/Comparison/gate2/runs/gate2-run-H3.summaries.json"; sourceTree = "<group>"; };
 		C7AC1E93B14F1C11D0B611569E4558DB /* AgentConfirmationGate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentConfirmationGate.swift; sourceTree = "<group>"; };
@@ -2327,6 +2329,7 @@
 				0BB9ED976AA730F8669BBE591B47FC4B /* OnboardingSteps.swift */,
 				F54B25AD6ECEA7DE424023984039172D /* OnboardingTry.swift */,
 				3F9622615E44B2ADA884A7BE5E1E3A10 /* OtherTabRow.swift */,
+				C68A61F4DC4D6C6D370074D9E59F5016 /* PDFPageScan.swift */,
 				DC2D723CE49E9ADAD25696C0D5CB07A1 /* PDFPageText.swift */,
 				D8C48FCA743BC8206BC5656C40FA0B35 /* PageContext.swift */,
 				433F321A219A09640F78C1D74B9D6EAF /* PageDialogs.swift */,
@@ -4124,6 +4127,7 @@
 				1B50FD246E9685CC18F84A7E74F492BA /* OnboardingSteps.swift in Sources */,
 				6338A07405B23F667A43798A6F4D9EA8 /* OnboardingTry.swift in Sources */,
 				6880E6C3190B04B6D81F2CA00D840D5D /* OtherTabRow.swift in Sources */,
+				F2958E264D356BA7D8BBC6AED414003F /* PDFPageScan.swift in Sources */,
 				DDDBB197DD0508252C167D958B8B6C2E /* PDFPageText.swift in Sources */,
 				CAFD4C5DD8DC46797D14360723990220 /* PageContext.swift in Sources */,
 				DDEAA778C05BDAD264F24835CFC65990 /* PageDialogs.swift in Sources */,
