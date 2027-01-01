@@ -87,6 +87,7 @@ final class ResearchRun: ObservableObject {
                 record.summary.tokens += tokens
                 switch answer {
                 case .wall: page.problem = ResearchProblem.wall.rawValue
+                case .noAnswer: page.problem = ResearchProblem.noAnswer.rawValue
                 case .notes(let notes):
                     page.outcome = notes.isEmpty ? .nothing : .read
                     found = notes

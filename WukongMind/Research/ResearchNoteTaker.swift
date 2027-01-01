@@ -12,6 +12,8 @@ struct ResearchNoteTaker: Sendable {
         case notes(ResearchNotes)
         /// The text is a sign-in, consent or robot check instead of the page.
         case wall
+        /// Blank, or cut off before its first whole line: the model said nothing about the page.
+        case noAnswer
     }
 
     /// Page text sent per request, in UTF-8 bytes: about 15,000 tokens, in English and in Chinese.
@@ -46,7 +48,7 @@ struct ResearchNoteTaker: Sendable {
             let user = "Question: \(question)\n\n" + UntrustedWebContent.wrap(page, toolName: ResearchTool.read)
             do {
                 let response = try await ask(Self.system, user)
-                return (Self.parse(response.text, page: sent), Self.tokens(of: response, sent: Self.system + user))
+                return (Self.parse(response.text, page: sent, isCut: AgentModelTurnResponse.isCut(response.stopReason)), Self.tokens(of: response, sent: Self.system + user))
             } catch where AgentHistoryPruner.isContextOverflow(error) && limit > Self.smallestText {
                 limit = max(Self.smallestText, min(limit, text.utf8.count) / 2)
             }
@@ -60,14 +62,16 @@ struct ResearchNoteTaker: Sendable {
 
     static func estimate(_ text: String) -> Int { (text.utf8.count + 3) / 4 }
 
-    static func parse(_ reply: String, page: String) -> Answer {
+    static func parse(_ reply: String, page: String, isCut: Bool = false) -> Answer {
         let word = reply.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        if word.isEmpty { return .noAnswer }
         if word == "WALL" { return .wall }
         var notes = ResearchNotes()
         guard word != "NOTHING" else { return .notes(notes) }
         let pageText = plain(page)
         var room = notesLimit
-        for raw in reply.split(whereSeparator: \.isNewline) {
+        // Half a line can say something else than the whole one.
+        for raw in reply.split(whereSeparator: \.isNewline).dropLast(isCut ? 1 : 0) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             let body = String(line.drop { "->*•– ".contains($0) })
             guard !body.isEmpty, body.utf8.count <= room else { continue }
@@ -84,6 +88,7 @@ struct ResearchNoteTaker: Sendable {
             }
             room -= body.utf8.count
         }
+        if isCut, notes.isEmpty { return .noAnswer }
         return .notes(notes)
     }
 

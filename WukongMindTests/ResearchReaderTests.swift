@@ -183,6 +183,25 @@ final class ResearchReaderTests: XCTestCase {
         XCTAssertTrue(research.record.notes.isEmpty)
     }
 
+    /// A model that thinks first can use up its output before it says a word: that is not "nothing on the question".
+    func testAReplyThatIsBlankOrCutOffSaysNothingAboutThePage() async throws {
+        let replies: [(text: String, stop: String, problem: String?, points: [String])] = [
+            ("", "end_turn", "noAnswer", []), (" \n", "length", "noAnswer", []), ("- The price is 1", "max_tokens", "noAnswer", []),
+            ("- It is light.\n- The price is 1", "MAX_TOKENS", nil, ["It is light."]), ("NOTHING", "end_turn", nil, []), ("> Not on the page.", "end_turn", nil, [])
+        ]
+        for reply in replies {
+            let pages = FakeResearchPages(), url = URL(string: "https://a.example/")!
+            let model = ResearchNoteTaker { _, _ in AgentModelTurnResponse(text: reply.text, stopReason: reply.stop) }
+            let research = run(pages, model)
+            let page = try await research.read(url)
+            XCTAssertEqual(page.problem, reply.problem, reply.text)
+            XCTAssertEqual(page.outcome, reply.problem != nil ? .failed : reply.points.isEmpty ? .nothing : .read, reply.text)
+            XCTAssertEqual(research.notes(of: page)?.points ?? [], reply.points)
+            _ = try await research.read(url)
+            XCTAssertEqual(pages.opened.count, reply.problem == nil ? 1 : 2, "It may be tried again.")
+        }
+    }
+
     func testStoppedInTheMiddleOfAPageKeepsThePagesBefore() async throws {
         let pages = FakeResearchPages()
         let research = run(pages, taker { _ in "- A fact" })
