@@ -103,6 +103,13 @@ final class ResearchRun: ObservableObject {
 
     func notes(of page: ResearchPage) -> ResearchNotes? { record.notes[page.asked] }
 
+    /// A page another tool read.
+    func add(read address: String, title: String) {
+        guard let url = URL(string: address), ResearchLinks.isPage(url), known(url) == nil else { return }
+        record.summary.pages.append(ResearchPage(asked: address, url: address, title: title, outcome: .read))
+        Task { await save() }
+    }
+
     /// What the Agent's own requests used.
     func add(tokens: Int) { record.summary.tokens += tokens }
 

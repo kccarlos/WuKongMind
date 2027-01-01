@@ -125,6 +125,7 @@
 		17D232C58F93FDA7A1F93F3D98BB20F7 /* UnansweredSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = C25D94313FCA80F4D018E6F17FCB24BB /* UnansweredSpeech.swift */; };
 		17FC4A4E11B737570E581B1DB639D640 /* discourse-meta-appinn-net-search-json-c350e8371012.json in Resources */ = {isa = PBXBuildFile; fileRef = 317359C3063785871F52F01E2F2F78A9 /* discourse-meta-appinn-net-search-json-c350e8371012.json */; };
 		185684F1C0B865FBA37252278BF15BD0 /* AIDataConsentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30571DF6BCE073AFACD6EDA24E4B5D66 /* AIDataConsentTests.swift */; };
+		18CEA5DBE6FE9023AD70EF17DD0AD848 /* ResearchReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B701D4E2BC747D7DE224EBDBB9EDA1A /* ResearchReport.swift */; };
 		18F43EDF3E0183F0ABCFB1FBC0E2B26B /* acceptance-run-A1.json in Resources */ = {isa = PBXBuildFile; fileRef = EACD8E359B3B274463B5132D3463F10E /* acceptance-run-A1.json */; };
 		19263959532A88897B228309C3A16E3F /* TabsToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 133231728E35DC1F6AD7F86803E359BF /* TabsToolTests.swift */; };
 		195FDA67EC56BCFB4DCB67F5E40D4426 /* SpokenConfirmationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B2BC5D879F9A6D0751F2F4149B71D43 /* SpokenConfirmationTests.swift */; };
@@ -674,6 +675,7 @@
 		A18EB8C1D1926690A0F5D67552C2C4E0 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-b43f02fc11fe.json in Resources */ = {isa = PBXBuildFile; fileRef = EF22C445015EB4DDFC7F340F94415068 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-b43f02fc11fe.json */; };
 		A1E7C80854AE985A2A4EE32B379521E4 /* discourse-meta-appinn-net-raw-87972-6f582e140029.json in Resources */ = {isa = PBXBuildFile; fileRef = 26CD713E9F23CBE79E4C514D19CB4DBA /* discourse-meta-appinn-net-raw-87972-6f582e140029.json */; };
 		A28743E0AF0E3E7C494899121A37CDE3 /* ScriptSeedGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A435F30F5AB10BC6018F2C13B06EA8 /* ScriptSeedGenerator.swift */; };
+		A2B3C760682B132F447109906C2D4DB5 /* ResearchReportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5F2B930C99F43D7965055107FDDE7A9 /* ResearchReportTests.swift */; };
 		A2D4B6673B21B9C74DF963A76D81D69A /* TermsAndReportUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D688287AABABF4E6759ACD7CC0039C25 /* TermsAndReportUITests.swift */; };
 		A2E60757A13527486607BC818062DBA6 /* recorded-vertex-session.json in Resources */ = {isa = PBXBuildFile; fileRef = 11C5928ECD36E0CFD8E5096F6385B804 /* recorded-vertex-session.json */; };
 		A2F58FDD4002C8A649636C972052B94A /* BookmarkImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32CFD96D76494F02449C50ACA17D2B1B /* BookmarkImportTests.swift */; };
@@ -1158,6 +1160,7 @@
 		0A7A42924DB4835EFA0F9A6A3EDEB88E /* VoiceBandViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceBandViews.swift; sourceTree = "<group>"; };
 		0AB2C0C5F34F05F3733BE584D4B44A0B /* hackernews-hn-algolia-com-api-v1-items-49501147-64034383ba3f.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "hackernews-hn-algolia-com-api-v1-items-49501147-64034383ba3f.json"; path = "Fixtures/Comparison/hackernews/hackernews-hn-algolia-com-api-v1-items-49501147-64034383ba3f.json"; sourceTree = "<group>"; };
 		0B6BDC10BB3272934AAA849E945E6260 /* run-W2.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "run-W2.json"; path = "Fixtures/Comparison/runs/run-W2.json"; sourceTree = "<group>"; };
+		0B701D4E2BC747D7DE224EBDBB9EDA1A /* ResearchReport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ResearchReport.swift; path = Research/ResearchReport.swift; sourceTree = "<group>"; };
 		0B83ED88FBA8F49DDD8A5ABEAA29D17F /* LearnedThreadReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LearnedThreadReader.swift; sourceTree = "<group>"; };
 		0BA19B15208A32888168B59BB5293328 /* AppModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		0BB1212F236BD11B37DC2A412EBDD6E2 /* ForumRobustnessTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ForumRobustnessTests.swift; sourceTree = "<group>"; };
@@ -1777,6 +1780,7 @@
 		A4F684C7449C7F6DB8F532B6E800BB3B /* discourse-meta-appinn-net-search-json-9494d9aff5ae.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-9494d9aff5ae.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-9494d9aff5ae.json"; sourceTree = "<group>"; };
 		A53A421CB5A351CFAC9E798CB3020A6C /* gate2-wordpress-www-doctorofcredit-com-wp-json-wp-v2-3b73db150182.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "gate2-wordpress-www-doctorofcredit-com-wp-json-wp-v2-3b73db150182.json"; path = "Fixtures/Comparison/gate2/wordpress/gate2-wordpress-www-doctorofcredit-com-wp-json-wp-v2-3b73db150182.json"; sourceTree = "<group>"; };
 		A5D78A816918C6AC4AF02B2D84CD8182 /* TabSearch.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TabSearch.swift; sourceTree = "<group>"; };
+		A5F2B930C99F43D7965055107FDDE7A9 /* ResearchReportTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ResearchReportTests.swift; sourceTree = "<group>"; };
 		A62A408DE8C38246AF6F0C8CD7A7A0F1 /* discourse-meta-appinn-net-t-76677-json-8aeaed92ae4b.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-t-76677-json-8aeaed92ae4b.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-t-76677-json-8aeaed92ae4b.json"; sourceTree = "<group>"; };
 		A64D18D69AB9A494F4E9DCEB740FFCD8 /* RunNotices.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RunNotices.swift; sourceTree = "<group>"; };
 		A69F1FCF474EC56AD1E43F5D5FDD2292 /* SiteNetworkTestSupport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SiteNetworkTestSupport.swift; path = Sites/SiteNetworkTestSupport.swift; sourceTree = "<group>"; };
@@ -2510,6 +2514,7 @@
 				A6FCD0455723FF1F66F82E40C0908818 /* ResearchPlanCard.swift */,
 				3C2E4D2DED9E1D7A228F3362E8D97B75 /* ResearchProgressView.swift */,
 				84914FFB7FC71B098B4EB8A01FE32DFA /* ResearchRecord.swift */,
+				0B701D4E2BC747D7DE224EBDBB9EDA1A /* ResearchReport.swift */,
 				CD092FA916A1F53F17D593A9F3F0E476 /* ResearchRun.swift */,
 				B7D91D735D4C1FA9F5E9B3F4956F9ADE /* ResearchStore.swift */,
 				3F192B29AA70FB9E7EDF29E09ABD0677 /* ResearchTab.swift */,
@@ -2861,6 +2866,7 @@
 				A8E2F48EFAFE9EF32EE3E4906942C0F9 /* ResearchPlanTests.swift */,
 				3EB6927A93D30696E30A21CB580AC861 /* ResearchReaderTests.swift */,
 				84B1D28724D4678F4D32C36480A1B152 /* ResearchRecordTests.swift */,
+				A5F2B930C99F43D7965055107FDDE7A9 /* ResearchReportTests.swift */,
 				F39080A57C370ECD7F3617EE219743F2 /* ResearchTabTests.swift */,
 				4C2983D1342666AEB759E1F81E550697 /* RingGestureTests.swift */,
 				88ED37467AFB4343650A7CA900B11387 /* RunNoticesTests.swift */,
@@ -4091,6 +4097,7 @@
 				04B5CA249D72A00740521F498FD02DB4 /* ResearchPlanTests.swift in Sources */,
 				339797982F1C78D6E9C4C36D5E8336D4 /* ResearchReaderTests.swift in Sources */,
 				D1EC2263D597A717340B152780616203 /* ResearchRecordTests.swift in Sources */,
+				A2B3C760682B132F447109906C2D4DB5 /* ResearchReportTests.swift in Sources */,
 				37515592FE231C8F2D59A723674AC134 /* ResearchTabTests.swift in Sources */,
 				A5A7B6EC03817B5880855D9CF8F65877 /* RingGestureTests.swift in Sources */,
 				7E839108310167F3C7F0011BC097B4E9 /* RunNoticesTests.swift in Sources */,
@@ -4380,6 +4387,7 @@
 				FBE21937D3646EB7EF27855DC1682DEF /* ResearchPlanCard.swift in Sources */,
 				4DFA37A459CF78579CB7BAF8599BA805 /* ResearchProgressView.swift in Sources */,
 				8C12BC575F2F213902448664FA82574D /* ResearchRecord.swift in Sources */,
+				18CEA5DBE6FE9023AD70EF17DD0AD848 /* ResearchReport.swift in Sources */,
 				42EC8DA25246989D74CE19180B4061A2 /* ResearchRun.swift in Sources */,
 				4A3AB169105C6CE594F1E0364669B898 /* ResearchStore.swift in Sources */,
 				9A21F36208C34517251619FB01AF5ABA /* ResearchTab.swift in Sources */,

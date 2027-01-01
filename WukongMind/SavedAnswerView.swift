@@ -120,11 +120,14 @@ struct SavedAnswerView: View {
                     }
 
                     if !sources.isEmpty {
-                        DCSourcesList(sources: sources) { source in
+                        DCSourcesList(sources: sources, research: run.research) { source in
                             onOpenSource(sources, source)
                         }
                         .padding(.top, 4)
                         .accessibilityIdentifier("savedAnswerSources")
+                    }
+                    if let research = run.research {
+                        ResearchPagesFold(summary: research, onOpenURL: onOpenLink)
                     }
                 }
                 .padding(.horizontal, 20)
