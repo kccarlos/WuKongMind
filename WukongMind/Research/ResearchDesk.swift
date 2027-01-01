@@ -108,6 +108,27 @@ final class ResearchDesk: ObservableObject {
         hasUsedTools = false
     }
 
+    // MARK: The report
+
+    /// The Agent's text with its unread addresses marked.
+    func marked(_ text: String) -> String {
+        guard let run, phase != .none else { return text }
+        return ResearchReport.marked(text, pages: run.record.summary.pages)
+    }
+
+    /// Another reading tool read this (a forum thread, the person's page): a source like the others.
+    func noteRead(tool: String, row: BrowserAgentToolCallRow, pageURL: String) {
+        guard let run, phase != .none, !row.isError else { return }
+        switch tool {
+        case "read_page": run.add(read: pageURL, title: "")
+        case "read_topic", "summarize_topic":
+            if case .thread(let thread)? = row.shape { run.add(read: thread.url, title: thread.title) }
+        default: return
+        }
+        if phase == .reading, run.record.summary.pages.count >= run.record.summary.pageLimit { phase = .writing(.pageLimit) }
+        onChange?(run.record.summary)
+    }
+
     // MARK: Write now, and Continue
 
     /// The report comes from what is there; the page being opened is left.
@@ -390,7 +411,7 @@ final class ResearchDesk: ObservableObject {
     }
 
     /// One page as the Agent gets it.
-    static func text(of page: ResearchPage, notes: ResearchNotes?) -> String {
+    nonisolated static func text(of page: ResearchPage, notes: ResearchNotes?) -> String {
         var lines = [page.asked]
         if !page.title.isEmpty { lines.append("Title: \(page.title)") }
         switch page.outcome {

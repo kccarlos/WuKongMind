@@ -521,6 +521,8 @@ struct DCCitationChip: View {
 /// citation chip, title and host. Tapping calls `onSelect`; the caller opens it.
 struct DCSourcesList: View {
     let sources: [AgentSources.Source]
+    /// For the report of a research: each source says whether it was read.
+    var research: ResearchSummary?
     let onSelect: (AgentSources.Source) -> Void
 
     var body: some View {
@@ -577,6 +579,7 @@ struct DCSourcesList: View {
     /// The forum host, with the post number for a post-level source.
     private func detail(of source: AgentSources.Source) -> String {
         let host = source.url.host ?? ""
+        if let research { return "\(host) · \(research.state(of: source.url))" }
         if !source.cited {
             return String(localized: "Read, not cited · \(host)", comment: "Source the agent read but didn't cite; the placeholder is the forum host")
         }

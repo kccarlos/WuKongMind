@@ -8,6 +8,35 @@ struct ResearchProgressView: View {
     let isLatest: Bool
     let session: BrowserAgentSession
     let onOpenURL: ((URL) -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DCTheme.spacingS) {
+            ResearchPagesFold(summary: summary, onOpenURL: onOpenURL)
+            if isLatest, run.state.isRunning, let desk = session.research {
+                ResearchWriteNow(desk: desk)
+            } else if isLatest, case .stopped = run.state, session.canContinueResearch {
+                Button {
+                    DCHaptics.tap()
+                    session.continueResearch()
+                } label: {
+                    Text("Continue the research", comment: "Button under a research that was stopped: it goes on, without reading its pages again").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(DCButtonStyle(role: .primary, fullWidth: true))
+                .accessibilityIdentifier("researchContinue")
+            }
+        }
+        .padding(.horizontal, DCTheme.spacingM)
+        .padding(.vertical, DCTheme.spacingXS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DCTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// "Read 7 of 20 pages · 120,000 tokens", opening to the pages. Under a saved report too.
+struct ResearchPagesFold: View {
+    let summary: ResearchSummary
+    let onOpenURL: ((URL) -> Void)?
     @State private var showsPages = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -48,24 +77,7 @@ struct ResearchProgressView: View {
                 }
                 ForEach(summary.pages) { ResearchPageRow(page: $0, onOpenURL: onOpenURL) }
             }
-            if isLatest, run.state.isRunning, let desk = session.research {
-                ResearchWriteNow(desk: desk)
-            } else if isLatest, case .stopped = run.state, session.canContinueResearch {
-                Button {
-                    DCHaptics.tap()
-                    session.continueResearch()
-                } label: {
-                    Text("Continue the research", comment: "Button under a research that was stopped: it goes on, without reading its pages again").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(DCButtonStyle(role: .primary, fullWidth: true))
-                .accessibilityIdentifier("researchContinue")
-            }
         }
-        .padding(.horizontal, DCTheme.spacingM)
-        .padding(.vertical, DCTheme.spacingXS)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DCTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous))
-        .accessibilityElement(children: .contain)
     }
 }
 

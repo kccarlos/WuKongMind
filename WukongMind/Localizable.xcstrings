@@ -3223,6 +3223,40 @@
         }
       }
     },
+    "(not read)" : {
+      "comment" : "After a link in the report of a research: the page was never opened. Keep the brackets",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（未读）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（未讀）"
+          }
+        }
+      }
+    },
+    "Not read" : {
+      "comment" : "State of a source of a research's report: the page was never opened",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未读"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未讀"
+          }
+        }
+      }
+    },
     "Continue the research" : {
       "comment" : "Button under a research that was stopped: it goes on, without reading its pages again",
       "localizations" : {

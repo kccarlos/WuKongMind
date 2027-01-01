@@ -30,7 +30,7 @@ final class ResearchUITests: DCUITestCase {
             case 1: return call("research_plan", ["question": "Which e-ink tablet is best for PDFs?", "searches": ["e-ink tablet PDF test", "e-ink tablet 13 inch review", "Note Air 4 problems"]])
             case 2: return call("research_read", ["searches": ["e-ink tablet PDF test"]])
             case 3, 4: return call("research_read", ["urls": ["/review", "/compare", "/forum"].map { base + $0 }])
-            default: return ["message": ["role": "assistant", "content": "**The Note Air 4** is the best choice: it shows a whole page ([review](\(base)/review))."], "done": true, "done_reason": "stop"]
+            default: return ["message": ["role": "assistant", "content": "**The Note Air 4** is the best choice: it shows a whole page ([review](\(base)/review)). A shop sells it from 400 euros ([shop](https://shop.example/note-air))."], "done": true, "done_reason": "stop"]
             }
         }
     }
@@ -91,6 +91,7 @@ final class ResearchUITests: DCUITestCase {
         XCTAssertTrue(wait(timeout: 30) { writeNow.exists && self.sites.requests.count > before })
         writeNow.tap()
         XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 30, in: app), "No report after Write now.")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "(not read)")).firstMatch.exists, "A cited page that was never read has to say so.")
         XCTAssertEqual(sites.requests.filter { $0.path == "/review" }.count, 1, "A page was read twice.")
         XCTAssertFalse(app.buttons["researchContinue"].exists)
         capture("research-report")

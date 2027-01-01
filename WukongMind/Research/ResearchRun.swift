@@ -104,6 +104,17 @@ final class ResearchRun: ObservableObject {
 
     func notes(of page: ResearchPage) -> ResearchNotes? { record.notes[page.asked] }
 
+    /// A page another tool read. It takes the place of a try that failed.
+    func add(read address: String, title: String) {
+        guard let url = URL(string: address), ResearchLinks.isPage(url) else { return }
+        let key = ResearchLinks.key(url)
+        func isIt(_ other: String) -> Bool { URL(string: other).map(ResearchLinks.key) == key }
+        guard !record.summary.pages.contains(where: { $0.outcome != .failed && (isIt($0.asked) || isIt($0.url)) }) else { return }
+        record.summary.pages.removeAll { isIt($0.asked) }
+        record.summary.pages.append(ResearchPage(asked: address, url: address, title: title, outcome: .read))
+        Task { await save() }
+    }
+
     /// What the Agent's own requests used.
     func add(tokens: Int) { record.summary.tokens += tokens }
 

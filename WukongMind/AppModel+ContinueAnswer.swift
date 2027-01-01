@@ -17,7 +17,8 @@ extension AppModel {
         let page = await lastPage(of: run) ?? home
         guard let tab = tabs.openTab(url: page) else { return }
         let sources = SavedAnswerView.sources(of: run, sessions: sessions, parse: linkParser(for: run))
-        tab.agentSession.restoreConversation(Self.conversation(continuing: run, sources: sources))
+        let notes = run.research == nil ? nil : await researchStore.load(run.id.uuidString)?.notesForChat
+        tab.agentSession.restoreConversation(Self.conversation(continuing: run, sources: sources, researchNotes: notes))
         // Saved with the tab from now on.
         tab.agentSession.onConversationChanged?()
         savedAnswerRunID = nil
@@ -44,7 +45,7 @@ extension AppModel {
     }
 
     /// The chat as it stood: one finished turn for the question, one for each follow-up of an old Research run.
-    static func conversation(continuing run: AgentRun, sources: [AgentSources.Source]) -> SavedAgentConversation {
+    static func conversation(continuing run: AgentRun, sources: [AgentSources.Source], researchNotes: String? = nil) -> SavedAgentConversation {
         var turns = [(question: run.goal, answer: SavedAnswerView.mainAnswer(of: run))]
         for message in run.followUps {
             if message.role == .user { turns.append((message.content, "")) } else { turns[turns.count - 1].answer = message.content }
@@ -57,6 +58,7 @@ extension AppModel {
                 state: .completed(steps: 0, duration: 0), tokenUsage: .zero, startedAt: at, duration: 0
             )
             entry.savedToHistory = true
+            if index == 0 { entry.research = run.research }
             entry.continuedFrom = ContinuedAnswer(
                 savedID: run.id, siteURL: run.siteURL, knownLinks: run.knownLinks, sources: index == 0 ? sources.map(SavedSource.init) : []
             )
@@ -65,9 +67,9 @@ extension AppModel {
                 BrowserAgentMessage(role: .user, text: turn.question, runID: entry.id, createdAt: at),
                 BrowserAgentMessage(role: .assistant, text: turn.answer, runID: entry.id, createdAt: at)
             ]
-            let note = index == 0 ? "From an answer saved on \(run.createdAt.formatted(.iso8601)). Its pages may have changed since, and what was read then is not kept.\n\n" : ""
+            let note = index == 0 ? "From an answer saved on \(run.createdAt.formatted(.iso8601)). Its pages may have changed since, and \(researchNotes == nil ? "what was read then is not kept" : "of what was read then only notes are kept").\n\n" : ""
             conversation.history += [
-                .user("\(note)\(index == 0 ? sourceNote(sources) : "")The user's message:\n\(turn.question)"),
+                .user("\(note)\(index == 0 ? sourceNote(sources) + (researchNotes ?? "") : "")The user's message:\n\(turn.question)"),
                 .assistant(text: turn.answer, toolCalls: [])
             ]
         }
