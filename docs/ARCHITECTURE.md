@@ -791,6 +791,16 @@ button; the deployment target stays iOS 17.
   headings, quotes, table pipes and code blocks stay as they are, and each
   line's text (each table cell) is one request in a batch. The result is
   shown with the original a tap away.
+- **A whole page.** The page menu's Translate to … (`PageTranslation*.swift`)
+  replaces the words of text nodes in place, in a content world of its own;
+  no element is added or moved. What is on screen goes first, then up to
+  60,000 characters of the rest, then what comes near the screen; text that
+  comes later too. Left alone: code, fields, editable and masked text,
+  `translate="no"`, icon fonts, embedded frames, and the names of private
+  fields (what hides their value reads them). The Agent reads the words on
+  the screen, with a tool note; clicks and typing are judged and done on the
+  page's own words (`withOriginalText`). Pages of the same site stay
+  translated until Show original.
 - **Posts.** Translate Posts on Screen reads up to eight visible posts
   through the browser bridge (`visible()` / `postText`). Posts already in the reading
   language are left out. The sheet shows the rest; the page itself is never

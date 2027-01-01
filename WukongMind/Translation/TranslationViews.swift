@@ -9,8 +9,8 @@ import Translation
 // answers; the browser's menu translates the posts on
 // screen (`PostsTranslationSheet`). Both open `TranslationSheet`, which
 // translates with a `TranslationSession` from `.translationTask` into the
-// reading language. The page itself is never rewritten. On iOS 17 there is
-// no button.
+// reading language. Translating a whole page in place: PageTranslation.swift.
+// On iOS 17 there is no button.
 
 /// One block of text to translate: a summary, or one post.
 struct TranslationSource: Identifiable, Equatable {

@@ -121,6 +121,7 @@ extension AgentBridge {
     /// that was sent into the new document goes on.
     func documentCommitted() {
         forgetPDF()
+        translation?.pageCommitted()
         for (call, (world, end)) in pageCalls {
             Task {
                 let isHere = try? await callAsyncJS(
@@ -132,7 +133,21 @@ extension AgentBridge {
         }
     }
 
+    func pageTranslation() async -> PageTranslation.Pair? { translation?.shownPair }
+
+    /// On a translated page, what judges an element, reads its facts or acts on it sees the page's own words.
     func pageAction(_ action: String, arguments: [String: JSONValue], expecting: PageSendFacts?) async throws -> PageActionReply {
+        guard let translation, PageActionGate.tools.contains(action) || ["judge", "facts"].contains(action) else {
+            return try await askForPageAction(action, arguments: arguments, expecting: expecting)
+        }
+        return try await translation.withOriginalText {
+            try await askForPageAction(action, arguments: arguments, expecting: expecting)
+        }
+    }
+
+    private func askForPageAction(
+        _ action: String, arguments: [String: JSONValue], expecting: PageSendFacts?
+    ) async throws -> PageActionReply {
         var arguments = arguments
         arguments["scope"] = pageRefScope.map(JSONValue.string)
         arguments["tabUrl"] = webView?.url.map { .string($0.absoluteString) }

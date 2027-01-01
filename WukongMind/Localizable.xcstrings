@@ -29733,6 +29733,131 @@
         }
       }
     },
+    "Translate to %@" : {
+      "comment" : "Page menu row: translates the web page in place; the placeholder is a language name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译成%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯成%@"
+          }
+        }
+      }
+    },
+    "Other languages" : {
+      "comment" : "Page menu row below Translate to …: a submenu with more languages to translate the web page into",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他语言"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他語言"
+          }
+        }
+      }
+    },
+    "Translate posts on screen" : {
+      "comment" : "Page menu row on a forum thread: opens a sheet with the visible posts, each beside its original",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译屏幕上的帖子"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯畫面上的貼文"
+          }
+        }
+      }
+    },
+    "Translating to %@…" : {
+      "comment" : "Toast while a web page is being translated; the placeholder is a language name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在翻译成%@…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在翻譯成%@…"
+          }
+        }
+      }
+    },
+    "iOS first downloads %@ and %@ for translation. Allow it when asked." : {
+      "comment" : "Toast before translating a web page when a language is missing on the device; the placeholders are language names",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS first downloads %1$@ and %2$@ for translation. Allow it when asked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 需要先下载%1$@和%2$@的翻译语言，请在询问时允许。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 需要先下載%1$@和%2$@的翻譯語言，請在詢問時允許。"
+          }
+        }
+      }
+    },
+    "This page has no text to translate." : {
+      "comment" : "Toast after Translate on a web page without text",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此页面没有可翻译的文字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此頁面沒有可翻譯的文字。"
+          }
+        }
+      }
+    },
+    "Couldn’t translate this page. It shows the original again." : {
+      "comment" : "Toast when the translation of a web page stopped with an error",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法翻译此页面，已恢复显示原文。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法翻譯此頁面，已恢復顯示原文。"
+          }
+        }
+      }
+    },
     "Translating from %@ to %@ isn’t available on this device." : {
       "comment" : "Translation error; the placeholders are language names",
       "localizations" : {
