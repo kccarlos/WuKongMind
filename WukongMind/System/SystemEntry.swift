@@ -3,8 +3,8 @@ import UIKit
 
 // MARK: - System entry points (App Intents, Spotlight, Siri suggestions)
 //
-// The intents (AppIntents.swift) run in the app's own process: there is no
-// extension. Each one opens the app and hands a `SystemEntryAction` to
+// The intents (AppIntents.swift, EntryPoints.swift) run in the app's own
+// process, also when a widget or a control starts them. Each one opens the app and hands a `SystemEntryAction` to
 // `SystemEntry`, which delivers it to the AppModel (AppModel+System.swift)
 // once RootView is on screen; an action that arrives during launch waits in
 // `pending` until then. The forum entity's query reads the forums from the
@@ -28,6 +28,10 @@ enum SystemEntryAction: Equatable {
     /// Search the Web.
     case search(String)
     case openLink(URL)
+    /// An empty tab with the keyboard in the address bar.
+    case newSearch
+    /// The Agent in an empty tab, with the keyboard in its box.
+    case newQuestion
 }
 
 /// The AppModel side (a fake in tests).

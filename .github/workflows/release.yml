@@ -38,12 +38,16 @@ env:
   PROFILE_APP: ${{ vars.PROFILE_APP || 'WukongMind App Store' }}
   # Share extension App Store profile; used only when DC_ENABLE_SHARE_EXTENSION is YES.
   PROFILE_SHARE: ${{ vars.PROFILE_SHARE || '' }}
+  # Widget extension App Store profile; used only when DC_ENABLE_WIDGETS is YES.
+  PROFILE_WIDGETS: ${{ vars.PROFILE_WIDGETS || 'WukongMind Widgets App Store' }}
   BUNDLE_ID_PREFIX: ${{ vars.BUNDLE_ID_PREFIX || 'io.github.kccarlos.wukongmind' }}
   DC_ENABLE_PCC: ${{ vars.DC_ENABLE_PCC || 'NO' }}
   # Share extension and iCloud sync stay off until their portal identifiers (and,
   # for the extension, PROFILE_SHARE) are set.
   DC_ENABLE_CLOUDKIT: ${{ vars.DC_ENABLE_CLOUDKIT || 'NO' }}
   DC_ENABLE_SHARE_EXTENSION: ${{ vars.DC_ENABLE_SHARE_EXTENSION || 'NO' }}
+  # Widgets and controls: off until their App ID and profile exist (docs/CI.md).
+  DC_ENABLE_WIDGETS: ${{ vars.DC_ENABLE_WIDGETS || 'NO' }}
   # Empty: follows DC_ENABLE_SHARE_EXTENSION (the extension needs the group).
   DC_ENABLE_APP_GROUP: ${{ vars.DC_ENABLE_APP_GROUP || '' }}
 
@@ -234,6 +238,7 @@ jobs:
           rc=0
           profiles=("$PROFILE_APP")
           [[ "$DC_ENABLE_SHARE_EXTENSION" == YES ]] && profiles+=("$PROFILE_SHARE")
+          [[ "$DC_ENABLE_WIDGETS" == YES ]] && profiles+=("$PROFILE_WIDGETS")
           ruby scripts/ci/fetch-profiles.rb "${profiles[@]}" || rc=$?
           if [[ "$rc" -eq 0 ]]; then
             echo "manual=true" >>"$GITHUB_OUTPUT"
@@ -260,6 +265,7 @@ jobs:
               DC_PROFILE_WukongMind="$PROFILE_APP"
             )
             [[ "$DC_ENABLE_SHARE_EXTENSION" == YES ]] && signing_args+=(DC_PROFILE_WukongMindShare="$PROFILE_SHARE")
+            [[ "$DC_ENABLE_WIDGETS" == YES ]] && signing_args+=(DC_PROFILE_WukongMindWidgets="$PROFILE_WIDGETS")
           else
             signing_args=(
               CODE_SIGN_STYLE=Automatic
@@ -289,10 +295,12 @@ jobs:
           if [[ "$MANUAL_SIGNING" == true ]]; then
             share=""
             [[ "$DC_ENABLE_SHARE_EXTENSION" == YES ]] && share="$PROFILE_SHARE"
-            PROFILE_APP="$PROFILE_APP" PROFILE_SHARE="$share" scripts/ci/write-export-options.sh build/ExportOptions.plist
+            widgets=""
+            [[ "$DC_ENABLE_WIDGETS" == YES ]] && widgets="$PROFILE_WIDGETS"
+            PROFILE_APP="$PROFILE_APP" PROFILE_SHARE="$share" PROFILE_WIDGETS="$widgets" scripts/ci/write-export-options.sh build/ExportOptions.plist
             export_auth=()
           else
-            PROFILE_APP="" PROFILE_SHARE="" scripts/ci/write-export-options.sh build/ExportOptions.plist
+            PROFILE_APP="" PROFILE_SHARE="" PROFILE_WIDGETS="" scripts/ci/write-export-options.sh build/ExportOptions.plist
             export_auth=(
               -allowProvisioningUpdates
               -authenticationKeyPath "$ASC_KEY_PATH"

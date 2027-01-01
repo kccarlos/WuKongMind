@@ -11,7 +11,7 @@ import type {
   ProviderId,
   ToolCall
 } from '@/shared/types';
-import { AIProviderError, PROVIDER_DEFAULTS } from '@/shared/types';
+import { AIProviderError, DEFAULT_SYNC_ROLES_CONFIG, PROVIDER_DEFAULTS } from '@/shared/types';
 import { canonicalJsonStringify } from './anthropic';
 import { classifyFetchError, classifyHttpStatus, createCombinedAbortSignal, isRecord, sanitizeErrorMessage, toDataUri } from './errors';
 import { iterateSseEvents } from './sse';
@@ -293,6 +293,19 @@ export interface OpenAIRequestBuildFlags {
   maxTokensOverride?: number;
 }
 
+/** Output room for the thoughts of a model that always thinks: they count against the same limit as the answer. */
+const THINKING_ROOM = 16_384;
+
+function isOpenRouterDefaultModel(providerId: OpenAICompatProviderId, modelId: string): boolean {
+  return providerId === 'openrouter' && modelId === DEFAULT_SYNC_ROLES_CONFIG.summary.modelId;
+}
+
+/** The output limit the first attempt asks for. */
+function firstTokenLimit(providerId: OpenAICompatProviderId, request: AIRequest): number | undefined {
+  const { maxTokens, modelId } = request;
+  return maxTokens !== undefined && isOpenRouterDefaultModel(providerId, modelId) ? maxTokens + THINKING_ROOM : maxTokens;
+}
+
 export function buildOpenAICompatRequestBody(
   providerId: OpenAICompatProviderId,
   request: AIRequest,
@@ -318,11 +331,17 @@ export function buildOpenAICompatRequestBody(
     addOpenRouterCacheMarkers(body.messages as Record<string, unknown>[]);
   }
 
-  if (request.temperature !== undefined && !isReasoningOrFixedTempModel(request.modelId)) {
+  // The default model always thinks, and at the most when nothing is said. Its maker fixes the temperature.
+  const isDefaultModel = isOpenRouterDefaultModel(providerId, request.modelId);
+  if (isDefaultModel) {
+    body.reasoning = { effort: 'low' };
+  }
+
+  if (request.temperature !== undefined && !isDefaultModel && !isReasoningOrFixedTempModel(request.modelId)) {
     body.temperature = request.temperature;
   }
 
-  const effectiveMaxTokens = flags.maxTokensOverride ?? request.maxTokens;
+  const effectiveMaxTokens = flags.maxTokensOverride ?? firstTokenLimit(providerId, request);
   if (effectiveMaxTokens !== undefined) {
     if (usesMaxCompletionTokens(providerId, request.modelId)) {
       body.max_completion_tokens = effectiveMaxTokens;
@@ -600,7 +619,7 @@ export async function* streamOpenAICompatChat(
 
   let includeStreamOptions = PROVIDERS_SENDING_STREAM_OPTIONS.has(providerId);
   let responseFormatMode: ResponseFormatMode = request.jsonSchema ? (providerId === 'deepseek' ? 'json_object' : 'json_schema') : 'none';
-  const stepDownQueue = buildTokenBudgetStepDown(request.maxTokens);
+  const stepDownQueue = buildTokenBudgetStepDown(firstTokenLimit(providerId, request));
   let maxTokensOverride: number | undefined;
 
   let response: Response | null = null;

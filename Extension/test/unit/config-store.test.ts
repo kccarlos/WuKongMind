@@ -49,7 +49,7 @@ describe('ConfigStore (sync / local / session)', () => {
     });
     expect(cfg.roles).toEqual({
       agent: null,
-      summary: { providerId: 'openrouter', modelId: 'moonshotai/kimi-k2' },
+      summary: { providerId: 'openrouter', modelId: 'moonshotai/kimi-k3.2-flash' },
       scripts: null,
       favorites: [],
       customModels: {}

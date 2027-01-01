@@ -39,7 +39,7 @@ if [ "$only_plist" = 0 ]; then
       grep -q "<key>$key</key>" "$ent" && bad "$ent claims $key"
     done
   done
-  if grep -rIn --include='*.swift' --include='*.m' --include='*.h' 'UIWebView' WukongMind WukongMindShare 2>/dev/null; then
+  if grep -rIn --include='*.swift' --include='*.m' --include='*.h' 'UIWebView' WukongMind WukongMindShare WukongMindWidgets 2>/dev/null; then
     bad "UIWebView is used (banned)"
   fi
 fi

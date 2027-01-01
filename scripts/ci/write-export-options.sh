@@ -5,6 +5,7 @@
 #        PROFILE_APP (optional: App Store profile name for manual signing;
 #                     when omitted, writes signingStyle=automatic)
 #        PROFILE_SHARE (optional: share extension App Store profile name)
+#        PROFILE_WIDGETS (optional: widget extension App Store profile name)
 #        BUNDLE_ID_PREFIX (optional, default io.github.kccarlos.wukongmind)
 set -euo pipefail
 
@@ -12,6 +13,7 @@ out="${1:?usage: write-export-options.sh <output.plist>}"
 team="${DEVELOPMENT_TEAM:?set DEVELOPMENT_TEAM to the Apple Developer Team ID}"
 profile_app="${PROFILE_APP:-}"
 profile_share="${PROFILE_SHARE:-}"
+profile_widgets="${PROFILE_WIDGETS:-}"
 prefix="${BUNDLE_ID_PREFIX:-io.github.kccarlos.wukongmind}"
 
 if [[ -n "$profile_app" ]]; then
@@ -21,6 +23,12 @@ if [[ -n "$profile_app" ]]; then
     <key>${prefix}.share</key>
     <string>${profile_share}</string>"
   fi
+  widgets_entry=""
+  if [[ -n "$profile_widgets" ]]; then
+    widgets_entry="
+    <key>${prefix}.widgets</key>
+    <string>${profile_widgets}</string>"
+  fi
   signing_block="  <key>signingStyle</key>
   <string>manual</string>
   <key>signingCertificate</key>
@@ -28,7 +36,7 @@ if [[ -n "$profile_app" ]]; then
   <key>provisioningProfiles</key>
   <dict>
     <key>${prefix}</key>
-    <string>${profile_app}</string>${share_entry}
+    <string>${profile_app}</string>${share_entry}${widgets_entry}
   </dict>"
 else
   signing_block="  <key>signingStyle</key>

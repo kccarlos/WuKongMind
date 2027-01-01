@@ -73,21 +73,6 @@ struct AskForumIntent: AppIntent {
     }
 }
 
-struct StartVoiceChatIntent: AppIntent {
-    static let title: LocalizedStringResource = "Start a Voice Chat"
-    static let description = IntentDescription(
-        "Starts a voice chat about the page in WukongMind. If voice isn’t set up yet, opens its settings.",
-        categoryName: "Listen"
-    )
-    static let openAppWhenRun = true
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        SystemEntry.send(.startVoice)
-        return .result()
-    }
-}
-
 /// Opens a topic the user has read (Shortcuts, and Spotlight on iOS 18+).
 struct OpenTopicIntent: OpenIntent {
     static let title: LocalizedStringResource = "Open Topic"
