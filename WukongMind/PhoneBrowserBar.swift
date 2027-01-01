@@ -484,7 +484,8 @@ private struct AddressEditBar: View {
             AddressSuggestionsBuilder.rows(
                 for: editState.draft,
                 context: app.addressInputContext(for: browser),
-                tiles: tiles
+                tiles: tiles,
+                tabs: app.openTabSuggestions(for: editState.draft)
             ),
             bookmarks: editState.bookmarkRows,
             history: editState.historyRows

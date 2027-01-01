@@ -196,6 +196,8 @@ final class PresentationRouter: ObservableObject {
     @Published var item: RootPresentation?
     /// Whether the multi-tab card grid overview (`TabOverviewView`) is currently open.
     @Published var isTabOverviewPresented = false
+    /// The overview shows its search field and only the tabs that match.
+    @Published var isSearchingTabs = false
     /// Settings › Help › replay the walkthrough.
     @Published var onboardingReplay: OnboardingReplay = .none
     var replayingOnboarding: Bool { onboardingReplay != .none }
