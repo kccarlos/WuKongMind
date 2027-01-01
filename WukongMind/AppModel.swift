@@ -393,6 +393,8 @@ final class AppModel: ObservableObject {
     private var watchTimer: Task<Void, Never>?
     private var openURLObserver: NSObjectProtocol?
     private var pendingShare: PendingShare?
+    /// Summarize Link in a link's menu: the link, the page it was on and the tab it opens in (`continueLinkSummary`).
+    var linkToSummarize: (link: URL, from: URL?, tabID: String)?
     /// A web link that arrived while the walkthrough was still up; its last
     /// step opens it instead of the suggested site.
     private var linkBeforeOnboarding: URL?
@@ -573,6 +575,7 @@ final class AppModel: ObservableObject {
             confirmations?.pageChanged(to: url)
         }
         installSelectionActions(on: tabBrowser, appBox: appBox)
+        installLinkMenu(on: tabBrowser, appBox: appBox)
         tabBrowser.onPageTouch = { [weak appBox, weak tabBrowser] down in
             guard let app = appBox?.value, !down || app.browser === tabBrowser else { return }
             app.approvalCards.pageTouched(down)
@@ -1472,6 +1475,7 @@ final class AppModel: ObservableObject {
     func openShared(url: URL, action: String, autoRun: Bool = true) {
         guard ForumBrowserModel.isBrowsableURL(url) else { return }
         let kind = PendingShare.Action(rawValue: action.lowercased()) ?? .open
+        linkToSummarize = nil
         pendingShare = kind == .open
             ? nil
             : PendingShare(
@@ -2070,6 +2074,7 @@ final class AppModel: ObservableObject {
     }
 
     private func completePendingShare(with context: PageContext) {
+        if dropsLinkSummaryOfOtherTab() { pendingShare = nil }
         guard var pending = pendingShare, let url = context.url else { return }
         if !pending.sawSharedPage, Self.sameSharedPage(url, pending.url) {
             pending.sawSharedPage = true
@@ -2082,6 +2087,7 @@ final class AppModel: ObservableObject {
             // Plain web pages can open directly or launch the browser agent once
             // the page settles; forum-specific summary/chat shares still stop here.
             guard !browser.isLoading else { return }
+            if pending.action == .summary, continueLinkSummary(pending.url, sawLink: pending.sawSharedPage, at: url) { return }
             pendingShare = nil
             if pending.action == .agent {
                 assistantMode = .browserAgent

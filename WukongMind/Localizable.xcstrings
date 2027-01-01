@@ -5552,6 +5552,23 @@
         }
       }
     },
+    "Bookmark Link" : {
+      "comment" : "Link menu: saves the link's page as a bookmark",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将链接加入书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將連結加入書籤"
+          }
+        }
+      }
+    },
     "Bookmarks" : {
       "comment" : "Page menu: open the list of saved pages\nSheet title",
       "localizations" : {
@@ -8510,6 +8527,23 @@
         }
       }
     },
+    "Open in Background Tab" : {
+      "comment" : "Link menu: opens the link in a new tab behind this one",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在后台标签页中打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在背景分頁中打開"
+          }
+        }
+      }
+    },
     "Only the first %lld characters are used." : {
       "comment" : "Under a long selected passage that was cut",
       "localizations" : {
@@ -8557,6 +8591,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已打開對話"
+          }
+        }
+      }
+    },
+    "Opened in a background tab." : {
+      "comment" : "Toast after Open in Background Tab",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在后台标签页中打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在背景分頁中打開。"
           }
         }
       }
