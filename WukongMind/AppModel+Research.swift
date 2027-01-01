@@ -5,10 +5,18 @@ extension AppModel {
     static func makeResearchDesk(
         tabID: String, app appBox: WeakBox<AppModel>, session: WeakBox<BrowserAgentSession>, confirmations: AgentConfirmationGate, httpClient: AgentHTTPClient, store: ResearchStore
     ) -> ResearchDesk {
+        var searchURL: ((String) -> URL?)?
+        #if DEBUG
+        // UI tests: a search engine on this device.
+        if let base = AssistantDebug.value("-dc-research-search").flatMap(URL.init(string:)) {
+            searchURL = { base.appending(queryItems: [URLQueryItem(name: "q", value: $0)]) }
+        }
+        #endif
         let desk = ResearchDesk(
             store: store, confirmations: confirmations,
             crossSite: { [weak session] in session?.value?.crossSite },
             engine: { [weak appBox] in appBox?.value?.settings.searchEngine ?? .google },
+            searchURL: searchURL,
             pages: { [weak appBox] in
                 guard let app = appBox?.value else { return NoResearchPages() }
                 return ResearchTab(tabs: app.tabs, sourceTabID: tabID)

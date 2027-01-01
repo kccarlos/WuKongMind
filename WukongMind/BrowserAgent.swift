@@ -2289,9 +2289,36 @@ final class BrowserAgentSession {
         healDanglingToolCallsInHistory()
     }
 
+    /// A research that ended before its report: its pages and notes are on disk.
+    var canContinueResearch: Bool {
+        guard !isRunning, let research, ResearchFeature.isOn, runs.last?.research != nil, !research.isBusyElsewhere() else { return false }
+        switch runState {
+        case .stopped, .failed, .stepLimitReached: return true
+        case .idle, .running, .completed: return false
+        }
+    }
+
+    func continueResearch() {
+        guard canContinueResearch, let summary = runs.last?.research else { return }
+        startTurn(
+            userPrompt: "Continue the research, then write the report.",
+            displayPrompt: lastDisplayPrompt ?? lastUserPrompt,
+            appendUserMessage: false,
+            resumption: .continued,
+            // A run that was stopped before it had the record has the summary of the one before it.
+            researchIDs: runs.reversed().prefix { $0.research == summary }.map(\.id.uuidString)
+        )
+    }
+
+    func continueResearchAndWait() async {
+        continueResearch()
+        await activeTask?.value
+    }
+
     /// Grants another `maxSteps` budget after hitting `.stepLimitReached`.
     func continueAfterStepLimit() {
         guard !isRunning, case .stepLimitReached = runState else { return }
+        if canContinueResearch { return continueResearch() }
         startTurn(
             userPrompt: "Continue from where you stopped and finish the task.",
             displayPrompt: lastDisplayPrompt ?? lastUserPrompt,
@@ -2309,6 +2336,7 @@ final class BrowserAgentSession {
     /// Retries after a model/network failure without duplicating the user bubble.
     func retryLastTurn() {
         guard !isRunning, case .failed = runState, let lastUserPrompt else { return }
+        if canContinueResearch { return continueResearch() }
         let needsUserTurnInHistory: Bool = {
             if lastPromptUnsent { return true }
             if case .user = history.last { return false }
@@ -2408,7 +2436,8 @@ final class BrowserAgentSession {
         resumption: RunResumption? = nil,
         quote: PageQuote? = nil,
         pickedTabs: PickedTabs? = nil,
-        replacing: BrowserAgentRun? = nil
+        replacing: BrowserAgentRun? = nil,
+        researchIDs: [String] = []
     ) {
         guard checkRunStartGate() else { return }
         takeOverConversation()
@@ -2484,6 +2513,8 @@ final class BrowserAgentSession {
         runRecord.quote = quote?.excerpt ?? replacing?.quote
         runRecord.pickedTabs = pickedTabs?.titles ?? replacing?.pickedTabs
         runRecord.question = editable
+        // From the start, so that a stop before the record is here can be continued.
+        runRecord.research = researchIDs.isEmpty ? nil : runs.last?.research
         let continued = runs.compactMap(\.continuedFrom)
         let earlier = runs.map(\.id.uuidString) + continued.map(\.savedID.uuidString)
         runs.append(runRecord)
@@ -2545,7 +2576,8 @@ final class BrowserAgentSession {
             let pageMeta = await self.pageDriver.currentPageMetadata()
             guard self.activeGeneration == generation, !Task.isCancelled else { return }
             // A continued or retried run keeps what it read: its history still holds it. Any other run starts clean.
-            let crossSite = (appendUserMessage ? nil : self.crossSite)
+            // A continued research goes on from its notes, which hold what other sites say.
+            let crossSite = (appendUserMessage || !researchIDs.isEmpty ? nil : self.crossSite)
                 ?? AgentRunCrossSiteState(prompt: question, pageURL: pageMeta.url, readEverything: !appendUserMessage)
             crossSite.noteRead(sourceURLs)
             // The notes of a research stay in the chat: words of many sites.
@@ -2568,6 +2600,12 @@ final class BrowserAgentSession {
                     self.runs[runIdx].research = summary
                     self.onConversationChanged?()
                 }
+            }
+
+            var researchNotes: String?
+            if !researchIDs.isEmpty {
+                researchNotes = await self.research?.resume(researchIDs)
+                guard self.activeGeneration == generation, !Task.isCancelled else { return }
             }
 
             let matchingScripts = runtime.allScripts.filter {
@@ -2593,6 +2631,7 @@ final class BrowserAgentSession {
                 if let voiceBlock { parts.append(voiceBlock) }
                 if let note = self.correctionNote { parts.append(note) }
                 self.correctionNote = nil
+                if let researchNotes { parts.append(researchNotes) }
                 // A model prompt with context already ends with "The user's message:".
                 if let modelPrompt, modelPrompt != userPrompt {
                     parts.append(modelPrompt)

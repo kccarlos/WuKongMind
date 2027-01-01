@@ -46,6 +46,9 @@ final class FixtureWordPressServer: @unchecked Sendable {
     var streamedSummary: (chunks: [String], interval: TimeInterval)?
     /// Optional override for tool-calling `/api/chat` turns (`body["tools"] != nil`).
     var toolChatHandler: (([[String: Any]]) -> [String: Any])?
+    /// More pages of this server, by path, and paths it never answers.
+    var pages: [String: String] = [:]
+    var silentPaths: Set<String> = []
 
     private let queue = DispatchQueue(label: "fixture-wordpress")
     private let lock = NSLock()
@@ -105,6 +108,7 @@ final class FixtureWordPressServer: @unchecked Sendable {
                     self.stream(streamed.chunks, every: streamed.interval, over: connection)
                     return
                 }
+                if self.silentPaths.contains(request.path) { return }
                 if request.path == "/rack-photos.zip" {
                     self.trickle(over: connection)
                     return
@@ -193,6 +197,7 @@ final class FixtureWordPressServer: @unchecked Sendable {
     }
 
     private func answer(_ request: Request) -> Answer {
+        if let html = pages[request.path] { return (200, "text/html; charset=utf-8", [:], Data(html.utf8)) }
         switch (request.method, request.path) {
         case ("POST", "/api/chat"):
             return chat(request)
@@ -420,6 +425,10 @@ final class FixtureWordPressServer: @unchecked Sendable {
         }
         let lastUser = messages.last { ($0["role"] as? String) == "user" }?["content"] as? String ?? ""
         let reply = lastUser.contains(Self.chatQuestion) ? Self.chatMarker : (summaryReply ?? Self.summaryMarker)
+        // A request without tools that is not streamed: a research's notes of one page.
+        if body?["stream"] as? Bool == false {
+            return json(["message": ["role": "assistant", "content": reply], "done": true, "done_reason": "stop"])
+        }
         let lines = [
             ["message": ["role": "assistant", "content": reply + " "], "done": false],
             ["message": ["role": "assistant", "content": "Readers liked it."], "done": true]

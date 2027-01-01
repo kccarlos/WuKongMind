@@ -681,6 +681,10 @@ private struct AgentRunSectionView: View, Equatable {
                     .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: run.state.isRunning)
             }
 
+            if let research = run.research {
+                ResearchProgressView(run: run, summary: research, isLatest: model.isLatest, session: session, onOpenURL: onOpenURL)
+            }
+
             if model.isLatest {
                 LatestRunConfirmationsView(runID: run.id, gate: app.agentConfirmations)
             }

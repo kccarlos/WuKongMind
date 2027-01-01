@@ -3189,6 +3189,278 @@
         }
       }
     },
+    "Read %lld of %lld pages · %lld tokens" : {
+      "comment" : "Row of a research: how many pages it has read, how many it may open, and the tokens used",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已读 %1$lld/%2$lld 个网页 · %3$lld 个 token"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已讀 %1$lld/%2$lld 個網頁 · %3$lld 個 token"
+          }
+        }
+      }
+    },
+    "No page opened yet" : {
+      "comment" : "Under the row of a research, before the first page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有打开网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有開啟網頁"
+          }
+        }
+      }
+    },
+    "Continue the research" : {
+      "comment" : "Button under a research that was stopped: it goes on, without reading its pages again",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续研究"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續研究"
+          }
+        }
+      }
+    },
+    "Write now" : {
+      "comment" : "Button while a research reads: stop reading and write the report from what is there",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在就写"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在就寫"
+          }
+        }
+      }
+    },
+    "Page read" : {
+      "comment" : "State of a page of a research: it was read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已读"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已讀"
+          }
+        }
+      }
+    },
+    "Stops reading and writes the report from the pages read so far" : {
+      "comment" : "VoiceOver hint of Write now",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止阅读，用已读的网页写报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止閱讀，用已讀的網頁寫報告"
+          }
+        }
+      }
+    },
+    "Writing the report" : {
+      "comment" : "Under the row of a research that reads no more pages",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在写报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在寫報告"
+          }
+        }
+      }
+    },
+    "Same text as another page" : {
+      "comment" : "State of a page of a research: a copy of an article that was read elsewhere",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与另一个网页内容相同"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與另一個網頁內容相同"
+          }
+        }
+      }
+    },
+    "Nothing on the question" : {
+      "comment" : "State of a page of a research: it was read and says nothing about the question",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有相关内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有相關內容"
+          }
+        }
+      }
+    },
+    "Needs a sign-in" : {
+      "comment" : "State of a page of a research that could not be read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要登录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要登入"
+          }
+        }
+      }
+    },
+    "Asks for a sign-in or consent" : {
+      "comment" : "State of a page of a research that could not be read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要求登录或同意条款"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要求登入或同意條款"
+          }
+        }
+      }
+    },
+    "Page not found" : {
+      "comment" : "State of a page of a research that could not be read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到網頁"
+          }
+        }
+      }
+    },
+    "Took too long" : {
+      "comment" : "State of a page of a research that could not be read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加载太久"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "載入太久"
+          }
+        }
+      }
+    },
+    "No text on it" : {
+      "comment" : "State of a page of a research that could not be read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页没有文字"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網頁沒有文字"
+          }
+        }
+      }
+    },
+    "Could not open" : {
+      "comment" : "State of a page of a research that could not be read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟"
+          }
+        }
+      }
+    },
+    "Could not be read" : {
+      "comment" : "State of a page of a research: it opened, but the model gave no notes of it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能读取"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取"
+          }
+        }
+      }
+    },
     "Set a passcode on this device to use the app lock." : {
       "comment" : "Settings: app lock footer",
       "localizations" : {
@@ -13523,6 +13795,7 @@
       }
     },
     "Collapsed" : {
+      "comment" : "VoiceOver value of a row that hides its list",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -15610,6 +15883,7 @@
       }
     },
     "Expanded" : {
+      "comment" : "VoiceOver value of a row that shows its list",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
