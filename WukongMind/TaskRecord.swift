@@ -490,24 +490,18 @@ actor TaskRecordStore {
         }
     }
 
-    /// The records `match` names, without the ones of `running` runs: those go on writing theirs.
-    func count(_ match: TaskRecordMatch, running: Set<String>) -> Int {
-        files(match, running: running).count
+    /// The records and researches `match` names, without the ones of `running` runs: those go on writing theirs.
+    func ids(_ match: TaskRecordMatch, running: Set<String>, researches: [TaskRecordHead] = []) -> Set<String> {
+        let heads = recordFiles().map { TaskRecordHead(id: $0.id, url: $0.url, modified: $0.modified) }
+        return match.ids(in: heads + researches).subtracting(running)
     }
 
     /// Deletes them with their `results/` folders.
-    func delete(_ match: TaskRecordMatch, running: Set<String>) {
-        for file in files(match, running: running) {
+    func delete(ids: Set<String>) {
+        for file in recordFiles() where ids.contains(file.id) {
             deleted.insert(file.id)
             delete(file)
         }
-    }
-
-    private func files(_ match: TaskRecordMatch, running: Set<String>) -> [RecordFile] {
-        let files = recordFiles()
-        return match.ids(in: files.map { file in
-            TaskRecordHead(id: file.id, url: file.url, modified: file.modified)
-        }).subtracting(running).compactMap { id in files.first { $0.id == id } }
     }
 
     private func delete(_ file: RecordFile) {
