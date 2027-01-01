@@ -29,8 +29,8 @@ final class PageActionToolsTests: XCTestCase {
         guard #available(iOS 27.0, *) else { throw XCTSkip("the page actions need iOS 27") }
     }
 
-    private func makeRig(_ body: String, url: String = shop, asks: Bool = true) async throws -> Rig {
-        let page = try await PageActionPage(body + Self.witness, url: url)
+    private func makeRig(_ body: String, url: String = shop, asks: Bool = true, size: CGSize = CGSize(width: 390, height: 700)) async throws -> Rig {
+        let page = try await PageActionPage(body + Self.witness, url: url, size: size)
         addTeardownBlock { @MainActor in page.close() }
         let gate = AgentConfirmationGate()
         var audit: [String] = []
@@ -291,6 +291,28 @@ final class PageActionToolsTests: XCTestCase {
     }
 
     // MARK: The page changes under the card
+
+    /// WebKit keeps the scroll position on whole screen pixels. So in a window of this size, a 1200 or 1205 px wide page
+    /// scrolled to its end is put back by a pixel a moment later. That is no reason to refuse.
+    func testAButtonAtTheEndOfAZoomedOutPageIsClicked() async throws {
+        let rig = try await makeRig("", size: CGSize(width: 402, height: 874))
+        for width in 1_198...1_206 {
+            let button = "<div style=\"width:\(width)px;text-align:right\"><button id=\"t\">Go on</button></div>"
+            try await rig.page.load("<style>body { margin: 0 }</style>\(button)\(Self.witness)", url: Self.shop, fits: false)
+            let result = try await perform(rig, "click")
+            XCTAssertFalse(result.isError, "\(width) px: \(result.output)")
+            let events = try await seen(rig)
+            XCTAssertEqual(events.filter { $0 == "click" }.count, 1, "\(width) px")
+        }
+    }
+
+    func testAPageThatScrollsSmoothlyGetsItsClick() async throws {
+        let rig = try await makeRig("<style>html { scroll-behavior: smooth }</style><div style=\"height:4000px\"></div><button id=\"t\">Go on</button>")
+        let result = try await perform(rig, "click")
+        XCTAssertFalse(result.isError, result.output)
+        let events = try await seen(rig)
+        XCTAssertEqual(events.filter { $0 == "click" }.count, 1)
+    }
 
     func testAPageThatChangesWhileTheCardIsOpenGetsNoClick() async throws {
         let changes = [

@@ -23,11 +23,11 @@ final class PageActionPage: NSObject, WKNavigationDelegate {
     private let window: UIWindow
     private var continuation: CheckedContinuation<Void, Error>?
 
-    init(_ body: String, url: String = "https://shop.fixture.local/page") async throws {
+    init(_ body: String, url: String = "https://shop.fixture.local/page", size: CGSize = CGSize(width: 390, height: 700)) async throws {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(NextPage(), forURLScheme: NextPage.scheme)
-        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: configuration)
+        webView = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
         bridge = AgentBridge(webView: webView)
         window = UIWindow(frame: webView.frame)
         super.init()
@@ -39,8 +39,9 @@ final class PageActionPage: NSObject, WKNavigationDelegate {
         try await load(body, url: url)
     }
 
-    func load(_ body: String, url: String = "https://shop.fixture.local/page") async throws {
-        let html = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width\"></head><body>\(body)</body></html>"
+    /// `fits` false: a page made for a wide screen, which the phone shows zoomed out.
+    func load(_ body: String, url: String = "https://shop.fixture.local/page", fits: Bool = true) async throws {
+        let html = "<!doctype html><html><head>\(fits ? "<meta name=\"viewport\" content=\"width=device-width\">" : "")</head><body>\(body)</body></html>"
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             continuation = cont
             webView.loadHTMLString(html, baseURL: URL(string: url))
