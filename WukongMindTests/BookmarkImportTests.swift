@@ -267,6 +267,24 @@ final class BookmarkImportTests: XCTestCase {
         XCTAssertEqual(list?.count, BookmarkStore.capacity)
     }
 
+    /// Export, then import into an empty app: nothing is lost, also with the characters that HTML uses.
+    func testAnExportedFileBringsEverythingBack() async throws {
+        let store = BookmarkStore(url: fileURL)
+        _ = await store.addFolder(name: "A & <b>", in: BookmarkFolder.top, id: "a")
+        _ = await store.addFolder(name: "食谱", in: "a", id: "b")
+        let pages = [("https://a.example/?q=1&amp;x=%22", "\"Soup\" &amp; <script>", "b"), ("https://b.example/", "", "a"), ("https://c.example/", "Two\nlines", BookmarkFolder.top)]
+        for (index, page) in pages.enumerated() {
+            _ = await store.add(url: URL(string: page.0)!, title: page.1, at: Date(timeIntervalSince1970: 100 + Double(index)))
+            _ = await store.edit(url: page.0, address: page.0, title: page.1, folder: page.2)
+        }
+        let data = try await BookmarkExport(store: store).data()
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("<script>"))
+        let content = try XCTUnwrap(BookmarkHTMLReader.read(data))
+        XCTAssertEqual(lines(content), ["A & <b>/食谱: \"Soup\" &amp; <script>", "A & <b>: ", ": Two lines"])
+        XCTAssertEqual(content.pages.map(\.url), pages.map(\.0))
+        XCTAssertEqual(content.pages.map { $0.addedAt?.timeIntervalSince1970 }, [100, 101, 102])
+    }
+
     func testAnImportThatCannotBeWrittenAddsNothing() async throws {
         let store = BookmarkStore(url: fileURL)
         _ = await store.add(url: URL(string: "https://own.example/")!, title: "own")

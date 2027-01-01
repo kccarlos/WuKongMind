@@ -240,3 +240,7 @@ Settings › Data & privacy › Import Bookmarks: short steps, the system file p
 - **No history.** Apple documents `History.json`, but translates the file names, and the payment cards are a JSON file too. Finding the history would mean opening the cards.
 - **Result:** folders are kept, and one with the same name in the same place is used again. Saved addresses are skipped. Imported bookmarks come after the person's own, so Home does not change.
 - **Limit:** 5,000 bookmarks (was 2,000). Measured in a Debug build on a cloud Mac's simulator, 2027-01-01, median: suggestion lookup 1.6 ms with 2,000, 3.7 ms with 5,000, 8.0 ms with 10,000 (gate 5 ms); adding one 3.6 and 8.0 ms (gate 30 ms); import of 5,000 takes 18 ms after 0.6 s of reading.
+
+## 13. Export
+
+Settings › Data & privacy › Export Bookmarks opens the share sheet with `WukongMind Bookmarks.html`, the same kind of file that the import reads: folders, titles, addresses and dates. Exported and imported again, nothing is lost. The file is made on the device when the person has chosen where it goes.

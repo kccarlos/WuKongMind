@@ -6627,6 +6627,23 @@
         }
       }
     },
+    "Export Bookmarks" : {
+      "comment" : "Settings row: shares the bookmarks as an HTML file",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出書籤"
+          }
+        }
+      }
+    },
     "Folder" : {
       "comment" : "Field: the bookmark folder an item is in",
       "localizations" : {
@@ -6754,23 +6771,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "來自 Safari"
-          }
-        }
-      }
-    },
-    "From Safari, Chrome, Edge or Firefox" : {
-      "comment" : "Settings: what Import Bookmarks can read",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "来自 Safari、Chrome、Edge 或 Firefox"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "來自 Safari、Chrome、Edge 或 Firefox"
           }
         }
       }
@@ -7038,6 +7038,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "匯入書籤"
+          }
+        }
+      }
+    },
+    "Import from Safari, Chrome, Edge or Firefox. The export is an HTML file that every browser can read." : {
+      "comment" : "Settings: under Import Bookmarks and Export Bookmarks",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可从 Safari、Chrome、Edge 或 Firefox 导入。导出的是 HTML 文件，各种浏览器都能读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可從 Safari、Chrome、Edge 或 Firefox 匯入。匯出的是 HTML 檔案，各種瀏覽器都能讀取。"
           }
         }
       }
