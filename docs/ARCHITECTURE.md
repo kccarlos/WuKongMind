@@ -136,6 +136,14 @@ swipe removes every override of that host (`resetSiteSettings(forHost:)`), and
 
 The page menu's **Save as PDF** row (`forumMenuSavePDF`) calls `PagePDFExport.start` (`PagePDF.swift`): `WKWebView.pdf(configuration:)` makes the page as one PDF page per 14,400 pt slice (WebKit cuts a single page there), merged, `PagePDFFile` writes it to `<tmp>/PagePDF/<title>.pdf`, and the page menu shows `PageShareSheet` with that file (Print excluded). The folder is emptied before the next save and when the sheet finishes. Work over one second shows a pill with Cancel (`PagePDFPill`); a failure shows an alert. Nothing runs at launch, on page load or on navigation; no state is stored. Design: [design-print-pdf.md](wukongmind/design-print-pdf.md).
 
+### Reader
+
+The page menu shows **Show Reader** (`forumMenuReader`) when the page has an article. `PageReader` (one per tab, `ForumBrowserModel.reader`) asks the page after its load with `ReaderArticle.script`, in the app's own script world; forum pages are not asked (the summary and post tools cover them), blog posts are.
+
+- **No page code.** The script answers with a small tree of known elements. `ReaderArticle` keeps only the tags and attributes on its list, escapes every text and address and writes our own HTML. That page runs in a second web view with scripts off and a policy that allows pictures only. Pictures are the ones the page shows, or will show on scrolling from a host that already gave it one; single pixels and icons are left out. The page itself is not requested again, and no model is used.
+- **Over the page.** The Reader covers the tab's web view, which stays loaded at its place. `shownWebView` is what the person sees: the bar, find, selected text, print, PDF, tab pictures and voice scrolling use it. `agentBridge`, read aloud and summaries stay with the page below. Back, the edge swipe and the button close the Reader; another document or path closes it; so does an Agent action that changes the page or shows a place on it, and every `run_js` of the Agent, which may change anything.
+- **Look.** Size, font and background live in `ReaderStyleStore` (UserDefaults, this device, all pages).
+
 ### App state, work queue, and settings
 
 | File | Role |

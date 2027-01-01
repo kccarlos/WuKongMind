@@ -434,6 +434,10 @@ struct BrowserContent: View {
                 .ignoresSafeArea(.keyboard, edges: .bottom)
                 .allowsHitTesting(!blocksWebView)
                 .accessibilityHidden(blocksWebView)
+                .modifier(ReaderOverPage(
+                    browser: browser, isCovered: blocksWebView, topInset: floatingTopBarInset,
+                    ignoresBottomSafeArea: webViewIgnoresBottomSafeArea, isSwipeOff: app.router.isTabOverviewPresented
+                ))
             if showsHome {
                 HomeView(
                     app: app,

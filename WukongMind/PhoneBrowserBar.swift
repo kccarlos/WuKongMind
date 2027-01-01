@@ -1320,7 +1320,7 @@ struct PhoneMorphingBar: View {
 
 /// Glass capsule material: Liquid Glass on iOS 26+, `.bar` material below, solid `surface` + `borderStrong`
 /// when Reduce Transparency or Increase Contrast is enabled.
-private struct PhoneBarGlassSurface: ViewModifier {
+struct PhoneBarGlassSurface: ViewModifier {
     let reduceTransparency: Bool
     let increasedContrast: Bool
 
@@ -2308,6 +2308,7 @@ struct ForumMenuButton: View {
                 )
             }
             if let pageURL {
+                ReaderMenuItem(app: app, browser: browser, reader: browser.reader)
                 if Bookmark.isSavable(pageURL) {
                     Button(action: app.addBookmarkOfCurrentPage) {
                         Label("Add Bookmark", systemImage: "bookmark")
@@ -2351,7 +2352,7 @@ struct ForumMenuButton: View {
         .menuOrder(.fixed)
         .sheet(isPresented: $showsShare) {
             if let pageURL {
-                PageShareSheet(items: PageShareItems.make(url: pageURL, title: browser.pageTitle, webView: browser.existingWebView))
+                PageShareSheet(items: PageShareItems.make(url: pageURL, title: browser.pageTitle, webView: browser.existingWebView, printed: browser.shownWebView))
                     .presentationDetents([.medium, .large])
             }
         }
@@ -2375,7 +2376,7 @@ struct ForumMenuButton: View {
     }
 
     private func savePDF() {
-        guard let webView = browser.existingWebView else { return }
+        guard let webView = browser.shownWebView else { return }
         let title = browser.pageTitle == ForumBrowserModel.defaultPageTitle ? nil : browser.pageTitle
         app.pdfExport.start(renderer: webView, title: title, host: pageURL?.host())
     }

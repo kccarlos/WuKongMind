@@ -6,12 +6,13 @@ import WebKit
 /// the `WKWebView` itself, which is what makes "Add to Home Screen" appear (once the
 /// entitlement is granted), and a print item that adds Print to the sheet.
 enum PageShareItems {
-    static func make(url: URL, title: String?, webView: WKWebView?) -> [Any] {
+    /// `printed`: what Print takes when it is not the page itself (the Reader).
+    static func make(url: URL, title: String?, webView: WKWebView?, printed: WKWebView? = nil) -> [Any] {
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         var items: [Any] = [PageShareLink(url: url, title: trimmed?.isEmpty == false && trimmed != ForumBrowserModel.defaultPageTitle ? trimmed : nil)]
         if let webView {
             items.append(webView)
-            items.append(PagePrintItem(webView: webView))
+            items.append(PagePrintItem(webView: printed ?? webView))
         }
         return items
     }

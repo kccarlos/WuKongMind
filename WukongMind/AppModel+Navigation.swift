@@ -527,6 +527,10 @@ extension AppModel {
             browser.hideForumsHome()
                 return BrowseResult(status: .moved, shown: historyMoveDescription(verb: "Went back", url: browser.currentURL, title: browser.pageTitle))
         }
+        if browser.reader.webView != nil {
+            browser.reader.hide()
+            return BrowseResult(status: .moved, shown: "Closed the Reader view; the page itself is on screen.")
+        }
         guard browser.canGoBack else { return BrowseResult(status: .endOfList, shown: "There is nothing to go back to.") }
         let item = browser.webView.backForwardList.backItem
         browser.goBack()
@@ -569,15 +573,16 @@ extension AppModel {
         guard !browser.showsForumsHome, browser.webView.url != nil || browser.currentURL != nil else {
             return BrowseResult(status: .unavailable, shown: "No page is open to scroll.")
         }
-        let scrollView = browser.webView.scrollView
+        let webView = browser.shownWebView ?? browser.webView
+        let scrollView = webView.scrollView
         let topInset = scrollView.adjustedContentInset.top
         let fallbackViewport = max(0, scrollView.bounds.height - topInset - scrollView.adjustedContentInset.bottom)
         var currentY = max(0, scrollView.contentOffset.y + topInset)
         var viewport = fallbackViewport > 0 ? fallbackViewport : 600
         var docHeight = max(scrollView.contentSize.height, viewport)
 
-        if let metrics = await browser.webView.bounded(.seconds(2), {
-            browser.webView.callAsyncJavaScript(
+        if let metrics = await webView.bounded(.seconds(2), {
+            webView.callAsyncJavaScript(
                 "const e=document.scrollingElement||document.documentElement;return{y:window.scrollY||0,vh:window.innerHeight||0,h:e?e.scrollHeight:0};",
                 arguments: [:], in: nil, in: .defaultClient, completionHandler: $0
             )
@@ -604,9 +609,9 @@ extension AppModel {
         }
 
         scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: targetY - topInset), animated: false)
-        browser.webView.layoutIfNeeded()
-        _ = await browser.webView.bounded(.seconds(2)) {
-            browser.webView.callAsyncJavaScript(
+        webView.layoutIfNeeded()
+        _ = await webView.bounded(.seconds(2)) {
+            webView.callAsyncJavaScript(
                 "window.scrollTo({top:y,behavior:'instant'});for(let i=0;i<20&&Math.abs((window.scrollY||0)-y)>2;i++)await new Promise(r=>setTimeout(r,10));return window.scrollY;",
                 arguments: ["y": Double(targetY.rounded())], in: nil, in: .defaultClient, completionHandler: $0
             )

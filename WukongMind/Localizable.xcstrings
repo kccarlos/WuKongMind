@@ -5445,7 +5445,7 @@
       }
     },
     "Automatic" : {
-      "comment" : "Browser address bar position: bottom on iPhone and in narrow windows, top in the iPad split layout\nWhen WukongMind opens: Home on the first launch of the day, else the last site",
+      "comment" : "Browser address bar position: bottom on iPhone and in narrow windows, top in the iPad split layout\nReader background: light or dark like the system\nWhen WukongMind opens: Home on the first launch of the day, else the last site",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -9606,6 +9606,210 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已顯示卡片"
+          }
+        }
+      }
+    },
+    "System" : {
+      "comment" : "Reader font: the system's own",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统字体"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系統字體"
+          }
+        }
+      }
+    },
+    "Light" : {
+      "comment" : "Reader background",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浅色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "淺色"
+          }
+        }
+      }
+    },
+    "Sepia" : {
+      "comment" : "Reader background: warm paper",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "米黄"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "米黃"
+          }
+        }
+      }
+    },
+    "Dark" : {
+      "comment" : "Reader background",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深色"
+          }
+        }
+      }
+    },
+    "Show Reader" : {
+      "comment" : "Page menu row: shows the article alone, without the page around it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示阅读器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示閱讀器"
+          }
+        }
+      }
+    },
+    "Hide Reader" : {
+      "comment" : "Page menu row and button: back from the article alone to the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏阅读器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏閱讀器"
+          }
+        }
+      }
+    },
+    "Smaller text" : {
+      "comment" : "Reader menu button",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缩小文字"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "縮小文字"
+          }
+        }
+      }
+    },
+    "Larger text" : {
+      "comment" : "Reader menu button",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放大文字"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放大文字"
+          }
+        }
+      }
+    },
+    "Font" : {
+      "comment" : "Reader menu: heading over the fonts",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字体"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字體"
+          }
+        }
+      }
+    },
+    "Background" : {
+      "comment" : "Reader menu: heading over the background colors",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景"
+          }
+        }
+      }
+    },
+    "Text size, font and background" : {
+      "comment" : "Button over the Reader that opens its menu",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字大小、字体和背景"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字大小、字體和背景"
+          }
+        }
+      }
+    },
+    "Couldn't make a Reader view of this page." : {
+      "comment" : "Toast after Show Reader when the page gives no article",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法为此网页生成阅读器视图。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法為此網頁產生閱讀器視圖。"
           }
         }
       }

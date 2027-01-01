@@ -15,9 +15,9 @@ extension AppModel {
     }
 
     func performSelectionAction(_ action: PageSelectionAction, in browser: ForumBrowserModel) async {
-        guard let webView = browser.existingWebView, let url = webView.url, ForumBrowserModel.isBrowsableURL(url) else { return }
+        guard let webView = browser.shownWebView, let url = webView.url, ForumBrowserModel.isBrowsableURL(url) else { return }
         let title = BrowseText.pageTitle(webView.title)
-        guard let passage = await PageSelection.read(in: webView, lastFrame: browser.quotes.selectionFrame) else {
+        guard let passage = await PageSelection.read(in: webView, lastFrame: webView === browser.existingWebView ? browser.quotes.selectionFrame : nil) else {
             presentToast(TabClosedToastState(message: String(
                 localized: "Couldn't read the selected text.",
                 comment: "Toast after Ask or Explain on selected page text that the page does not give"

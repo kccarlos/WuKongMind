@@ -305,6 +305,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         handler.quotes = quotes
         return handler
     }()
+    /// The page's article alone, over the page (PageReader.swift).
+    private(set) lazy var reader = PageReader(browser: self)
     /// A link's long-press menu (PageLinkMenu.swift): nil means no app is there to act.
     var linkMenuCanOpenTab: (() -> Bool?)?
     var onLinkAction: ((PageLinkAction, URL) -> Void)?
@@ -552,7 +554,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         guard let webView = existingWebView else { return }
         findWaitsForPage = webView.backForwardList.currentItem == nil && activeNavigation != nil
         guard !findWaitsForPage else { return }
-        webView.findInteraction?.presentFindNavigator(showingReplace: false)
+        (shownWebView ?? webView).findInteraction?.presentFindNavigator(showingReplace: false)
     }
 
     /// Find on Page was asked for while the first page was still loading.
@@ -673,6 +675,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         agentBridge.navigator = self
         agentBridge.translation = translation
         routeMessageHandler.browser = self
+        agentBridge.onPageInFront = { [weak self] in self?.reader.hide() }
         browseMessageHandler.browser = self
 
         let trimmedRestoredTitle = restoredTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -885,6 +888,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// `pageTitle`, `scrollPosition`, and `pageContext` so the tab reloads cleanly when shown.
     func unloadWebView() {
         guard let oldWebView = allocatedWebView else { return }
+        reader.pageChanged()
         cancelPageDialog()
         refreshScrollPositionFromWebView()
         restoredPage = currentURL.map { ($0, pageTitle) }
@@ -928,7 +932,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
 
     /// Captures a lightweight thumbnail snapshot of the loaded page when available.
     func captureTabSnapshot() async -> UIImage? {
-        guard let webView = allocatedWebView,
+        guard let webView = shownWebView,
               !showsForumsHome,
               currentURL != nil,
               webView.alpha > 0.01,
@@ -1174,9 +1178,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         activeNavigationStarted = false
     }
 
-    /// Back also leaves the Forums home when it covers a page.
+    /// Back also leaves the Forums home when it covers a page, and the Reader.
     var canNavigateBack: Bool {
-        (isForumsHomeRequested && currentURL != nil) || (canGoBack && !showsForumsHome)
+        (isForumsHomeRequested && currentURL != nil) || ((canGoBack || reader.webView != nil) && !showsForumsHome)
     }
 
     var canNavigateForward: Bool { canGoForward && !showsForumsHome }
@@ -1184,6 +1188,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     func navigateBack() {
         if isForumsHomeRequested, currentURL != nil {
             hideForumsHome()
+        } else if reader.webView != nil {
+            reader.hide()
         } else {
             goBack()
         }
@@ -1280,6 +1286,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// Clears delegate-facing callbacks when closing a tab so late WebKit IPC
     /// from the closed web view cannot update app state.
     func detachCallbacks() {
+        reader.pageChanged()
         cancelPageDialog()
         pageDialogAudience = { .nobody }
         onPageContextChanged = nil
@@ -1502,6 +1509,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         // A page often changes `document.title` after `pushState`: the old title is not the new page's.
         let previousTitle = pageTitle
         updateNavigationState(url: url, title: title)
+        reader.routeChanged(to: url)
         if let onVisit,
            let event = historyTracker.routed(
                method, key: historyKey(of: url), title: title == previousTitle ? "" : title,
@@ -1982,6 +1990,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
         if webView === agentBridge.webView { agentBridge.documentCommitted() }
         pageIsDead = false
         restoredScrollAwaitsFrame = false
+        reader.pageChanged()
         cancelPageDialog()
         if webView.url != pageDialogs.url { pageDialogs = PageDialogState(url: webView.url) }
         guard isCurrentNavigation(navigation) else {
@@ -2039,6 +2048,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
             }
             // A full load starts a fresh bridge: mark the landing post again.
             await self.probeCurrentPage()
+            self.reader.checkPage()
             self.applyPendingHighlight(afterLoad: true)
             self.onDidFinishPageLoad?()
             #if DEBUG
@@ -2332,7 +2342,7 @@ final class BrowserTabsWebHostView: UIView {
             .sink { [weak self, weak currentTab] isHomeRequested, currentURL, isKeyboardVisible in
                 guard let self, let currentTab, self.observedBrowser === currentTab.browser else { return }
                 let isHome = isHomeRequested || currentURL == nil
-                let visible = self.showsCurrentWebViewOverride ?? !isHome
+                let visible = (self.showsCurrentWebViewOverride ?? !isHome) && currentTab.browser.reader.webView == nil
                 if let webView = currentTab.browser.existingWebView, webView.superview === self {
                     webView.isHidden = false
                     webView.alpha = visible ? 1 : 0
@@ -2342,7 +2352,8 @@ final class BrowserTabsWebHostView: UIView {
             }
         }
 
-        let isCurrentVisible = showsCurrentWebViewOverride ?? !currentTab.showsHome
+        // Clear, not hidden, under Home and the Reader: WebKit slows a hidden page down.
+        let isCurrentVisible = (showsCurrentWebViewOverride ?? !currentTab.showsHome) && currentTab.browser.reader.webView == nil
         // Unloaded while there was no host to be in (its process died): load it, not a blank view.
         currentTab.loadIfNeeded()
         let currentWebView = currentTab.browser.webView
@@ -2383,7 +2394,7 @@ final class BrowserTabsWebHostView: UIView {
               let currentTab = tabs.tabs.first(where: { $0.id == tabs.currentTabID }) ?? tabs.tabs.first,
               let webView = currentTab.browser.existingWebView,
               webView.superview === self else { return }
-        let visible = showsCurrentWebViewOverride ?? !currentTab.showsHome
+        let visible = (showsCurrentWebViewOverride ?? !currentTab.showsHome) && currentTab.browser.reader.webView == nil
         webView.accessibilityElementsHidden = !visible || hidesCurrentWebViewAccessibility()
     }
 
