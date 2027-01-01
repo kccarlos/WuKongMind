@@ -185,6 +185,62 @@ final class VoiceChatRecordTests: XCTestCase {
         }
     }
 
+    // MARK: A continued answer
+
+    /// Continue puts a saved answer on the screen, so voice gets it: also one that only the archive has, and the
+    /// follow-ups of an old Research run. Deleted in History, it is gone for voice, and it is never saved twice.
+    func testAContinuedAnswerIsInTheChatUntilItIsDeletedFromHistory() async throws {
+        for (name, isArchived, hasFollowUps) in [("archived", true, false), ("Research", false, true), ("archived Research", true, true)] {
+            transports = []
+            var saved = AgentRun(siteURL: "https://forum.invalid", goal: "Question lighthouse", provider: .gemini, model: "m")
+            saved.loop = hasFollowUps ? .research : .agent
+            saved.result = .completed
+            saved.initialAnswer = "Reply lantern"
+            saved.answer = hasFollowUps ? "Reply harbour" : saved.initialAnswer
+            if hasFollowUps { saved.followUps = [ChatMessage(role: .user, content: "Question ferry"), ChatMessage(role: .assistant, content: "Reply harbour")] }
+            saved.createdAt = Date(timeIntervalSince1970: 1_790_000_000)
+            let app = try makeApp(saved: saved, isArchived: isArchived), clock = ManualVoiceClock()
+            let key = "a:" + saved.id.uuidString
+            let run = isArchived ? AgentRun(archived: try XCTUnwrap(app.archivedEntry(key: key))) : try XCTUnwrap(app.agentRuns.first)
+            let count = app.agentRuns.count
+            XCTAssertEqual(count, isArchived ? 0 : 1, name)
+            await app.continueSavedAnswer(run)
+            let tab = app.tabs.currentTab
+            XCTAssertEqual(tab.agentSession.runs.count, hasFollowUps ? 2 : 1, name)
+
+            let rest = try await quietEnd(try await connected(app, clock: clock), clock: clock)
+            XCTAssertEqual(note(0).components(separatedBy: "Question lighthouse").count, 2, "\(name): once, not a title too: \(note(0))")
+            XCTAssertTrue(note(0).contains("Reply lantern"), name)
+            XCTAssertEqual(note(0).contains("Question ferry") && note(0).contains("Reply harbour"), hasFollowUps, name)
+            XCTAssertTrue(app.canGoOn(with: rest, at: clock.now), name)
+            XCTAssertEqual(app.archiveTabConversationToHistory(tab), [], name)
+
+            if isArchived { app.deleteArchived(key: key) } else { app.deleteAgentRun(id: saved.id) }
+            XCTAssertFalse(app.canGoOn(with: rest, at: clock.now), "\(name): voice still knows it")
+            let next = try await connected(app, clock: clock)
+            XCTAssertFalse(sent(1).contains("lighthouse") || sent(1).contains("lantern") || sent(1).contains("ferry"), "\(name): \(note(1))")
+            next.stop()
+            XCTAssertEqual(app.archiveTabConversationToHistory(tab), [], name)
+            XCTAssertEqual(app.agentRuns.count, 0, "\(name): not saved again")
+        }
+    }
+
+    /// An app whose History has `saved`, or only its archive has.
+    private func makeApp(saved: AgentRun, isArchived: Bool) throws -> AppModel {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let store = PersistentStore(fileURL: folder.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+        try store.save(AppSnapshot(agentRuns: isArchived ? [] : [saved]))
+        if isArchived {
+            let archive = HistoryArchive(directory: folder.appendingPathComponent("HistoryArchive", isDirectory: true))
+            XCTAssertTrue(archive.write(try XCTUnwrap(HistoryArchive.Entry(saved))))
+        }
+        return setUpVoice(AppModel(
+            store: store, aiService: StateAIStub(), browser: ForumBrowserModel(startsUnloaded: true), podcastPlayer: PodcastPlayer.makeForTesting()
+        ))
+    }
+
     /// Goes quiet, as after the voice's own timeout.
     private func quietEnd(_ session: VoiceSession, clock: ManualVoiceClock, handle: String? = "h-1") async throws -> VoiceSession.Resumption {
         if let handle {
@@ -345,8 +401,9 @@ final class VoiceChatRecordTests: XCTestCase {
 
     // MARK: Helpers
 
-    private func makeApp() -> AppModel {
-        let app = LiveReplaySupport.makeApp(self)
+    private func makeApp() -> AppModel { setUpVoice(LiveReplaySupport.makeApp(self)) }
+
+    private func setUpVoice(_ app: AppModel) -> AppModel {
         app.settings.voiceEnabled = true
         var gemini = app.settings.configuration(for: .gemini)
         gemini.apiKey = "test-key"

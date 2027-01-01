@@ -244,6 +244,14 @@ final class ForumSourcesCache {
 
     func resolve(for run: BrowserAgentRun, reply: String, siteURL: String, app: AppModel) -> Value? {
         let shapeRows = run.toolCalls.filter { $0.shape != nil && !$0.isRunning }
+        if let saved = run.continuedFrom {
+            let key = Key(reply: reply, shapeRowIDs: [], siteURL: saved.siteURL)
+            if let cached = entries[run.id], cached.key == key { return cached.value }
+            let sources = saved.sources.compactMap(\.source), parse = app.linkParser(for: saved)
+            let value = Value(annotatedReply: AgentSources.annotate(reply, sources: sources, parse: parse), sources: sources, siteURL: saved.siteURL)
+            entries[run.id] = (key, value)
+            return value
+        }
         guard !shapeRows.isEmpty else { entries.removeValue(forKey: run.id); return nil }
         let key = Key(reply: reply, shapeRowIDs: shapeRows.map(\.id), siteURL: siteURL)
         if let cached = entries[run.id], cached.key == key { return cached.value }

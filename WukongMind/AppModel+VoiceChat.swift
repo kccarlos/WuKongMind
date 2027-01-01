@@ -16,9 +16,9 @@ extension AppModel {
     func attachChat(to session: VoiceSession, goingOnWith previous: VoiceChatScope? = nil) {
         let provider: VoiceProvider = session.configuration.endpoint.isVertex ? .vertex : .aiStudio
         let conversationID = previous?.conversationID ?? tabs.currentTab.conversationID
-        let savedBefore = savedChats
+        let savedBefore = savedChats(with: conversationID)
         session.chatScope = { [weak self] in
-            VoiceChatScope(conversationID: conversationID, saved: savedBefore.union(self?.savedChats ?? []))
+            VoiceChatScope(conversationID: conversationID, saved: savedBefore.union(self?.savedChats(with: conversationID) ?? []))
         }
         session.chatRecord = { [weak self] in
             guard let self, VoiceConsent.isGranted(provider, in: self.settings) else { return nil }
@@ -33,6 +33,16 @@ extension AppModel {
     }
 
     private var savedChats: Set<UUID> { Set(agentRuns.filter(\.isFinished).map(\.id)) }
+
+    /// Also the archived answers that were continued in this conversation: voice gets them with its rounds.
+    private func savedChats(with conversationID: UUID) -> Set<UUID> {
+        let session = tabs.tabs.first { $0.conversationID == conversationID }?.agentSession
+        session?.loadConversationIfNeeded()
+        let runs = session?.runs ?? []
+        return savedChats.union(runs.compactMap(\.continuedFrom?.savedID).filter(isArchivedAnswer))
+    }
+
+    private func isArchivedAnswer(_ id: UUID) -> Bool { isArchived(key: "a:" + id.uuidString) }
 
     /// Whether a conversation that rested may go on: the same key and model, and nothing it may have heard of the typed
     /// chat was deleted since. An answer that moved to the archive is still there.
@@ -60,11 +70,13 @@ extension AppModel {
 
     /// History had the answer and has no record of it now: the person deleted it there.
     private func isDeletedFromHistory(_ run: BrowserAgentRun) -> Bool {
-        !agentRuns.contains { Self.isRecord($0, of: run) } && wasDeletedFromHistory(run)
+        if let id = run.continuedFrom?.savedID { return !agentRuns.contains { $0.id == id } && !isArchivedAnswer(id) }
+        return !agentRuns.contains { Self.isRecord($0, of: run) } && wasDeletedFromHistory(run)
     }
 
-    /// By the start alone: the goal can differ from the prompt shown.
+    /// A continued answer by its id, any other by the start alone: the goal can differ from the prompt shown.
     private static func isRecord(_ saved: AgentRun, of run: BrowserAgentRun) -> Bool {
-        abs(saved.createdAt.timeIntervalSince(run.startedAt)) < 0.05
+        if let id = run.continuedFrom?.savedID { return saved.id == id }
+        return abs(saved.createdAt.timeIntervalSince(run.startedAt)) < 0.05
     }
 }
