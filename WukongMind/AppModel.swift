@@ -715,7 +715,10 @@ final class AppModel: ObservableObject {
                         )
                     } : nil,
                     siteToolStateStore: app.siteToolStateStore,
-                    tabs: TabsToolContext(tabs: app.tabs, sourceTabID: id),
+                    tabs: TabsToolContext(
+                        tabs: app.tabs, sourceTabID: id,
+                        prompt: { [weak sessionBox] in sessionBox?.value?.lastUserPrompt ?? "" }, confirmations: confirmations
+                    ),
                     crossSite: { [weak sessionBox] in sessionBox?.value?.crossSite },
                     readBeyondPage: { [weak sessionBox] pageURL in
                         sessionBox?.value?.crossSite?.readBeyondPage(pageURL: pageURL) ?? false
