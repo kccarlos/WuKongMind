@@ -11,6 +11,7 @@ final class SettingsNavigationUITests: DCUITestCase {
         ("sites", "Sites"),
         ("browser", "Browser"),
         ("voice", "Voice"),
+        ("readaloud", "Read aloud"),
         ("sync", "iCloud Sync"),
         ("data", "Data & privacy"),
         ("help", "Help & about")

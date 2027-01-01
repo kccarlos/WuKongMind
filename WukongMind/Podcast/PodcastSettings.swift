@@ -33,7 +33,7 @@ enum PodcastEngineChoice: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .automatic: String(localized: "Automatic")
         case .google: String(localized: "Google voices", comment: "Speech engine setting: Gemini text-to-speech")
-        case .onDevice: String(localized: "On-device voices", comment: "Speech engine setting: the iPhone's built-in voices")
+        case .onDevice: String(localized: "On this device", comment: "Speech engine setting: the built-in voices of the iPhone or iPad")
         }
     }
 }

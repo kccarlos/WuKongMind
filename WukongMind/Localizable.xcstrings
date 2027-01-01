@@ -6474,6 +6474,23 @@
         }
       }
     },
+    "Each text you listen to is sent to Google, and Google charges your key for it." : {
+      "comment" : "Settings › Read aloud: what Google's voices cost",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你收听的每段文字都会发送给 Google，费用由 Google 计入你的密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你收聽的每段文字都會傳送給 Google，費用由 Google 計入你的金鑰。"
+          }
+        }
+      }
+    },
     "Edit" : {
       "comment" : "Bookmarks: button that lets the person reorder the list and tap a row to change it",
       "localizations" : {
@@ -6740,6 +6757,57 @@
         }
       },
       "comment" : "Keep history option"
+    },
+    "Free, also without a connection" : {
+      "comment" : "Settings › Read aloud: about the built-in voices",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费，没有网络也能用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免費，沒有網路也能用"
+          }
+        }
+      }
+    },
+    "Free. The text stays on this device." : {
+      "comment" : "Settings › Read aloud: what the built-in voices cost",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费。文字不会离开本设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免費。文字不會離開本裝置。"
+          }
+        }
+      }
+    },
+    "Google voices when you have a Google key, which costs money. Otherwise this device." : {
+      "comment" : "Settings › Read aloud: what Automatic does",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 Google 密钥时用 Google 的声音，会产生费用；否则用本设备的声音。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 Google 金鑰時用 Google 的聲音，會產生費用；否則用本裝置的聲音。"
+          }
+        }
+      }
     },
     "From Chrome, Edge or Firefox" : {
       "comment" : "Import Bookmarks: section title",
@@ -7457,6 +7525,23 @@
         }
       }
     },
+    "More natural. Paid with your Google key." : {
+      "comment" : "Settings › Read aloud: about Google's voices",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更自然。费用计入你的 Google 密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更自然。費用計入你的 Google 金鑰。"
+          }
+        }
+      }
+    },
     "New Folder" : {
       "comment" : "Bookmarks: button and title of the sheet that makes a folder",
       "localizations" : {
@@ -7792,6 +7877,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 %1$@，傳送給 %2$@：%3$@"
+          }
+        }
+      }
+    },
+    "On this device" : {
+      "comment" : "Speech engine setting: the built-in voices of the iPhone or iPad",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在本设备上"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在本裝置上"
           }
         }
       }
@@ -8505,6 +8607,23 @@
         }
       }
     },
+    "Speaks now" : {
+      "comment" : "Settings › Read aloud: the engine that is used at the moment",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前使用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前使用"
+          }
+        }
+      }
+    },
     "Started afresh: the model knows only what comes after this" : {
       "comment" : "Voice model log: kind of entry, after a reconnect",
       "localizations" : {
@@ -8518,6 +8637,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新開始：模型只知道這之後的內容"
+          }
+        }
+      }
+    },
+    "The best installed voice for the text’s language is used. You can add better ones in the Settings app, under Accessibility." : {
+      "comment" : "Settings › Read aloud: about the built-in voices",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会使用已安装的、最适合文字语言的声音。你可以在“设置”App 的“辅助功能”中添加更好的声音。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會使用已安裝的、最適合文字語言的聲音。你可以在「設定」App 的「輔助使用」中加入更好的聲音。"
           }
         }
       }
@@ -8871,6 +9007,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "語音模型呼叫了 %@"
+          }
+        }
+      }
+    },
+    "Voice names and styles are Google’s." : {
+      "comment" : "Settings › Read aloud: below the picker of Google's voices",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声音的名称和风格由 Google 提供。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聲音的名稱和風格由 Google 提供。"
+          }
+        }
+      }
+    },
+    "Voices" : {
+      "comment" : "Settings › Read aloud: which speech engine to use",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聲音"
           }
         }
       }
@@ -17991,23 +18161,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "裝置端"
-          }
-        }
-      }
-    },
-    "On-device voices" : {
-      "comment" : "Speech engine setting: the iPhone's built-in voices",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本设备的声音"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本裝置的聲音"
           }
         }
       }

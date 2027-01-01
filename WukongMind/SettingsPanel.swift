@@ -43,6 +43,7 @@ struct SettingsRootView: View {
 
             Section("Voice") {
                 row(.voice, value: app.settings.voiceEnabled ? String(localized: "On") : String(localized: "Off"))
+                row(.readAloud, value: app.podcast.engineInUse.label)
             }
 
             Section("Your data") {
@@ -210,6 +211,8 @@ struct SettingsDestination: View {
             SettingsWatchedPage(app: app).toggleStyle(DCSwitchStyle())
         case .voice:
             SettingsVoicePage(app: app, voice: app.voice).toggleStyle(DCSwitchStyle())
+        case .readAloud:
+            SettingsReadAloudPage(app: app)
         case .gestures:
             SettingsGesturesPage(app: app)
         case .browser:
