@@ -421,7 +421,9 @@ struct AIDrawerContent: View {
     static func window() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        return scene?.keyWindow ?? scene?.windows.first
+        // Never the app lock's cover, which is above the app's level.
+        let key = scene?.keyWindow
+        return key?.windowLevel == .normal ? key : scene?.windows.first { $0.windowLevel == .normal }
     }
 }
 

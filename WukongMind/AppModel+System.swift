@@ -17,8 +17,19 @@ extension AppModel: SystemEntryRouting {
         settings.hasCompletedOnboarding
     }
 
-    func perform(_ action: SystemEntryAction) {
+    /// Something from outside the app (a link, Siri, a notice, Spotlight): it waits for the app lock.
+    func openFromOutside(_ open: @escaping (AppModel) -> Void) {
         noteExternalEntry()
+        appLock.whenOpen { [weak self] in
+            if let self { open(self) }
+        }
+    }
+
+    func perform(_ action: SystemEntryAction) {
+        openFromOutside { $0.performNow(action) }
+    }
+
+    private func performNow(_ action: SystemEntryAction) {
         switch action {
         case .summarize(let url):
             // The share extension's path: open the topic, then summarize

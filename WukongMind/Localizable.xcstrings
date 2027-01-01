@@ -998,6 +998,40 @@
         }
       }
     },
+    "After 1 minute" : {
+      "comment" : "App lock: how soon it locks",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 分钟后"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 分鐘後"
+          }
+        }
+      }
+    },
+    "After 15 minutes" : {
+      "comment" : "App lock: how soon it locks",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "15 分钟后"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "15 分鐘後"
+          }
+        }
+      }
+    },
     "Another tab" : {
       "comment" : "Row above the browser bar, before what the Agent's run in a tab without a site needs",
       "localizations" : {
@@ -1011,6 +1045,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "另一個分頁"
+          }
+        }
+      }
+    },
+    "App lock" : {
+      "comment" : "Settings: section header",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用锁"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 鎖定"
+          }
+        }
+      }
+    },
+    "At once" : {
+      "comment" : "App lock: locks as soon as the app is left",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即"
+          }
+        }
+      }
+    },
+    "Hides WukongMind in the app switcher and asks when you come back. Your device passcode always works. Tasks and read aloud go on." : {
+      "comment" : "Settings: app lock footer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在应用切换器中隐藏 WukongMind，返回时需要验证。设备密码始终可用。任务和朗读会继续进行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 App 切換器中隱藏 WukongMind，返回時需要驗證。裝置密碼一律可用。任務和朗讀會繼續進行。"
           }
         }
       }
@@ -2243,6 +2328,23 @@
         }
       }
     },
+    "Lock" : {
+      "comment" : "App lock: how soon after leaving the app it locks",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁定时机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鎖定時機"
+          }
+        }
+      }
+    },
     "Open Link" : {
       "comment" : "Shortcuts action and Siri shortcut",
       "localizations" : {
@@ -2290,6 +2392,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 WukongMind 的新分頁中打開網頁。"
+          }
+        }
+      }
+    },
+    "Require Face ID" : {
+      "comment" : "Settings: app lock switch",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要面容 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 Face ID"
+          }
+        }
+      }
+    },
+    "Require Optic ID" : {
+      "comment" : "Settings: app lock switch",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 Optic ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 Optic ID"
+          }
+        }
+      }
+    },
+    "Require Passcode" : {
+      "comment" : "Settings: app lock switch",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要密码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要密碼"
+          }
+        }
+      }
+    },
+    "Require Touch ID" : {
+      "comment" : "Settings: app lock switch",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要触控 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 Touch ID"
           }
         }
       }
@@ -2392,6 +2562,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "稍後再說"
+          }
+        }
+      }
+    },
+    "Set a passcode on this device to use the app lock." : {
+      "comment" : "Settings: app lock footer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在此设备上设置密码，才能使用应用锁。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在此裝置上設定密碼，才能使用 App 鎖定。"
           }
         }
       }
@@ -9963,6 +10150,74 @@
         }
       }
     },
+    "Turn off the app lock" : {
+      "comment" : "App lock: why Face ID or the passcode is asked for",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭应用锁"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉 App 鎖定"
+          }
+        }
+      }
+    },
+    "Turn on the app lock" : {
+      "comment" : "App lock: why Face ID or the passcode is asked for",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启应用锁"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 App 鎖定"
+          }
+        }
+      }
+    },
+    "Unlock" : {
+      "comment" : "App lock: button on the cover",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解鎖"
+          }
+        }
+      }
+    },
+    "Unlock WukongMind" : {
+      "comment" : "App lock: why Face ID or the passcode is asked for",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁 WukongMind"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解鎖 WukongMind"
+          }
+        }
+      }
+    },
     "Vocabulary" : {
       "comment" : "Voice model log: part of the set-up, words that help the transcription",
       "localizations" : {
@@ -10129,6 +10384,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同時包括 %@"
+          }
+        }
+      }
+    },
+    "WukongMind is locked" : {
+      "comment" : "App lock: VoiceOver label of the logo on the cover",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WukongMind 已锁定"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WukongMind 已鎖定"
           }
         }
       }

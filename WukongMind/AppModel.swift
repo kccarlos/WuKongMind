@@ -367,6 +367,8 @@ final class AppModel: ObservableObject {
     let aiService: AIService
     let notifier: WatchNotifier
     private(set) lazy var runNotices = RunNotices(notifier: notifier)
+    /// Settings › Data & privacy (AppLock.swift).
+    let appLock: AppLock
     /// The question whether to tell when a run ends is up (`RootAlert.runNotices`).
     @Published var offersRunNotices = false
     /// A run was going when the app went to the background.
@@ -886,8 +888,10 @@ final class AppModel: ObservableObject {
         topicActivityDonor: TopicActivityDonating? = nil,
         backgroundGrace: BackgroundGracing? = nil,
         scriptStore: ScriptStore? = nil,
-        siteToolStateStore: SiteToolStateStore? = nil
+        siteToolStateStore: SiteToolStateStore? = nil,
+        appLock: AppLock? = nil
     ) {
+        self.appLock = appLock ?? (Self.isRunningTests ? .off() : .shared)
         self.store = store
         drafts = ComposerDrafts(
             file: Self.loadsOnlySamplePage && store.usesDefaultLocation ? nil : store.directoryURL.appendingPathComponent("unsent-text.txt"),
@@ -1161,9 +1165,10 @@ final class AppModel: ObservableObject {
         ) { [weak self] notification in
             guard let url = notification.object as? URL else { return }
             Task { @MainActor [weak self] in
-                self?.noteExternalEntry()
-                self?.browser.load(url)
-                self?.panelRoute = .topic
+                self?.openFromOutside {
+                    $0.browser.load(url)
+                    $0.panelRoute = .topic
+                }
             }
         }
         WatchBackgroundRefresh.perform = { [weak self] in
@@ -1294,6 +1299,11 @@ final class AppModel: ObservableObject {
     /// the same request in the App Group inbox. Otherwise it opens the page
     /// and the Assistant in the requested mode, and the user starts it.
     func handleDeepLink(_ deepLink: URL) {
+        // Waits as a whole, so a shared page stays in the inbox if the app is closed while locked.
+        openFromOutside { $0.handleDeepLinkNow(deepLink) }
+    }
+
+    private func handleDeepLinkNow(_ deepLink: URL) {
         guard let request = IncomingLink.request(for: deepLink) else { return }
         guard !handledShareIDs.contains(request.id) else { return }
         // The share extension also queued this request in the inbox.
@@ -1307,8 +1317,11 @@ final class AppModel: ObservableObject {
     /// onboarding is done (`acceptsSystemWork`), AI work never starts
     /// automatically either.
     func handle(_ request: IncomingLinkRequest, autoRun: Bool = true) {
+        openFromOutside { $0.handleNow(request, autoRun: autoRun) }
+    }
+
+    private func handleNow(_ request: IncomingLinkRequest, autoRun: Bool) {
         guard handledShareIDs.insert(request.id).inserted else { return }
-        noteExternalEntry()
         if request.action == .open, !settings.hasCompletedOnboarding {
             linkBeforeOnboarding = request.url
         }
@@ -1327,6 +1340,11 @@ final class AppModel: ObservableObject {
     /// Delivers the newest request the share extension queued in the App Group
     /// inbox (older ones are superseded) — call on launch/foreground.
     func drainSharedInbox() {
+        // Left in the inbox while the app lock is shut.
+        appLock.whenOpen { [weak self] in self?.drainSharedInboxNow() }
+    }
+
+    private func drainSharedInboxNow() {
         let requests = SharedInbox.drainAll().filter { !handledShareIDs.contains($0.id) }
         if let latest = requests.last { handle(latest) }
     }
