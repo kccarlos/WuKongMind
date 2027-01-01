@@ -199,7 +199,9 @@ final class AgentWorkspaceTests: XCTestCase {
             try lock.withLock {
                 let size = messages.reduce(0) { total, turn in
                     switch turn {
-                    case .user(let text), .assistant(let text, _): total + text.utf8.count
+                    case .user(let text): total + text.utf8.count
+                    case .assistant(let text, let calls):
+                        total + text.utf8.count + ((try? JSONEncoder().encode(calls.first?.thinking?.blocks))?.count ?? 0)
                     case .toolResults(let results): total + results.reduce(0) { $0 + $1.content.utf8.count }
                     }
                 }
@@ -323,6 +325,37 @@ final class AgentWorkspaceTests: XCTestCase {
         // The same stored history and budget give the same request again.
         let replayed = AgentHistoryPruner.prune(result.history, budget: AgentHistoryPruner.Budget.standard.halved)
         XCTAssertEqual(Array(replayed.prefix(try XCTUnwrap(client.accepted.last).count)), client.accepted.last)
+    }
+
+    func testAContextErrorLeavesOutTheOldestThinkingWhole() async throws {
+        let history: [AgentModelTurn] = [.user("go")] + (1...10).flatMap { step -> [AgentModelTurn] in
+            var call = AgentModelToolCall(id: "call-\(step)", name: "read_page", arguments: [:])
+            let block = JSONValue.object(["type": .string("redacted_thinking"), "data": .string(String(repeating: "t", count: 20_000))])
+            call.thinking = AgentModelThinking(prefix: "p\(step)", blocks: [block])
+            let result = AgentModelToolResult(toolCallID: call.id, toolName: "read_page", content: "Read.", isError: false)
+            return [.assistant(text: "", toolCalls: [call]), .toolResults([result])]
+        }
+        // Under the standard budget, over what this model takes.
+        let client = LimitedContextClient(limit: 160_000, steps: 0)
+        let result = try await AgentLoop(modelClient: client, registry: LongPageDispatcher(), maxSteps: 100).run(
+            systemPrompt: "sys",
+            initialHistory: history,
+            configuration: ProviderConfiguration(model: "test", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: "fake"),
+            provider: .anthropic
+        )
+
+        guard case .completed = result.outcome else { return XCTFail("\(result.outcome)") }
+        XCTAssertEqual(client.refusals, 1)
+        func thinking(_ turns: [AgentModelTurn]) -> [AgentModelThinking?] {
+            turns.compactMap { turn in
+                if case .assistant(_, let calls) = turn, !calls.isEmpty { return .some(calls[0].thinking) }
+                return nil
+            }
+        }
+        // The oldest four go whole; the rest, and the stored history, are unchanged.
+        let stored = thinking(history)
+        XCTAssertEqual(thinking(try XCTUnwrap(client.accepted.last)), Array(repeating: nil, count: 4) + Array(stored[4...]))
+        XCTAssertEqual(thinking(result.history), stored)
     }
 
     func testAHugePromptIsCutInTheRequestOnly() async throws {

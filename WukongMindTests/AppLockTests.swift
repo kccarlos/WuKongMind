@@ -138,12 +138,19 @@ final class AppLockTests: XCTestCase {
         let linked = try XCTUnwrap(URL(string: "https://forum.example.com/t/topic/42"))
         app.handleDeepLink(linked)
         app.perform(.search("apples"))
+        // A widget or a control on the Lock Screen: no keyboard, no chat and no voice behind the cover.
+        for action in [SystemEntryAction.newSearch, .newQuestion, .startVoice] { app.perform(action) }
         await lock.unlock()
         XCTAssertNil(app.browser.currentURL, "Nothing opens while locked.")
+        XCTAssertFalse(app.browser.isEditingAddress)
+        XCTAssertFalse(app.homeHasChat)
+        XCTAssertNil(app.requestedSettingsPage)
         await lock.unlock()
         XCTAssertFalse(lock.isLocked)
         XCTAssertTrue(app.tabs.tabs.contains { $0.browser.currentURL == linked }, "The link did not open.")
-        XCTAssertEqual(app.browser.currentURL?.host, "www.google.com", "The search, which came last, is not in front.")
+        XCTAssertTrue(app.tabs.tabs.contains { $0.browser.currentURL?.host == "www.google.com" }, "The search did not open.")
+        XCTAssertTrue(app.homeHasChat, "The question, which came last, is not in front.")
+        XCTAssertEqual(app.requestedSettingsPage, .voice, "Voice, without a key, did not open its settings.")
     }
 
     func testASharedPageStaysInTheInboxWhileLocked() async throws {
@@ -205,6 +212,7 @@ final class AppLockTests: XCTestCase {
             appLock: lock
         )
         app.settings.hasCompletedOnboarding = true
+        app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
         return app
     }
 

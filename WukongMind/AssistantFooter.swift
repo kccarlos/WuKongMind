@@ -192,6 +192,11 @@ struct AssistantFooter: View {
             endCorrection()
             draft.isFocused = true
         }
+        .onChange(of: drafts.wantsFocus, initial: true) { _, wantsFocus in
+            guard wantsFocus else { return }
+            drafts.wantsFocus = false
+            draft.isFocused = true
+        }
         // A question kept for later (Shortcuts, examples) lands in the composer.
         .onChange(of: drafts.goal, initial: true) { _, goal in
             if !goal.isEmpty { takeWaitingText() }

@@ -204,7 +204,7 @@ export const DEFAULT_SYNC_GENERAL_CONFIG: Readonly<SyncGeneralConfig> = Object.f
 
 export const DEFAULT_SYNC_ROLES_CONFIG: Readonly<SyncRolesConfig> = Object.freeze({
   agent: null,
-  summary: Object.freeze({ providerId: 'openrouter', modelId: 'moonshotai/kimi-k2' }),
+  summary: Object.freeze({ providerId: 'openrouter', modelId: 'moonshotai/kimi-k3.2-flash' }),
   scripts: null,
   favorites: Object.freeze([]) as unknown as FavoriteModel[],
   customModels: Object.freeze({}) as Partial<Record<ProviderId, string[]>>

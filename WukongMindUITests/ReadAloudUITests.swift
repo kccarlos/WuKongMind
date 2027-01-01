@@ -10,6 +10,8 @@ final class ReadAloudUITests: DCUITestCase {
         XCTAssertTrue(waitForHittable(listen, timeout: 20), "The summary has no Listen button.")
         let forward = app.buttons["readAloudForward"]
         XCTAssertFalse(forward.exists, "Nothing is read yet.")
+        // Hittable is not enough: a tap on a button that the panel still moves can miss it.
+        XCTAssertTrue(waitUntilStill(listen), "The Listen button did not stop moving.")
         listen.tap()
 
         XCTAssertTrue(wait(timeout: 20) { forward.exists && forward.isHittable && forward.isEnabled }, "No controls for the reading.")

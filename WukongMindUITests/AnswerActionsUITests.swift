@@ -19,6 +19,25 @@ final class AnswerActionsUITests: DCUITestCase {
         listen.tap()
         XCTAssertTrue(wait(timeout: 20) { listen.label == "Pause" }, "Listen did not start: \(listen.label).")
         XCTAssertTrue(app.buttons["agentAnswerMenu"].firstMatch.isHittable)
+        XCTAssertTrue(waitOrDump(app.buttons["readAloudForward"], timeout: 20, in: app), "No controls under the answer.")
+    }
+
+    /// Messages stalls on a long text, so a long answer leaves the chat as a file too.
+    func testALongAnswerInTheChatIsSharedAsAFile() throws {
+        let app = launch([
+            "-dc-sample", "-dc-browser-agent-fixture-page", "-dc-browser-agent-demo", "long-answer",
+            "-dc-drawer-detent", "large"
+        ])
+        showAssistant(in: app)
+        let menu = app.buttons["agentAnswerMenu"].firstMatch
+        XCTAssertTrue(waitOrDump(menu, timeout: 30, in: app) && reveal(menu, in: app), "No answer menu.")
+        menu.tap()
+        XCTAssertTrue(waitForHittable(app.buttons["Share"]), "No Share.")
+        app.buttons["Share"].tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(waitOrDump(sheet, timeout: 20, in: app), "No share sheet.")
+        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'wukongmind-answer'")).firstMatch
+        XCTAssertTrue(waitOrDump(file, timeout: 10, in: app), "The text itself is shared, not a file.")
     }
 
     func testASavedAnswerIsReadAloudCopiedAndShared() throws {
@@ -28,6 +47,7 @@ final class AnswerActionsUITests: DCUITestCase {
         XCTAssertTrue(waitForHittable(listen), "The saved answer has no Listen button.")
         listen.tap()
         XCTAssertTrue(wait(timeout: 20) { listen.label == "Pause" }, "Listen did not start: \(listen.label).")
+        XCTAssertTrue(waitOrDump(app.buttons["readAloudForward"], timeout: 20, in: app), "No controls for the reading.")
 
         app.buttons["savedAnswerMenu"].tap()
         XCTAssertTrue(waitOrDump(app.buttons["Copy"], timeout: 5, in: app), "No Copy.")

@@ -36,7 +36,7 @@ cp -R "$repo_root/$proj" "$work/committed/$proj"
 # overrides. Config/DevelopmentTeam.txt is git-ignored, so it is not copied
 # into the temporary tree.
 (cd "$work/generated" &&
-  env -u DEVELOPMENT_TEAM -u BUNDLE_ID_PREFIX -u BUILD_NUMBER -u DC_ENABLE_PCC -u DC_ENABLE_CLOUDKIT -u DC_ENABLE_SHARE_EXTENSION -u DC_ENABLE_APP_GROUP ruby scripts/generate_project.rb >/dev/null)
+  env -u DEVELOPMENT_TEAM -u BUNDLE_ID_PREFIX -u BUILD_NUMBER -u DC_ENABLE_PCC -u DC_ENABLE_CLOUDKIT -u DC_ENABLE_SHARE_EXTENSION -u DC_ENABLE_APP_GROUP -u DC_ENABLE_WIDGETS ruby scripts/generate_project.rb >/dev/null)
 
 status=0
 echo "== project.pbxproj (object graph, UUIDs ignored)"

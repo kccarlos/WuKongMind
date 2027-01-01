@@ -68,7 +68,10 @@ final class SystemEntryTests: XCTestCase {
         SystemEntry.attach(router)
         _ = try await StartVoiceChatIntent().perform()
         _ = try await OpenTopicIntent(target: TopicEntity(id: "forum.example.com/t/3", title: "T", forumName: "F")).perform()
-        XCTAssertEqual(router.actions, [.startVoice, .openTopic(topicKey: "forum.example.com/t/3")])
+        // What the widgets and the controls run.
+        _ = try await NewSearchIntent().perform()
+        _ = try await NewQuestionIntent().perform()
+        XCTAssertEqual(router.actions, [.startVoice, .openTopic(topicKey: "forum.example.com/t/3"), .newSearch, .newQuestion])
     }
 
     func testBrowserIntentsTakeWordsAndWebLinksOnly() async throws {
@@ -304,6 +307,15 @@ final class SystemEntryTests: XCTestCase {
         XCTAssertEqual(app.tabs.currentTabID, tab.id)
         XCTAssertEqual(app.tabClosedToast?.message, BrowserTabs.personTabLimitMessage)
         XCTAssertEqual(app.drafts.goal, "Is it a good price?", "the question is not lost")
+
+        for action in [SystemEntryAction.newSearch, .newQuestion] {
+            let toast = app.tabClosedToast?.id
+            app.perform(action)
+            XCTAssertNotEqual(app.tabClosedToast?.id, toast, "says why nothing opened")
+            XCTAssertEqual(app.tabs.currentTabID, tab.id)
+            XCTAssertFalse(tab.browser.isEditingAddress)
+            XCTAssertFalse(app.drafts.wantsFocus)
+        }
         tab.agentSession.stop()
     }
 
@@ -351,6 +363,65 @@ final class SystemEntryTests: XCTestCase {
         XCTAssertFalse(app.browserAgent.isRunning)
     }
 
+    /// The widgets' Search and Ask leave the page alone, use one empty tab however often they are tapped, and send nothing.
+    func testSearchAndAskFromAWidgetOpenOneEmptyTab() {
+        let app = makeApp(ready: true)
+        app.perform(.openLink(topicURL))
+        let page = app.tabs.currentTab
+        page.browser.stopLoading()
+
+        app.router.isTabOverviewPresented = true
+        app.perform(.newSearch)
+        let tab = app.tabs.currentTab
+        XCTAssertNotEqual(tab.id, page.id)
+        XCTAssertFalse(app.router.isTabOverviewPresented)
+        XCTAssertTrue(tab.browser.isEditingAddress)
+        XCTAssertFalse(app.homeHasChat)
+        XCTAssertEqual(app.assistantRequest, 0)
+
+        app.requestedSettingsPage = .voice
+        app.perform(.newQuestion)
+        XCTAssertEqual(app.tabs.currentTabID, tab.id)
+        XCTAssertNil(app.requestedSettingsPage)
+        XCTAssertFalse(tab.browser.isEditingAddress)
+        XCTAssertTrue(app.homeHasChat)
+        XCTAssertEqual(app.assistantRequest, 1)
+        XCTAssertTrue(app.drafts.wantsFocus)
+
+        app.perform(.newSearch)
+        XCTAssertEqual(app.tabs.currentTabID, tab.id)
+        XCTAssertFalse(app.homeHasChat, "the empty chat gives way to the address bar")
+        XCTAssertTrue(tab.browser.isEditingAddress)
+        XCTAssertFalse(app.drafts.wantsFocus)
+
+        XCTAssertEqual(app.tabs.tabs.count, 2)
+        XCTAssertEqual(page.browser.currentURL, topicURL)
+        XCTAssertNil(tab.browser.currentURL)
+        XCTAssertTrue(tab.agentSession.runs.isEmpty)
+    }
+
+    func testAskFromAWidgetWithoutAModelAsksForSetup() {
+        let app = makeApp(ready: false)
+        app.perform(.newQuestion)
+        XCTAssertEqual(app.needsProviderSetup, .browserAgent)
+        XCTAssertFalse(app.drafts.wantsFocus)
+    }
+
+    /// Only the app opens: no tab, no keyboard and no microphone behind the walkthrough or the terms.
+    func testWidgetsOnlyOpenTheAppBeforeItIsSetUp() {
+        for waitsForTerms in [false, true] {
+            let app = makeApp(ready: true, voiceKey: true)
+            if waitsForTerms { app.settings.acceptedTermsVersion = 0 } else { app.settings.hasCompletedOnboarding = false }
+            for action in [SystemEntryAction.newSearch, .newQuestion, .startVoice] { app.perform(action) }
+            XCTAssertFalse(app.browser.isEditingAddress)
+            XCTAssertFalse(app.homeHasChat)
+            XCTAssertEqual(app.assistantRequest, 0)
+            XCTAssertFalse(app.voice.isActive)
+            app.voice.end()
+            app.voice.dismiss()
+        }
+    }
+
     func testNothingStartsDuringTheWalkthrough() {
         let app = makeApp(ready: true)
         app.settings.hasCompletedOnboarding = false
@@ -368,11 +439,15 @@ final class SystemEntryTests: XCTestCase {
     }
 
     func testVoiceWithAKeyStartsDirectly() {
-        let app = makeApp(ready: true)
-        app.voice.useScriptedSession = true
-        var gemini = app.settings.configuration(for: VoiceProvider.aiStudio.keyProvider)
-        gemini.apiKey = "test-key"
-        app.settings.setConfiguration(gemini, for: VoiceProvider.aiStudio.keyProvider)
+        let app = makeApp(ready: true, voiceKey: true)
+        let consent = app.settings.voiceConsent
+        app.settings.voiceConsent = [:]
+        app.perform(.startVoice)
+        XCTAssertEqual(app.voice.consentProvider, .aiStudio, "the same consent page as the button in the app")
+        XCTAssertFalse(app.voice.isActive)
+        app.voice.declineConsent()
+
+        app.settings.voiceConsent = consent
         app.perform(.startVoice)
         XCTAssertNil(app.requestedSettingsPage)
         XCTAssertTrue(app.voice.isActive)
@@ -404,7 +479,7 @@ final class SystemEntryTests: XCTestCase {
 
     // MARK: Helpers
 
-    private func makeApp(ready: Bool, donor: FakeTopicActivityDonor? = nil) -> AppModel {
+    private func makeApp(ready: Bool, voiceKey: Bool = false, donor: FakeTopicActivityDonor? = nil) -> AppModel {
         let app = AppModel(
             store: PersistentStore(
                 fileURL: FileManager.default.temporaryDirectory
@@ -417,6 +492,13 @@ final class SystemEntryTests: XCTestCase {
         app.usesDirectForumRequests = true
         app.allowAllAIProviders()
         app.settings.hasCompletedOnboarding = true
+        app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
+        if voiceKey {
+            app.voice.useScriptedSession = true
+            var gemini = app.settings.configuration(for: VoiceProvider.aiStudio.keyProvider)
+            gemini.apiKey = "test-key"
+            app.settings.setConfiguration(gemini, for: VoiceProvider.aiStudio.keyProvider)
+        }
         if ready {
             app.selectModel(ModelSelection(provider: .ollama, model: "llama3.2"), for: .role(.assistant))
             app.selectModel(ModelSelection(provider: .ollama, model: "llama3.2"), for: .role(.browserAgent))
