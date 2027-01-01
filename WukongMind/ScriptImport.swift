@@ -132,9 +132,11 @@ final class ScriptImporter: ObservableObject {
     var httpClientProvider: () -> AgentHTTPClient
     private var activeLoadTask: Task<Void, Never>?
     private var retryTarget: (url: URL, targetScriptID: String?)?
-    private var pendingAgentApproval: (sessionID: UUID, continuation: CheckedContinuation<ScriptApprovalDecision, Error>)?
+    private var pendingAgentApproval: (sessionID: UUID, tabID: String?, continuation: CheckedContinuation<ScriptApprovalDecision, Error>)?
     /// The review an Agent run waits at; nil when none.
     var agentApprovalID: UUID? { pendingAgentApproval?.sessionID }
+    /// The tab whose run waits for the open review.
+    var agentApprovalTabID: String? { pendingAgentApproval?.tabID }
 
     private struct PersistedState: Codable {
         var lastForegroundCheckAt: Date?
@@ -262,7 +264,7 @@ final class ScriptImporter: ObservableObject {
 
     /// Opens the shared script review sheet for an Agent-proposed create or update
     /// and waits until the user approves, cancels, or the task is cancelled.
-    func requestAgentApproval(review: ScriptImportReview) async throws -> ScriptApprovalDecision {
+    func requestAgentApproval(review: ScriptImportReview, tabID: String? = nil) async throws -> ScriptApprovalDecision {
         try Task.checkCancellation()
         if let existing = pendingAgentApproval {
             pendingAgentApproval = nil
@@ -284,7 +286,7 @@ final class ScriptImporter: ObservableObject {
                     continuation.resume(throwing: CancellationError())
                     return
                 }
-                self.pendingAgentApproval = (session, continuation)
+                self.pendingAgentApproval = (session, tabID, continuation)
             }
         } onCancel: {
             Task { @MainActor [weak self] in

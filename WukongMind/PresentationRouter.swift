@@ -112,6 +112,8 @@ enum RootPresentation: Identifiable, Equatable {
 /// The root alert.
 enum RootAlert: Identifiable, Equatable {
     case error(PresentedError)
+    /// Notices when a run ends (`AppModel.offerRunNotices`).
+    case runNotices
     #if DEBUG
     case keychainProbe(String)
     #endif
@@ -119,6 +121,7 @@ enum RootAlert: Identifiable, Equatable {
     var id: String {
         switch self {
         case .error(let error): "error-\(error.id)"
+        case .runNotices: "runNotices"
         #if DEBUG
         case .keychainProbe: "keychainProbe"
         #endif
@@ -545,7 +548,7 @@ extension AppModel {
         #if DEBUG
         if let result = router.keychainProbeResult { return .keychainProbe(result) }
         #endif
-        return errorQueue.first.map(RootAlert.error)
+        return errorQueue.first.map(RootAlert.error) ?? (offersRunNotices ? .runNotices : nil)
     }
 
     func dismissRootAlert() {
@@ -555,7 +558,11 @@ extension AppModel {
             return
         }
         #endif
-        dismissPresentedError()
+        if rootAlert == .runNotices {
+            offersRunNotices = false
+        } else {
+            dismissPresentedError()
+        }
     }
 
     /// A shared link needs an AI provider first; not over the walkthrough.
@@ -824,6 +831,15 @@ private struct RootAlertModifier: ViewModifier {
                 Button("Cancel", role: .cancel) {
                     app.dismissRootAlert()
                 }
+            } else if alert == .runNotices {
+                Button("Turn on") {
+                    Task { await app.turnOnRunNotices() }
+                }
+                Button(role: .cancel) {
+                    app.dismissRootAlert()
+                } label: {
+                    Text("Not now", comment: "Declines the offer of notices when a task ends; Settings has the switch")
+                }
             } else {
                 Button(role: .cancel) {
                     app.dismissRootAlert()
@@ -838,6 +854,7 @@ private struct RootAlertModifier: ViewModifier {
 
     private func alertTitle(_ alert: RootAlert?) -> Text {
         switch alert {
+        case .runNotices: Text("Tell you when a task ends?", comment: "Title of the question that comes once, when the person is back at a run that went on without them")
         #if DEBUG
         case .keychainProbe: Text(verbatim: "Keychain sync probe")
         #endif
@@ -858,6 +875,7 @@ private struct RootAlertModifier: ViewModifier {
     private func alertMessage(_ alert: RootAlert) -> Text {
         switch alert {
         case .error(let error): Text(error.message)
+        case .runNotices: Text("Your task was still going when you left. WukongMind can send a notification when one ends, needs you or pauses.", comment: "Message of the question Tell you when a task ends?")
         #if DEBUG
         case .keychainProbe(let result): Text(result)
         #endif
@@ -897,6 +915,13 @@ extension AppModel {
             UserDefaults.standard.removeObject(forKey: PresentationRouter.ringTipKey)
         } else if arguments.contains(where: { $0.hasPrefix("-dc-") || $0.hasPrefix("-ui-test-") }) {
             UserDefaults.standard.set(true, forKey: PresentationRouter.ringTipKey)
+        }
+        // The same for the offer of notices about runs: `-dc-run-notices-offer`.
+        if arguments.contains("-dc-run-notices-offer") {
+            UserDefaults.standard.removeObject(forKey: AppModel.runNoticesOfferedKey)
+            settings.agentRunNotices = false
+        } else if arguments.contains(where: { $0.hasPrefix("-dc-") || $0.hasPrefix("-ui-test-") }) {
+            UserDefaults.standard.set(true, forKey: AppModel.runNoticesOfferedKey)
         }
     }
 

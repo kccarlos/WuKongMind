@@ -144,7 +144,8 @@ The page menu's **Save as PDF** row (`forumMenuSavePDF`) calls `PagePDFExport.st
 | `AppModel+Models.swift` | Model roles: `ModelRole`, `ModelScope`, per-role readiness and selection, favorites, and the rule that keeps `selectedProvider` on the assistant role for older builds. |
 | `AppModel+Assistant.swift`, `+Browse.swift`, `+Onboarding.swift`, `+ContentBlocking.swift`, `+CloudSync.swift`, `+StateDebug.swift` | Feature slices of `AppModel` (and their DEBUG launch arguments). |
 | `Models.swift` | Codable models: `AppSettings`, `TopicSession`, `AgentRun`, `WatchedTopic`, `WorkRecord`, provider configuration, `ModelSelection`. |
-| `WatchSupport.swift` | Local notifications (watched topics, the daily digest) and the Background App Refresh task for watched topics. |
+| `WatchSupport.swift` | Local notifications (watched topics, the Agent's `notify`) and the Background App Refresh task for watched topics. |
+| `RunNotices.swift`, `RunNoticesSetting.swift` | Notices about Agent runs while the app is in the background: ended, failed, needs the person, paused. One per run and state; site and state only. Off until the person says yes (asked once on the first return to a run that was going, or Settings › Agent). |
 | `DailyDigest.swift`, `AppModel+Digest.swift`, `DigestViews.swift` | The daily digest: cards, planning, the prefetch and its background task, storage; making the cards; the Today page and Settings › Daily digest. |
 | `AppModel+System.swift`, `System/*.swift` | System entry points: App Intents and Siri phrases, Spotlight, Siri suggestions (see below). |
 | `Translation/*.swift` | On-device translation: the reading language, the Translate button and sheet (see below). |

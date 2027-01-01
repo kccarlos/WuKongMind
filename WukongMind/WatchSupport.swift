@@ -2,13 +2,15 @@ import BackgroundTasks
 import Foundation
 import UserNotifications
 
-/// Local notifications for watched topics and the Agent's `notify` tool.
+/// Local notifications for watched topics, the Agent's `notify` tool and Agent runs (RunNotices.swift).
 /// Tapping a watched topic's opens it in the embedded browser via `openURLNotification`.
 final class WatchNotifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     struct NotificationBackend: Sendable {
         var authorizationStatus: @Sendable () async -> UNAuthorizationStatus
         var requestAuthorization: @Sendable () async throws -> Bool
         var add: @Sendable (UNNotificationRequest) async throws -> Void
+        /// Takes back the delivered ones whose identifier starts with this.
+        var removeDelivered: @Sendable (_ prefix: String) -> Void = { _ in }
 
         static let system = NotificationBackend(
             authorizationStatus: {
@@ -25,6 +27,14 @@ final class WatchNotifier: NSObject, UNUserNotificationCenterDelegate, @unchecke
                 if AppModel.notificationsGrantedForUITests { return }
                 guard !AppModel.isRunningTests else { return }
                 try await UNUserNotificationCenter.current().add(request)
+            },
+            removeDelivered: { prefix in
+                guard !AppModel.isRunningTests else { return }
+                UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
+                    let identifiers = delivered.map(\.request.identifier).filter { $0.hasPrefix(prefix) }
+                    guard !identifiers.isEmpty else { return }
+                    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
+                }
             }
         )
     }
@@ -85,7 +95,8 @@ final class WatchNotifier: NSObject, UNUserNotificationCenterDelegate, @unchecke
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        // One about a run that arrives as the app opens: the app itself shows it.
+        notification.request.identifier.hasPrefix(RunNotices.identifierPrefix) ? [] : [.banner, .sound]
     }
 
     // Not the `async` form: its generated thunk calls the system's completion
@@ -101,7 +112,10 @@ final class WatchNotifier: NSObject, UNUserNotificationCenterDelegate, @unchecke
     /// Routes a tapped notification, then calls `done` on the main thread.
     static func open(userInfo: [AnyHashable: Any], then done: @escaping () -> Void) {
         let url = (userInfo[urlKey] as? String).flatMap(URL.init(string:))
+        let runTab = userInfo[RunNotices.tabKey] as? String
         Task { @MainActor in
+            // Waits for the UI when the tap launched the app.
+            if let runTab { SystemEntry.send(.openRun(tabID: runTab)) }
             if let url {
                 NotificationCenter.default.post(name: openURLNotification, object: url)
             }

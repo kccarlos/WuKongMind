@@ -998,6 +998,57 @@
         }
       }
     },
+    "A notice names the site, never your question or the answer." : {
+      "comment" : "Settings › Agent footer under the switch Tell me when a task ends",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知只显示网站名称，不会显示你的问题或回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知只會顯示網站名稱，不會顯示你的問題或回答。"
+          }
+        }
+      }
+    },
+    "Also when it needs you or pauses, while you are in another app" : {
+      "comment" : "Settings › Agent subtitle of the switch Tell me when a task ends",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在使用其他 App 时，任务需要你或暂停时也会通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在使用其他 App 時，任務需要你或暫停時也會通知"
+          }
+        }
+      }
+    },
+    "iOS does not allow notifications from WukongMind." : {
+      "comment" : "Settings › Agent, under the switch Tell me when a task ends, when the person turned notifications off for the app",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 未允许 WukongMind 发送通知。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 未允許 WukongMind 傳送通知。"
+          }
+        }
+      }
+    },
     "%lld newer replies" : {
       "comment" : "Home Continue reading: posts added since the topic was summarized",
       "localizations" : {
@@ -2035,6 +2086,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 千字元"
+          }
+        }
+      }
+    },
+    "Not now" : {
+      "comment" : "Declines the offer of notices when a task ends; Settings has the switch",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后再说"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "稍後再說"
+          }
+        }
+      }
+    },
+    "Task done. The answer is ready." : {
+      "comment" : "Notification about an Agent run; its title is the site, or Your task",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务已完成，回答已就绪。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任務已完成，回答已就緒。"
+          }
+        }
+      }
+    },
+    "Tell me when a task ends" : {
+      "comment" : "Settings › Agent switch: a notification when an Agent run ends while the app is not open",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务结束时通知我"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任務結束時通知我"
+          }
+        }
+      }
+    },
+    "Tell you when a task ends?" : {
+      "comment" : "Title of the question that comes once, when the person is back at a run that went on without them",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务结束时通知你？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任務結束時通知你？"
+          }
+        }
+      }
+    },
+    "The task is paused. Open WukongMind to continue." : {
+      "comment" : "Notification about an Agent run that paused because the app is in the background; its title is the site, or Your task",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务已暂停。打开 WukongMind 即可继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任務已暫停。打開 WukongMind 即可繼續。"
+          }
+        }
+      }
+    },
+    "The task needs you before it can go on." : {
+      "comment" : "Notification about an Agent run that waits for an approval or for a step the person does; its title is the site, or Your task",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务需要你处理后才能继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任務需要你處理後才能繼續。"
+          }
+        }
+      }
+    },
+    "The task reached its limit of steps: %lld. You can let it continue." : {
+      "comment" : "Notification about an Agent run that reached the step limit; its title is the site, or Your task",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务已达到步数上限：%lld。你可以让它继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任務已達到步數上限：%lld。你可以讓它繼續。"
+          }
+        }
+      }
+    },
+    "The task stopped with an error." : {
+      "comment" : "Notification about an Agent run; its title is the site, or Your task",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务出错，已停止。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任務發生錯誤，已停止。"
           }
         }
       }
@@ -31019,6 +31206,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的網站"
+          }
+        }
+      }
+    },
+    "Your task" : {
+      "comment" : "Notification title: the Agent run the person started, when its tab has no site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的任務"
+          }
+        }
+      }
+    },
+    "Your task was still going when you left. WukongMind can send a notification when one ends, needs you or pauses." : {
+      "comment" : "Message of the question Tell you when a task ends?",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你离开时任务仍在进行。任务结束、需要你或暂停时，WukongMind 可以发送通知。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你離開時任務仍在進行。任務結束、需要你或暫停時，WukongMind 可以傳送通知。"
           }
         }
       }

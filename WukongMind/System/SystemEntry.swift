@@ -21,6 +21,8 @@ enum SystemEntryAction: Equatable {
     case startVoice
     /// A topic from Spotlight, a Siri suggestion or Open Topic.
     case openTopic(topicKey: String)
+    /// A notice about a run was tapped (RunNotices.swift).
+    case openRun(tabID: String)
 }
 
 /// The AppModel side (a fake in tests).
