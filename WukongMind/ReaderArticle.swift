@@ -274,10 +274,13 @@ struct ReaderArticle: Equatable, Sendable {
     while (root !== body && !/^(DIV|ARTICLE|MAIN|SECTION|FORM|CENTER)$/.test(tagOf(root))) root = upTo(root) || body;
 
     const isOne = articles.length === 1 || /article/i.test(document.querySelector("meta[property='og:type']")?.content || "");
+    const here = location.href.split("#")[0];
+    // Headings that lead to other pages; one that links to itself is an article's.
+    const linkTo = (head) => head.closest("a") || Array.from(head.querySelectorAll("a[href]")).find((el) => squash(el.textContent).length > squash(head.textContent).length * 0.8);
+    const heads = Array.from(root.querySelectorAll("h1, h2, h3, h4")).filter((el) => !inFurniture(el) && linkTo(el) && String(linkTo(el).href).split("#")[0] !== here);
     // A front page or a list of stories is not an article.
     if (!isOne) {
       if (location.pathname === "/" && !location.search) return null;
-      const heads = Array.from(root.querySelectorAll("h1, h2, h3, h4")).filter((el) => !inFurniture(el) && (el.closest("a") || squash(el.querySelector("a")?.textContent).length > squash(el.textContent).length * 0.8));
       if (heads.length >= 3 && heads.length >= prose.length / 3) return null;
       if (articles.length >= 3 && !articles.some((el) => inside.get(el) >= total * 0.5)) return null;
       // Paragraphs of an article are neighbors, or each stands in a box of its own beside the others; the lines of
@@ -294,10 +297,22 @@ struct ReaderArticle: Equatable, Sendable {
       const boxed = Math.max(...groups((el) => upTo(upTo(el) || body)).map((group) => group.size));
       if (Math.max(neighbors, boxed) < total * 0.4) return null;
     }
-    if (!full) return "article";
+    if (!full) {
+      // In doubt the menu leaves its row out; a Reader that is open never asks this.
+      // A list of stories that calls itself an article: most texts stand under a heading that leads elsewhere.
+      if (heads.length >= 3 && heads.length >= prose.length * 0.6) return null;
+      // An index page: many of its words are links, and no heading on it carries the page's title.
+      const named = squash(document.title);
+      const hasHeadline = Array.from(document.querySelectorAll("h1, h2, h3")).some((el) => {
+        const text = squash(el.textContent);
+        return text.length > 1 && el.offsetHeight > 1 && named.includes(text) && !inFurniture(el);
+      });
+      let size = 0, linked = 0;
+      for (const [el, entry] of blocks) if (root.contains(el)) { size += entry.size; linked += entry.linked; }
+      return !hasHeadline && linked >= size * 0.2 ? null : "article";
+    }
 
     // ---- The article as data ----
-    const here = location.href.split("#")[0];
     const meta = (...names) => {
       for (const name of names) {
         const value = squash(document.querySelector(`meta[property='${name}'], meta[name='${name}'], meta[itemprop='${name}']`)?.content);
