@@ -307,9 +307,10 @@ private struct ContentWorkspaceStage: View {
             hasNotice: app.tabClosedToast != nil || !tabs.canOpenTab,
             hasLimitBanner: !tabs.canOpenTab
         )
+        let shownTabs = tabs.shownTabs
         let zoom = TabOverviewTransitionMetrics.cardZoomTarget(
-            index: tabs.index(of: tabs.currentTabID) ?? 0,
-            tabCount: tabs.tabs.count,
+            index: shownTabs.firstIndex { $0.id == tabs.currentTabID } ?? 0,
+            tabCount: shownTabs.count,
             pageSize: CGSize(width: liveWidth, height: containerSize.height),
             grid: grid
         )

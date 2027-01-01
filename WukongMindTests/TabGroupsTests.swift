@@ -209,4 +209,70 @@ final class TabGroupsTests: XCTestCase {
         XCTAssertEqual(tabs.tabs.count, 1)
         XCTAssertNil(tabs.currentGroupID)
     }
+
+    // MARK: The overview's menu
+
+    func testDeletingAGroupClosesItsTabsAndGoesToTabs() throws {
+        let work = try makeWork()
+        try XCTUnwrap(tabs.tab(id: "t4")).agentSession.appendVoiceTurn(.voiceUser, text: "Keep this")
+        XCTAssertTrue(tabs.showGroup(work))
+        XCTAssertTrue(app.closeTabWithUndo(id: "t1"))
+        app.deleteTabGroup(work)
+        XCTAssertTrue(tabs.groups.isEmpty)
+        XCTAssertEqual(ids(tabs.tabs), ["t2"])
+        XCTAssertEqual(tabs.currentTabID, "t2")
+        XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), ["t3", "t4", "t1"])
+        XCTAssertEqual(app.agentRuns.count, 1, "The chat of a closed tab goes to History.")
+        XCTAssertEqual(app.tabClosedToast?.message, "Group deleted.")
+        XCTAssertNil(app.tabClosedToast?.action, "An Undo here would bring back one tab only.")
+
+        // Still gone after a quit, and a tab of it comes back in Tabs, not in a group that is no more.
+        quitAndStartAgain()
+        app.finishLoadingRecentlyClosed()
+        XCTAssertTrue(tabs.groups.isEmpty)
+        XCTAssertEqual(ids(tabs.tabs), ["t2"])
+        let reopened = try XCTUnwrap(app.reopenClosedTab(id: "t4"))
+        XCTAssertNil(reopened.groupID)
+        XCTAssertEqual(ids(tabs.shownTabs), ids(tabs.tabs))
+    }
+
+    func testDeletingTheOnlyGroupWithTabsLeavesAHomeTabInTabs() throws {
+        _ = tabs.openTab()
+        let all = try XCTUnwrap(tabs.addGroup(named: "All", takingShownTabs: true)).id
+        app.deleteTabGroup(all)
+        XCTAssertTrue(tabs.groups.isEmpty)
+        XCTAssertEqual(tabs.tabs.count, 1)
+        XCTAssertNil(tabs.currentGroupID)
+        XCTAssertTrue(tabs.currentTab.showsHome)
+        XCTAssertFalse(["t1", "t2"].contains(tabs.currentTabID))
+    }
+
+    func testTheNameAlertStartsWithTheNameAndSavesOnlyAName() throws {
+        let work = try makeWork()
+        let new = app.tabGroupNameAlert(.new)
+        XCTAssertEqual(new.title, "New Group")
+        XCTAssertEqual(new.textFields?.first?.text, "")
+        XCTAssertEqual(new.actions.map(\.isEnabled), [true, false], "A group needs a name.")
+        let rename = app.tabGroupNameAlert(.rename(work))
+        XCTAssertEqual(rename.title, "Rename Group")
+        let field = try XCTUnwrap(rename.textFields?.first)
+        XCTAssertEqual(field.text, "Work")
+        for (text, canSave) in [(" ", false), ("Office", true)] {
+            field.text = text
+            field.sendActions(for: .editingChanged)
+            XCTAssertEqual(rename.actions.map(\.isEnabled), [true, canSave], text)
+        }
+        app.saveTabGroup(.rename(work), name: "Office")
+        XCTAssertEqual(tabs.group(work)?.name, "Office")
+    }
+
+    func testTheTabsButtonsMenuListsTheGroupShown() throws {
+        let work = try makeWork()
+        func listed() throws -> Int { try XCTUnwrap(BrowserTabsButton.buildMenuElements(for: app).last as? UIMenu).children.count }
+        XCTAssertEqual(try listed(), 2)
+        _ = tabs.openTab(after: "t3", inFront: false)
+        XCTAssertEqual(try listed(), 2)
+        XCTAssertTrue(tabs.showGroup(work))
+        XCTAssertEqual(try listed(), 3)
+    }
 }
