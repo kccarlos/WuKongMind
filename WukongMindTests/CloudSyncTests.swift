@@ -1092,6 +1092,25 @@ final class CloudSyncTests: CloudSyncTestCase {
         XCTAssertTrue(b.app.watchedTopics.isEmpty)
     }
 
+    /// A tab closed, reopened and closed again files its answer, takes it back and files it again, with the same id.
+    func testAnAnswerFiledAgainAfterItsDeleteComesBackElsewhere() async throws {
+        let first = run(goal: "Goal")
+        let a = try makeDevice(AppSnapshot(agentRuns: [first]))
+        let b = try makeDevice()
+        await sync(a, b)
+        a.app.deleteAgentRun(id: first.id)
+        await sync(a, b)
+        XCTAssertTrue(b.app.agentRuns.isEmpty)
+
+        XCTAssertNotNil(a.app.saveAgentAnswer(BrowserAgentAnswer(
+            question: "Goal", text: String(repeating: "A long answer sentence. ", count: 10), shapes: [], provider: .ollama,
+            model: "m", origin: .typed, pageURL: "https://news.example.org/1", startedAt: first.createdAt, runID: first.id
+        )))
+        await sync(a, b, a)
+        XCTAssertEqual(a.app.agentRuns.map(\.id), [first.id])
+        XCTAssertEqual(b.app.agentRuns.map(\.id), [first.id])
+    }
+
     func testRunningRunStaysOnItsDevice() async throws {
         var running = run(goal: "Still running")
         running.result = nil

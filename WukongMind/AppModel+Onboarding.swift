@@ -378,6 +378,7 @@ extension AppModel {
         for session in sessions.values where session.siteURL == siteURL {
             deleteSession(topicKey: session.topicKey)
         }
+        deleteTaskRecords(ofSite: siteURL)
     }
 
     func clearAllSavedData() {
@@ -395,6 +396,7 @@ extension AppModel {
         tabStateStore.removeAll()
         save()
         deleteAllHistory()
+        deleteTaskRecords(.range(from: .distantPast, to: .distantFuture))
     }
 }
 

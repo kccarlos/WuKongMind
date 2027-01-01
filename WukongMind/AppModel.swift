@@ -1835,8 +1835,8 @@ final class AppModel: ObservableObject {
         var addedIDs: [UUID] = []
         for run in tab.agentSession.runs {
             let alreadySaved = agentRuns.contains {
-                abs($0.createdAt.timeIntervalSince(run.startedAt)) < 0.05 && $0.goal == run.prompt
-            }
+                $0.id == run.id || abs($0.createdAt.timeIntervalSince(run.startedAt)) < 0.05 && $0.goal == run.prompt
+            } || isArchived(key: "a:" + run.id.uuidString)
             guard !alreadySaved, !wasDeletedFromHistory(run) else { continue }
 
             let shapes = run.toolCalls.compactMap(\.shape)
@@ -1858,6 +1858,7 @@ final class AppModel: ObservableObject {
             }
 
             var archived = AgentRun(
+                id: run.id, // as the task record has it
                 siteURL: resolvedSiteURL,
                 goal: run.prompt,
                 provider: defaultProvider,
@@ -2553,6 +2554,7 @@ final class AppModel: ObservableObject {
             activities.removeAll { $0.siteURL == siteURL }
             agentRuns.removeAll { $0.siteURL == siteURL }
             watchedTopics.removeAll { $0.siteURL == siteURL }
+            deleteTaskRecords(ofSite: siteURL)
         }
         if pageContext.siteURL == siteURL { suppressedAutoAddSiteURL = siteURL }
         var directory = self.directory
@@ -2757,7 +2759,7 @@ final class AppModel: ObservableObject {
         guard Self.shouldSaveAnswer(text: text, shapes: answer.shapes) else { return nil }
 
         var run = AgentRun(
-            siteURL: siteURL, goal: answer.question, provider: answer.provider, model: answer.model, origin: answer.origin
+            id: answer.runID, siteURL: siteURL, goal: answer.question, provider: answer.provider, model: answer.model, origin: answer.origin
         )
         run.loop = .agent
         run.result = .completed
@@ -2830,6 +2832,7 @@ final class AppModel: ObservableObject {
 
     func deleteArchived(key: String) {
         if key.hasPrefix("s:") { aiService.summarySections.drop(job: String(key.dropFirst(2))) }
+        if let run = archivedEntry(key: key)?.run { deleteTaskRecords(.init(answer: run)) }
         cloudSync.noteDeleted(itemKeys: [key])
         historyArchive.delete(key: key)
         enqueueHistoryIndex { await $0.delete(itemKey: key) }
@@ -2847,6 +2850,7 @@ final class AppModel: ObservableObject {
             return
         }
         noteRemovedFromHistory([run])
+        deleteTaskRecords(.init(answer: run))
         agentRuns.removeAll { $0.id == id }
         historyArchive.delete(key: "a:" + id.uuidString)
         save()
@@ -3223,8 +3227,11 @@ final class AppModel: ObservableObject {
     func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false, record: URL? = nil) async {
         let plan = plan.excluding(protectedItemKeys().union(sessions.values.filter(\.kept).map { "s:" + $0.topicKey }))
         clearRecentlyClosed(with: plan, pruning: pruning, resumed: record != nil)
+        // Also with nothing counted: most runs leave no item in History.
+        let records = plan.kinds.contains(.ai) ? deleteTaskRecords(.range(from: plan.from, to: plan.to)) : nil
         // Nothing counted: no save, no index write.
         guard plan.count > 0 else {
+            await records?.value
             record.map { try? FileManager.default.removeItem(at: $0) }
             return
         }
@@ -3266,6 +3273,7 @@ final class AppModel: ObservableObject {
         enqueueHistoryIndex { await $0.deleteItems(keys: plan.itemKeys) }
         _ = await plan.deleteVisits(on: store)
         await flushHistoryIndex()
+        await records?.value
         if compacting { await store.compact() }
         // A cancelled or failed pass keeps its record.
         let left = plan.kinds.contains(.pages) ? await store.contents(from: plan.from, to: plan.to)?.visits : 0
@@ -3298,6 +3306,7 @@ final class AppModel: ObservableObject {
         lastHistoryRetentionPass = Date()
         guard deleting, let cutoff = retention.cutoff(now: Date()) else { return }
         dropRecentlyClosed { $0.closedAt < cutoff }
+        deleteTaskRecords(.range(from: .distantPast, to: cutoff))
         let fresh = counted == nil ? await historyClearPlan(from: .distantPast, to: cutoff) : nil
         guard let plan = counted ?? fresh else {
             presentError(String(localized: "History could not be read, so nothing was deleted."))

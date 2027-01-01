@@ -53,7 +53,7 @@ One sheet, opened from Settings. Top to bottom:
 2. **Time range**, three-part control: **Last hour / Today / All time** (the same three ranges as History's Clear: "today" is since local midnight). Default: Last hour.
 3. **Four checkboxes**, each with one plain line:
    - **Browsing history**: "Pages you visited and recently closed tabs." Checked by default.
-   - **AI conversations**: "Summaries, chats, answers and failed work. Kept items stay." Unchecked.
+   - **AI conversations**: "Summaries, chats, answers, failed work and the Agent’s run records. Kept items stay." Unchecked. The run records are the files in `Tasks/` with their saved results (`TaskRecordMatch.swift`).
    - **Cookies and site data**: "Signs you out of most sites." Unchecked, so nothing signs the person out unless they pick it.
    - **Cache**: "Saved copies of pages. Sites load slower once. You stay signed in." Checked by default.
 4. A footnote: "Followed topics and running work are not touched."

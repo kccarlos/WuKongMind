@@ -25,7 +25,7 @@ struct ClearBrowsingDataSheet: View {
                 .listRowBackground(DCTheme.surface)
                 Section {
                     box(.history, "Browsing history", "Pages you visited and recently closed tabs.", id: "clearHistoryBox")
-                    box(.ai, "AI conversations", "Summaries, chats, answers and failed work. Kept items stay.", id: "clearAIBox")
+                    box(.ai, "AI conversations", "Summaries, chats, answers, failed work and the Agent’s run records. Kept items stay.", id: "clearAIBox")
                     box(.siteData, "Cookies and site data", "Signs you out of most sites.", id: "clearSiteDataBox")
                     box(.cache, "Cache", "Saved copies of pages. Sites load slower once. You stay signed in.", id: "clearCacheBox")
                 } footer: {

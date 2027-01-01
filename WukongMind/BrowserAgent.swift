@@ -1705,6 +1705,8 @@ struct BrowserAgentAnswer: Equatable, Sendable {
     /// The page the turn started on.
     var pageURL: String
     var startedAt: Date
+    /// The run's id, which its task record has too.
+    var runID = UUID()
 }
 
 /// `@Observable` session driving one browser agent conversation.
@@ -2397,6 +2399,8 @@ final class BrowserAgentSession {
         runRecord.resumption = resumption
         runRecord.quote = quote?.excerpt
         runRecord.pickedTabs = pickedTabs?.titles
+        let continued = runs.compactMap(\.continuedFrom)
+        let earlier = runs.map(\.id.uuidString) + continued.map(\.savedID.uuidString)
         runs.append(runRecord)
         onRunStateChanged?(true)
         onConversationChanged?()
@@ -2507,10 +2511,14 @@ final class BrowserAgentSession {
             ))
             if let taskRecords {
                 await taskRecords.append(taskID: taskID, .task(
-                    prompt: userPrompt, provider: providerName, model: modelName, stepLimit: stepLimit,
-                    truncationLimit: truncationLimit, pageURL: pageMeta.url, time: Date()
+                    prompt: userPrompt, question: question, earlier: earlier, provider: providerName, model: modelName,
+                    stepLimit: stepLimit, truncationLimit: truncationLimit, pageURL: pageMeta.url, time: Date()
                 ))
-                await taskRecords.touch(taskID: taskID, url: pageMeta.url)
+                // The request holds text of the quoted page, the picked tabs and the continued answers too.
+                let held = (quote?.sourceURLs ?? []) + (pickedTabs?.sourceURLs ?? []) + continued.flatMap { [$0.siteURL] + $0.sources.map(\.url) }
+                for url in [pageMeta.url] + held {
+                    await taskRecords.touch(taskID: taskID, url: url)
+                }
                 await taskRecords.appendHistory(taskID: taskID, turns: startingHistory, time: Date())
             }
             if self.activeGeneration == generation {
@@ -2673,7 +2681,8 @@ final class BrowserAgentSession {
                             model: selection.model,
                             origin: origin,
                             pageURL: pageMeta.url,
-                            startedAt: runRecord.startedAt
+                            startedAt: runRecord.startedAt,
+                            runID: runID
                         ))
                     }
                     await self.closeTask(taskID: taskID, runID: runID, outcome: "completed", duration: duration)

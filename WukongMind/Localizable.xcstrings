@@ -1015,6 +1015,23 @@
         }
       }
     },
+    "Delete the Agent’s run records?" : {
+      "comment" : "Alert title: no AI item is in the range, only the records of Agent runs go",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除智能体的运行记录？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除智慧代理的執行記錄？"
+          }
+        }
+      }
+    },
     "In another tab, %1$@: %2$@" : {
       "comment" : "VoiceOver label of the row about an Agent run in another tab: the site, then for example Answer ready",
       "localizations" : {
@@ -9708,6 +9725,23 @@
         }
       }
     },
+    "This deletes what the Agent read and sent in its runs, as recorded on this device." : {
+      "comment" : "Clear browsing data alert: no AI item is in the range, only the records of Agent runs go",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会删除本设备上记录的智能体运行时读取和发送的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會刪除本裝置上記錄的智慧代理執行時讀取和傳送的內容。"
+          }
+        }
+      }
+    },
     "This folder is empty" : {
       "comment" : "Bookmarks: an opened folder without content",
       "localizations" : {
@@ -10309,18 +10343,18 @@
         }
       }
     },
-    "Summaries, chats, answers and failed work. Kept items stay." : {
+    "Summaries, chats, answers, failed work and the Agent’s run records. Kept items stay." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "摘要、聊天、回答和失败的任务。已保留的项目会保留。"
+            "value" : "摘要、聊天、回答、失败的任务和智能体的运行记录。已保留的项目会保留。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "摘要、聊天、回答和失敗的工作。已保留的項目會保留。"
+            "value" : "摘要、聊天、回答、失敗的工作和智慧代理的執行記錄。已保留的項目會保留。"
           }
         }
       }
