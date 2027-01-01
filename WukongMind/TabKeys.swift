@@ -6,10 +6,11 @@ extension WorkspaceCommand {
 }
 
 extension BrowserTabs {
-    /// The tab ⌘1 to ⌘9 goes to, as in Safari: by its place, and 9 is always the last one.
+    /// The tab ⌘1 to ⌘9 goes to, as in Safari: by its place in the group shown, and 9 is always the last one.
     func tabID(number: Int) -> String? {
-        if number == 9 { return tabs.last?.id }
-        return tabs.indices.contains(number - 1) ? tabs[number - 1].id : nil
+        let shown = shownTabs
+        if number == 9 { return shown.last?.id }
+        return shown.indices.contains(number - 1) ? shown[number - 1].id : nil
     }
 }
 
