@@ -2009,6 +2009,10 @@ final class AppModel: ObservableObject {
         linkParser(siteURL: run.siteURL, known: run.knownLinks)
     }
 
+    func linkParser(for saved: ContinuedAnswer) -> AgentSources.Parse {
+        linkParser(siteURL: saved.siteURL, known: saved.knownLinks)
+    }
+
     /// The parser of an Agent run's links: the permalinks its forum results
     /// showed (thread and list shapes) stand in for `AgentRun.knownLinks`.
     func linkParser(siteURL: String, shapes: [ForumShape]) -> AgentSources.Parse {
@@ -2803,6 +2807,8 @@ final class AppModel: ObservableObject {
     /// What the read-only reader shows for an item the caps moved out of memory (nil: the file is gone or unreadable).
     func archivedEntry(key: String) -> HistoryArchive.Entry? { historyArchive.read(key: key) }
 
+    func isArchived(key: String) -> Bool { FileManager.default.fileExists(atPath: historyArchive.fileURL(key: key).path) }
+
     /// Keep on an archived answer: it comes back live and Kept, so no cap takes it again. The next index diff finds
     /// the live record, deletes the file and clears the archived flag (HistoryStore.apply).
     func keepArchived(_ entry: HistoryArchive.Entry) {
@@ -2824,7 +2830,7 @@ final class AppModel: ObservableObject {
 
     /// A delete that arrived from iCloud takes the archived copy too.
     func dropArchived(key: String) {
-        guard FileManager.default.fileExists(atPath: historyArchive.fileURL(key: key).path) else { return }
+        guard isArchived(key: key) else { return }
         historyArchive.delete(key: key)
         enqueueHistoryIndex { await $0.delete(itemKey: key) }
     }
@@ -3567,7 +3573,7 @@ final class AppModel: ObservableObject {
         stepDownDrawerIfShown()
     }
 
-    private func dismissHistoryIfNeeded() {
+    func dismissHistoryIfNeeded() {
         if router.item == .expanded(.history) {
             router.item = nil
         }

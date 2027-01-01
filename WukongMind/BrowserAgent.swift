@@ -916,6 +916,16 @@ struct RunAddition: Codable, Identifiable, Equatable, Sendable {
     var isTaken = false
 }
 
+/// What a continued saved answer (`AppModel.continueSavedAnswer`) brings to the chat besides its text.
+struct ContinuedAnswer: Codable, Equatable, Sendable {
+    /// The saved answer (`AgentRun.id`), live in History or in its archive. All its turns have it.
+    var savedID: UUID
+    /// The site its sources are on.
+    var siteURL: String
+    var knownLinks: [String: String] = [:]
+    var sources: [SavedSource] = []
+}
+
 struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     var id: UUID
     var prompt: String
@@ -940,6 +950,8 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     /// Whether History has had this answer: then a missing record means it was removed there, and it is not filed
     /// again. Nil in a conversation saved before this was noted.
     var savedToHistory: Bool? = nil
+    /// Set on a saved answer that was continued: it has its sources, but not the tool results they came from.
+    var continuedFrom: ContinuedAnswer?
 
     init(
         id: UUID, prompt: String, toolCalls: [BrowserAgentToolCallRow], assistantText: String,

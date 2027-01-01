@@ -20,6 +20,9 @@ struct SavedAnswerView: View {
     var sessions: [String: TopicSession] = [:]
     /// For Listen, Copy and Share; without it the page has none.
     var app: AppModel?
+    /// Goes on with this answer in a chat; nil shows no Continue button.
+    var onContinue: (() async -> Void)?
+    @State private var isContinuing = false
 
     /// The answer under the question: a Research run's first answer (its
     /// follow-up answers come after), else the saved text.
@@ -137,11 +140,37 @@ struct SavedAnswerView: View {
                 return .handled
             })
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { continueBar }
         .background(DCTheme.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
         // A container: without it the identifier below replaces those of the buttons.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("savedAnswerView")
+    }
+
+    @ViewBuilder private var continueBar: some View {
+        if let onContinue {
+            Button {
+                DCHaptics.tap()
+                isContinuing = true
+                Task {
+                    await onContinue()
+                    isContinuing = false
+                }
+            } label: {
+                Label(String(localized: "Continue", comment: "Saved answer button: goes on with it in a chat"), systemImage: "bubble.left.and.text.bubble.right")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(DCActionButtonStyle())
+            .disabled(isContinuing)
+            .accessibilityHint(Text("Opens a tab with this answer in the chat", comment: "Accessibility hint of Continue on a saved answer"))
+            .accessibilityIdentifier("savedAnswerContinue")
+            .frame(maxWidth: 720)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(DCTheme.pageBackground)
+        }
     }
 
     /// A Research run's follow-up: the question in bold, the answer with its chips.

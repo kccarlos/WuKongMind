@@ -8493,6 +8493,23 @@
         }
       }
     },
+    "Opens a tab with this answer in the chat" : {
+      "comment" : "Accessibility hint of Continue on a saved answer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开一个标签页，并把这个回答放进聊天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開一個分頁，並把這個回答放進聊天"
+          }
+        }
+      }
+    },
     "Page visits and AI items count. Kept items stay. Following and running work are not touched. Each choice asks first, with the count." : {
       "localizations" : {
         "zh-Hans" : {

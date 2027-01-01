@@ -841,7 +841,7 @@ enum AgentRunLoop: String, Codable, CaseIterable {
 /// One line of a saved answer's sources list (`AgentSources.Source`, as data):
 /// the snapshot an Agent record keeps, so the list still shows after the topic
 /// pages are pruned.
-struct SavedSource: Codable, Equatable {
+struct SavedSource: Codable, Equatable, Sendable {
     var number: Int
     var title: String
     var url: String

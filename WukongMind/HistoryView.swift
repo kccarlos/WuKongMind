@@ -41,7 +41,8 @@ struct HistoryView: View {
                     },
                     onOpenLink: { url in app.openSavedLink(url) },
                     sessions: app.sessions,
-                    app: app
+                    app: app,
+                    onContinue: app.canContinueSavedAnswer(run) ? { await app.continueSavedAnswer(run) } : nil
                 )
             } else if let archived {
                 archivedReader(archived.row, archived.entry)
@@ -83,7 +84,8 @@ struct HistoryView: View {
                 onBack: { archived = nil },
                 onOpenSource: { sources, source in app.openSavedSource(source, of: sources, siteURL: run.siteURL) },
                 onOpenLink: { url in app.openSavedLink(url) },
-                app: app
+                app: app,
+                onContinue: row.kind == .answer && app.canContinueSavedAnswer(run) ? { await app.continueSavedAnswer(run) } : nil
             )
             HStack(spacing: 12) {
                 Button { URL(string: entry.url).map(app.openSavedLink) } label: { Label("Open page", systemImage: "safari") }
