@@ -183,6 +183,7 @@ Tabs are a milestone of their own: design-m3 moved them out of M3 ("Not in M3").
   - The count in the overview's bar is the menu of the groups: show one, New Group, New Group from N Tabs, Rename, Delete (asks first). Tabs without a group are in **Tabs**.
   - Long-pressing a card, or the Tabs button, has **Move to Group**: another group, or a new one. VoiceOver has the same as actions on the card. A search over all tabs says which group a hit is in.
   - New tabs, links and pop-ups join the group of the tab they come from. ⌃Tab and ⌘1 to ⌘9 stay in the group shown. Closing its last tab leaves a Home tab there.
+  - The Agent sees the group of its own tab, and of the others only how many tabs there are. It lists or reads another group when the person wrote its name in the task, else after a yes on a card, for that run (`TabGroupAccess.swift`). Closing a tab there is asked each time.
   - At most 20 groups; the 30 tabs are for all groups together. Groups are not synced.
 - **Undo after closing a tab** brings back the tab, its page and its conversation. A run that closing stopped stays stopped: its last turn reads "Stopped", and Undo doesn't resume it.
 

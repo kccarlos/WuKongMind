@@ -18029,6 +18029,57 @@
         }
       }
     },
+    "Let the Agent see the tabs in “%@”?" : {
+      "comment" : "Confirmation card: the Agent wants to list or read tabs of another tab group; the argument is the group's name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许代理查看“%@”中的标签页吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要允許代理查看「%@」中的分頁嗎？"
+          }
+        }
+      }
+    },
+    "Let the Agent see the tabs in all groups?" : {
+      "comment" : "Confirmation card: the Agent wants to list the tabs of every tab group",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许代理查看所有组中的标签页吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要允許代理查看所有群組中的分頁嗎？"
+          }
+        }
+      }
+    },
+    "Let the Agent close a tab in “%@”?" : {
+      "comment" : "Confirmation card: the Agent wants to close a tab of another tab group; the argument is the group's name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许代理关闭“%@”中的一个标签页吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要允許代理關閉「%@」中的一個分頁嗎？"
+          }
+        }
+      }
+    },
     "Move to %@" : {
       "comment" : "VoiceOver custom action on a tab card to move it to another tab group; the argument is the group's name",
       "localizations" : {

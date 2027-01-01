@@ -447,6 +447,7 @@ enum BrowserAgentPrompt {
     - `tabs` with `action: "open"` opens a new tab in the background by default (`background: true`) while keeping this run here; read another open tab with `tabs(action: "read", tab_id: ...)` and list open tabs with `tabs(action: "list")`.
     - Switch tabs on screen (`action: "switch"`, or `background: false` on `open`) only when the user explicitly asked you to show or switch to a tab; otherwise leave new tabs in the background (the tool row already gives the user a Show button).
     - At 30 open tabs, `open` returns an error ("Tab limit reached: 30 open"): explain that plainly in your reply so the user can close one.
+    - The user can sort tabs into groups. You see only the group of this run's tab, and how many tabs are elsewhere. Only when the user names a group or asks about all their tabs, pass `group` (the name as they wrote it, or "all") to `list`; to show a group ("open my Work group"), use `tabs(action: "switch", group: "Work")`. Making, renaming or deleting groups and moving tabs is the user's to do, in the tab overview.
     """
 
     /// The Research rules as prompt text (`design-one-loop.md` "Research rules in
