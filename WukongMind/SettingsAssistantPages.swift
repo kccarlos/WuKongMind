@@ -232,6 +232,8 @@ struct SettingsAgentPage: View {
                 Text("Defaults: \(BrowserAgentLimits.defaultMaxSteps) steps, \(characters(BrowserAgentLimits.defaultTruncationLimit)) per tool result.")
             }
 
+            RunNoticesSetting(app: app)
+
             Section {
                 Toggle("Confirm before writes", isOn: $app.settings.agentConfirmBeforeWrites)
                     .accessibilityIdentifier("agentConfirmBeforeWrites")

@@ -364,6 +364,11 @@ final class AppModel: ObservableObject {
     let sites: SiteRegistry
     let aiService: AIService
     let notifier: WatchNotifier
+    private(set) lazy var runNotices = RunNotices(notifier: notifier)
+    /// The question whether to tell when a run ends is up (`RootAlert.runNotices`).
+    @Published var offersRunNotices = false
+    /// A run was going when the app went to the background.
+    var leftDuringRun = false
     private var localeChangeCancellable: AnyCancellable?
     private let limiter = TaskLimiter(limit: 2)
     /// The task of each job launched (waiting for a worker or running). The
@@ -526,6 +531,7 @@ final class AppModel: ObservableObject {
         let sessionBox = WeakBox<BrowserAgentSession>()
         let confirmations = AgentConfirmationGate()
         confirmations.onAsk = { [weak appBox, weak tabBrowser, weak sessionBox] item in
+            appBox?.value?.runNeedsPerson(inTab: id)
             guard let app = appBox?.value, let tabBrowser, app.browser === tabBrowser else { return }
             if let run = sessionBox?.value?.runs.last { app.agentRunSignals.needsYou(runID: run.id) }
             // A card on screen reads its own question; without one, say why the run waits.
@@ -664,9 +670,10 @@ final class AppModel: ObservableObject {
                         // The review sheet is a new screen, which VoiceOver reads; the wait is still felt.
                         await MainActor.run {
                             if let run = sessionBox?.value?.runs.last { app.agentRunSignals.needsYou(runID: run.id) }
+                            app.runNeedsPerson(inTab: id)
                         }
                         do {
-                            let decision = try await app.scriptImporter.requestAgentApproval(review: review)
+                            let decision = try await app.scriptImporter.requestAgentApproval(review: review, tabID: id)
                             let answer: String = switch decision {
                             case .approved(turnOn: true): "allowed"
                             case .approved(turnOn: false): "allowed (off)"
@@ -722,6 +729,7 @@ final class AppModel: ObservableObject {
                 whileAsking: {
                     session?.setWaitingForConsent(provider)
                     if let run = session?.runs.last { app.agentRunSignals.needsYou(runID: run.id) }
+                    app.runNeedsPerson(inTab: id)
                 }
             )
         }
@@ -734,7 +742,10 @@ final class AppModel: ObservableObject {
             guard let app = appBox?.value, app.settings.saveFailedTasksForFeedback else { return }
             Task { await app.saveFeedbackReport(taskID: taskID, announces: false) }
         }
-        agentSession.onRunEnded = { [weak appBox] run in appBox?.value?.voiceLog.runEnded(run) }
+        agentSession.onRunEnded = { [weak appBox] run in
+            appBox?.value?.voiceLog.runEnded(run)
+            appBox?.value?.runEnded(run, inTab: id)
+        }
         agentSession.onRunFinished = { [weak appBox, weak tabBrowser, weak sessionBox] in
             guard let app = appBox?.value, let tabBrowser, let session = sessionBox?.value,
                   app.browser === tabBrowser else { return }
@@ -3372,6 +3383,7 @@ final class AppModel: ObservableObject {
             }
             Task { [weak self] in await self?.refreshNotificationAuthorization() }
             workEnteredForeground()
+            runNoticesReturned()
             // After the inbox has started: where the launch lands.
             applyLaunchRuleIfNeeded()
             if !Self.loadsOnlySamplePage, !Self.isRunningTests {
@@ -3399,6 +3411,7 @@ final class AppModel: ObservableObject {
             podcast.player.savePosition()
             // Summaries, chats and Ask the forum finish if they can in the
             // time the system gives, else pause until the app is back.
+            runNoticesLeft()
             workEnteredBackground()
         @unknown default:
             break
@@ -3407,10 +3420,11 @@ final class AppModel: ObservableObject {
     }
 
     func requestNotificationAuthorization() {
-        Task { [weak self] in
-            guard let self else { return }
-            self.notificationsAuthorized = await self.notifier.requestAuthorization()
-        }
+        Task { [weak self] in await self?.askForNotifications() }
+    }
+
+    func askForNotifications() async {
+        notificationsAuthorized = await notifier.requestAuthorization()
     }
 
     private func refreshNotificationAuthorization() async {
@@ -4059,11 +4073,13 @@ final class AppModel: ObservableObject {
             // On the main thread; the task must end before the handler returns.
             MainActor.assumeIsolated {
                 self?.pauseActiveWork()
+                self?.runsPaused()
                 self?.endBackgroundWork()
             }
         }
         if id == .invalid {
             pauseActiveWork()
+            runsPaused()
         } else {
             backgroundWork = id
         }

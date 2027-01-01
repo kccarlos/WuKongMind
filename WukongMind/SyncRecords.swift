@@ -142,6 +142,8 @@ enum SyncSettings {
         "agentDeveloperMode",
         "keepsVoiceMissSound",
         "saveFailedTasksForFeedback",
+        // The permission is this device's.
+        "agentRunNotices",
         "hasCompletedOnboarding",
         "syncAPIKeys",
         // Voice spends credits on this device.

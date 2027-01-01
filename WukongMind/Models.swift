@@ -137,6 +137,8 @@ struct AppSettings: Codable, Equatable {
     var keepsVoiceMissSound = false
     /// Settings › Agent › Developer › "Save failed tasks for feedback". Off by default; per device.
     var saveFailedTasksForFeedback = false
+    /// Notices about runs while the app is in the background (`Settings › Agent`, RunNotices.swift). Off until asked; per device.
+    var agentRunNotices = false
     var agentMaxTopicReads = AgentLimits.defaultMaxTopicReads
     var agentReadLimit = AgentLimits.defaultReadLimit
     var watchAutoRefreshSummaries = true
@@ -222,6 +224,7 @@ struct AppSettings: Codable, Equatable {
         case agentDeveloperMode
         case keepsVoiceMissSound
         case saveFailedTasksForFeedback
+        case agentRunNotices
         case agentMaxTopicReads
         case agentReadLimit
         case watchAutoRefreshSummaries
@@ -314,6 +317,7 @@ struct AppSettings: Codable, Equatable {
         agentDeveloperMode = try container.decodeIfPresent(Bool.self, forKey: .agentDeveloperMode) ?? stock.agentDeveloperMode
         keepsVoiceMissSound = try container.decodeIfPresent(Bool.self, forKey: .keepsVoiceMissSound) ?? stock.keepsVoiceMissSound
         saveFailedTasksForFeedback = try container.decodeIfPresent(Bool.self, forKey: .saveFailedTasksForFeedback) ?? stock.saveFailedTasksForFeedback
+        agentRunNotices = try container.decodeIfPresent(Bool.self, forKey: .agentRunNotices) ?? stock.agentRunNotices
         agentMaxTopicReads = AgentLimits.clampTopicReads(
             try container.decodeIfPresent(Int.self, forKey: .agentMaxTopicReads)
                 ?? AgentLimits.defaultMaxTopicReads

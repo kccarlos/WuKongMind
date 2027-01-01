@@ -30,6 +30,8 @@ extension AppModel: SystemEntryRouting {
             startVoiceFromSystem()
         case .openTopic(let topicKey):
             openTopic(topicKey: topicKey)
+        case .openRun(let tabID):
+            openRun(inTab: tabID)
         }
     }
 
