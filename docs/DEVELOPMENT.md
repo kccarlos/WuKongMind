@@ -117,6 +117,7 @@ BUNDLE_ID_PREFIX=com.example.wukongmind DEVELOPMENT_TEAM=ABCDE12345 \
 | --- | --- |
 | App | `<prefix>` |
 | Share extension | `<prefix>.share` |
+| Widget extension | `<prefix>.widgets` (device builds: only with `DC_ENABLE_WIDGETS=YES`) |
 | App Group | `group.<prefix>` |
 | Keychain services, background task | `<prefix>.<name>` |
 | iCloud (CloudKit) container | `iCloud.<prefix>` |
@@ -654,6 +655,7 @@ The strings live in String Catalogs, added by `scripts/generate_project.rb`:
 | `WukongMind/Localizable.xcstrings` | The app's UI strings |
 | `WukongMind/InfoPlist.xcstrings` | Info.plist strings (`NSLocalNetworkUsageDescription`; `CFBundleDisplayName` stays "WukongMind") |
 | `WukongMindShare/Localizable.xcstrings`, `WukongMindShare/InfoPlist.xcstrings` | The share extension |
+| `WukongMindWidgets/Localizable.xcstrings` | The widgets and controls |
 
 The files shared by both targets (`IncomingLink.swift`, …) feed both
 catalogs, so a string they use needs the same translation in each.

@@ -41,6 +41,8 @@ struct AgentModelToolCall: Codable, Equatable, Sendable {
     var rawArgumentsJSON: String?
     /// Optional provider thought signature (Gemini 2.5+/3) echoed on replay.
     var thoughtSignature: String?
+    /// On the first call of an Anthropic reply: the thinking that led to its calls.
+    var thinking: AgentModelThinking?
 
     init(
         id: String,
@@ -55,6 +57,15 @@ struct AgentModelToolCall: Codable, Equatable, Sendable {
         self.rawArgumentsJSON = rawArgumentsJSON
         self.thoughtSignature = thoughtSignature
     }
+}
+
+/// Anthropic's `thinking` and `redacted_thinking` blocks, sent back exactly as they came. They are only valid after the
+/// request that produced them, so `prefix` is a digest of that request (system prompt, tools, messages without thinking).
+struct AgentModelThinking: Codable, Equatable, Sendable {
+    var prefix: String
+    var blocks: [JSONValue]
+    /// The last thinking block that request sent. Older thinking may be left out, but none between two that are sent.
+    var previous: JSONValue?
 }
 
 struct AgentImage: Codable, Equatable, Sendable {
@@ -686,17 +697,19 @@ enum AgentHistoryPruner {
     }
 
     /// Walks the stored history once, so the cut moves only when the total crosses `high`:
-    /// the same prefix of history always gives the same request prefix. The newest results
-    /// turn is never replaced by markers.
+    /// the same prefix of history always gives the same request prefix. The oldest tool results
+    /// become markers and the oldest thinking is left out whole; the newest of both stay.
     private static func fit(
         _ pruned: inout [AgentModelTurn], stored: [AgentModelTurn], budget: Budget,
         _ callArguments: [String: [String: JSONValue]]
     ) {
         var total = 0
-        var older: [(turn: Int, result: Int, size: Int)] = []
+        // `result` is nil for the thinking of an assistant turn.
+        var older: [(turn: Int, result: Int?, size: Int)] = []
+        var thinking: [(turn: Int, result: Int?, size: Int)] = []
         var next = 0
         for (turnIndex, turn) in stored.enumerated() {
-            var current: [(turn: Int, result: Int, size: Int)] = []
+            var current: [(turn: Int, result: Int?, size: Int)] = []
             switch turn {
             case .user(let text):
                 if text.utf8.count > budget.low { pruned[turnIndex] = .user(headAndTail(text, budget.low)) }
@@ -705,7 +718,14 @@ enum AgentHistoryPruner {
                 total += calls.reduce(text.utf8.count) {
                     $0 + ($1.rawArgumentsJSON ?? JSONValue.encodeCompactJSON($1.arguments)).utf8.count
                 }
+                if let blocks = calls.first?.thinking?.blocks {
+                    let size = (try? JSONEncoder().encode(blocks).count) ?? 0
+                    total += size
+                    thinking = [(turnIndex, nil, size)]
+                }
             case .toolResults(let results):
+                current = thinking
+                thinking = []
                 for (resultIndex, result) in results.enumerated() {
                     let size = result.content.utf8.count
                     // Measured on what is sent: a result already marked above is not cut.
@@ -721,13 +741,20 @@ enum AgentHistoryPruner {
                 while total > budget.low, next < older.count {
                     let old = older[next]
                     next += 1
+                    guard let result = old.result else {
+                        guard case .assistant(let text, var calls) = pruned[old.turn] else { continue }
+                        calls[0].thinking = nil
+                        pruned[old.turn] = .assistant(text: text, toolCalls: calls)
+                        total -= old.size
+                        continue
+                    }
                     guard case .toolResults(var results) = pruned[old.turn] else { continue }
                     // Short results, and ones already marked above, stay as they are.
-                    if results[old.result].content.utf8.count > 300 {
-                        results[old.result].content = marker(for: results[old.result], callArguments)
+                    if results[result].content.utf8.count > 300 {
+                        results[result].content = marker(for: results[result], callArguments)
                         pruned[old.turn] = .toolResults(results)
                     }
-                    total -= max(0, old.size - results[old.result].content.utf8.count)
+                    total -= max(0, old.size - results[result].content.utf8.count)
                 }
             }
             older += current
@@ -2991,6 +3018,8 @@ actor BrowserAgentDemoClient: AgentModelClient {
         case storeScript = "store-script"
         case storeSummarize = "store-summarize"
         case nextSteps = "next-steps"
+        /// An answer too long to share as text, short on screen: almost all of it is one link's address.
+        case longAnswer = "long-answer"
     }
 
     let mode: Mode
@@ -3531,14 +3560,20 @@ actor BrowserAgentDemoClient: AgentModelClient {
                 )
             }
 
+        case .longAnswer:
+            return AgentModelTurnResponse(
+                text: "The timetable is [here](https://talk.example.org/?q=\(String(repeating: "a", count: TopicExportFile.inlineCharacterLimit))).",
+                stopReason: "end_turn"
+            )
+
         case .nextSteps where !tools.contains { $0.name == AgentNextSteps.toolName }:
             return AgentModelTurnResponse(
                 text: turn == 1 ? """
                 Three threads moved today:
 
-                - [Night ferries: which towns next?](https://talk.example.org/t/1) has 24 new replies, most of them about the harbor towns.
-                - [Which solar panel for a small boat?](https://talk.example.org/t/2) has nine, with two measurements.
-                - [Winter tides, explained](https://talk.example.org/t/3) was closed after its author posted the final chart.
+                - [Night ferries: which towns next?](https://talk.example.org/posts/1) has 24 new replies, most of them about the harbor towns.
+                - [Which solar panel for a small boat?](https://talk.example.org/posts/2) has nine, with two measurements.
+                - [Winter tides, explained](https://talk.example.org/posts/3) was closed after its author posted the final chart.
                 """ : "Done.",
                 stopReason: "end_turn",
                 usage: AgentTokenUsage(inputTokens: 480, outputTokens: 60)

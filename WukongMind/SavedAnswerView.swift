@@ -80,6 +80,10 @@ struct SavedAnswerView: View {
                 if let app, !text.isEmpty { SavedAnswerActions(app: app, run: run, text: text, sharedText: text + AgentSources.list(of: sources)) }
             }
             .padding(.horizontal, 12)
+            if let app {
+                ReadAloudControls(podcast: app.podcast, id: AnswerListenButton.readID(run.id))
+                    .padding(.horizontal, 16)
+            }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {

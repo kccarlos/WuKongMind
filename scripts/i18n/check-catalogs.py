@@ -21,6 +21,7 @@ CATALOGS = [
     "WukongMind/AppShortcuts.xcstrings",
     "WukongMindShare/Localizable.xcstrings",
     "WukongMindShare/InfoPlist.xcstrings",
+    "WukongMindWidgets/Localizable.xcstrings",
 ]
 LANGUAGES = ["zh-Hans", "zh-Hant"]
 SPECIFIER = re.compile(r"%(?:\d+\$)?(?:ll|l|h)?[@dDuUxXoOfeEgGcCsSaAp]")

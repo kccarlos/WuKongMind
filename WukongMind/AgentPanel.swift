@@ -744,10 +744,11 @@ private struct AgentRunSectionView: View, Equatable {
                             HStack(spacing: 2) {
                                 AnswerTranslateButton(app: app, question: run.prompt, answer: reply)
                                 AnswerListenButton(app: app, id: run.id, question: run.prompt, answer: reply)
-                                answerMenu(run: run, reply: reply)
+                                AnswerMenu(app: app, run: run, reply: reply)
                             }
                         }
                     }
+                    ReadAloudControls(podcast: app.podcast, id: AnswerListenButton.readID(run.id))
                 }
             }
 
@@ -808,44 +809,6 @@ private struct AgentRunSectionView: View, Equatable {
             }
         }
         return entries
-    }
-
-    @ViewBuilder
-    private func answerMenu(run: BrowserAgentRun, reply: String) -> some View {
-        Menu {
-            Button {
-                UIPasteboard.general.string = reply
-                DCHaptics.success()
-            } label: {
-                Label(String(localized: "Copy", comment: "Button to copy an AI answer"), systemImage: "doc.on.doc")
-            }
-            .accessibilityIdentifier("copyAgentAnswer")
-
-            ShareLink(item: reply) {
-                Label(String(localized: "Share", comment: "Button to share an AI answer"), systemImage: "square.and.arrow.up")
-            }
-            .accessibilityIdentifier("shareAgentAnswer")
-
-            Divider()
-
-            Button {
-                if let target = app.agentAnswerReportTarget(for: run, reply: reply) {
-                    app.reportAIOutput(target)
-                }
-            } label: {
-                Label(String(localized: "Report this answer", comment: "Answer menu action to report objectionable or inaccurate AI output"), systemImage: "flag")
-            }
-            .accessibilityIdentifier("reportAgentAnswer")
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(minWidth: DCTheme.controlHeight, minHeight: DCTheme.controlHeight)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "Answer actions", comment: "Accessibility label for an AI answer's menu"))
-        .accessibilityIdentifier("agentAnswerMenu")
     }
 
     @ViewBuilder
