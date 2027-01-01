@@ -99,6 +99,8 @@ final class BrowserTab: ObservableObject, Identifiable {
     let sessionBox: WeakBox<BrowserAgentSession>
     /// Other tabs picked for this tab's next question.
     let picks = TabPicks()
+    /// A research reads in this tab (`ResearchTab`): it does not come back after a restart.
+    var isForResearch = false
 
     init(
         id: String,
@@ -782,7 +784,7 @@ final class BrowserTabs: ObservableObject {
 
     func exportState() -> SavedBrowserTabsState {
         SavedBrowserTabsState(
-            tabs: tabs.map { $0.exportSavedTab() },
+            tabs: tabs.filter { !$0.isForResearch || $0.id == currentTabID }.map { $0.exportSavedTab() },
             currentTabID: currentTabID,
             nextTabNumber: nextTabNumber,
             groups: groups.isEmpty ? nil : groups,

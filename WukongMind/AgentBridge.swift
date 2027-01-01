@@ -1017,10 +1017,12 @@ final class AgentBridge: NSObject, AgentPageDriving {
 
     nonisolated static let maxPageLinks = 40
 
-    func pageLinks() async throws -> [PageLink] {
+    func pageLinks() async throws -> [PageLink] { try await pageLinks(limit: Self.maxPageLinks) }
+
+    func pageLinks(limit: Int) async throws -> [PageLink] {
         try Task.checkCancellation()
         let raw = try await callAsyncJS(
-            script: Self.pageLinksScript, arguments: ["limit": Self.maxPageLinks],
+            script: Self.pageLinksScript, arguments: ["limit": limit],
             world: Self.isolatedWorld, timeout: Self.defaultJSTimeout
         )
         guard let items = raw as? [[String: Any]] else { return [] }
@@ -1031,7 +1033,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
             let text = Self.cleanLinkText((item["text"] as? String) ?? "")
             guard !text.isEmpty, seen.insert(url.absoluteString).inserted else { continue }
             links.append(PageLink(text: text, url: url, host: host, inViewport: (item["inViewport"] as? Bool) ?? false))
-            if links.count >= Self.maxPageLinks { break }
+            if links.count >= limit { break }
         }
         return links
     }

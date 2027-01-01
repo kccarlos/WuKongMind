@@ -17,6 +17,8 @@ struct ResearchPage: Codable, Equatable, Identifiable, Sendable {
     var title: String
     var outcome: Outcome
     var problem: String?
+    /// The page read before it that has the same text: one source, not two.
+    var sameAs: String?
 
     var id: String { asked }
 }
