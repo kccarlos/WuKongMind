@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Network
 
 /// A made-up WordPress site (and an Ollama-shaped model) served from the UI
@@ -210,6 +211,8 @@ final class FixtureWordPressServer: @unchecked Sendable {
             return (200, "text/plain", ["Content-Disposition": "attachment"], Data("Q3 rack power audit\nUPS notes: runtime 14 minutes.\n".utf8))
         case (_, "/power-budget.xlsx"):
             return (500, "application/octet-stream", ["Content-Disposition": "attachment"], Data("no".utf8))
+        case (_, "/report.pdf"):
+            return (200, "application/pdf", [:], Self.report)
         case (_, "/approval/"):
             return (200, "text/html; charset=utf-8", [:], Data(approvalPage.utf8))
         case (_, "/message/"):
@@ -302,6 +305,16 @@ final class FixtureWordPressServer: @unchecked Sendable {
         \((1...30).map { "<p>Day \($0): walk to the harbour, then the market.</p>" }.joined())
         </body></html>
         """
+    }
+
+    /// Three pages of text.
+    private static let report = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792)).pdfData { context in
+        for (number, text) in ["Harbour report", "The night ferry sails on Thursdays.", "Bikes travel free."].enumerated() {
+            context.beginPage()
+            ("\(number + 1)\n\n\(text)" as NSString).draw(
+                in: CGRect(x: 60, y: 60, width: 490, height: 600), withAttributes: [.font: UIFont.systemFont(ofSize: 34)]
+            )
+        }
     }
 
     private var page: String {

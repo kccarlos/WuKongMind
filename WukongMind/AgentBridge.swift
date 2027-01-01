@@ -145,6 +145,8 @@ enum AgentBridgeError: LocalizedError, Equatable, Sendable {
 protocol AgentPageDriving: Sendable {
     func currentPageMetadata() async -> AgentPageMetadata
     func readPage(mode: PageReadMode, selector: String?, maxLength: Int?) async throws -> String
+    /// A part of the PDF the tab shows (`AgentBridge+PDF.swift`); nil on a web page.
+    func readPDF(pages: PDFPageRange?, maxLength: Int?) async throws -> PDFPagesText?
     /// Runs one action of the page script (`AgentBridge+PageActions.swift`).
     /// `expecting`: what the person saw on a send or delete; a click is not sent when the page no longer shows exactly that.
     func pageAction(_ action: String, arguments: [String: JSONValue], expecting: PageSendFacts?) async throws -> PageActionReply
@@ -194,6 +196,7 @@ extension AgentPageDriving {
 
 extension AgentPageDriving {
     func pageSnapshot() async -> PageStateSnapshot? { nil }
+    func readPDF(pages: PDFPageRange?, maxLength: Int?) async throws -> PDFPagesText? { nil }
 
     func load(_ url: URL, wait: Bool, timeout: TimeInterval) async throws -> AgentNavigationOutcome {
         throw AgentBridgeError.navigationUnavailable
@@ -344,6 +347,11 @@ final class AgentBridge: NSObject, AgentPageDriving {
 
     private let replyMessageHandler = AgentReplyMessageHandler()
     private var nextGeneratedSheetIndex = 0
+    /// The PDF being read, until the page changes or nobody reads on (`AgentBridge+PDF.swift`).
+    var openPDF: PDFTextReader?
+    var closingPDF: Task<Void, Never>?
+    /// Counts the documents this web view has shown.
+    var documentNumber = 0
 
     init(webView: WKWebView?) {
         self.webView = webView
@@ -386,6 +394,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     }
 
     func detachWebView() {
+        forgetPDF()
         activeCallTokens.removeAll()
         agentJSCallDepth = 0
         pendingAgentPopupTabs.removeAll()
@@ -1029,6 +1038,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
 
     func readablePageText(maxLength: Int = AgentBridge.maxReadablePageChars) async throws -> String {
         try Task.checkCancellation()
+        if let pdf = try await readPDFWords(maxLength: maxLength) { return pdf }
         let raw = try await callAsyncJS(
             script: Self.readablePageTextScript,
             arguments: ["maxLength": max(1, maxLength)],

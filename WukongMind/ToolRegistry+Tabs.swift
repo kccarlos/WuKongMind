@@ -144,7 +144,8 @@ extension ToolRegistry {
                     description: "For 'read': optional maximum character count to return.",
                     minimum: 1,
                     maximum: 500_000
-                )
+                ),
+                pdfPagesParameter
             ],
             required: ["action"]
         )
@@ -170,6 +171,7 @@ extension ToolRegistry {
                             "Invalid arguments for 'tabs': action '\(action.rawValue)' requires a non-empty 'tab_id'."
                         )
                     }
+                    if action == .read { _ = try pdfPages(args, toolName: "tabs") }
                 }
             },
             summarizeArguments: { args in
@@ -440,6 +442,7 @@ extension ToolRegistry {
                 context.tabs.beginAgentBackgroundAttachment(tabID: tabID)
             }
             let content: String
+            let pdf: PDFPagesText?
             do {
                 if let lazyURL, ForumBrowserModel.isBrowsableURL(lazyURL) {
                     let loadOutcome = try await bridge.load(lazyURL, wait: true, timeout: context.timeout)
@@ -455,7 +458,9 @@ extension ToolRegistry {
                         )
                     }
                 }
-                let page = try await bridge.readPage(mode: mode, selector: selector, maxLength: maxLength)
+                pdf = try await readPDF(args, toolName: "tabs", bridge: bridge, maxLength: maxLength)
+                let page: String
+                if let pdf { page = pdf.text } else { page = try await bridge.readPage(mode: mode, selector: selector, maxLength: maxLength) }
                 content = await [bridge.takePageDialogNote(), page].compactMap { $0 }.joined(separator: "\n\n")
                 await MainActor.run {
                     context.tabs.endAgentBackgroundAttachment(tabID: tabID)
@@ -477,8 +482,9 @@ extension ToolRegistry {
             }
             return ToolExecutionOutput(
                 content: content,
-                summary: label,
+                summary: pdf.map { "\(label) · \($0.summary)" } ?? label,
                 isError: false,
+                notes: pdf.map { [ToolNote.pdf($0)] } ?? [],
                 touchedURLs: resolvedURL.isEmpty ? [] : [resolvedURL]
             )
         }
