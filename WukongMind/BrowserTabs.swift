@@ -160,6 +160,11 @@ final class BrowserTab: ObservableObject, Identifiable {
         return browser.currentURL?.absoluteString ?? ForumBrowserModel.defaultPageTitle
     }
 
+    /// As the tab overview shows it: the tab of a research says what it is.
+    var shownTitle: String {
+        isForResearch ? String(localized: "Research", comment: "Name of the tab a research reads its pages in") + " · " + title : title
+    }
+
     /// Assigns a fresh `conversationID` when starting a new conversation and returns
     /// the previous ID so its saved file can be removed.
     @discardableResult

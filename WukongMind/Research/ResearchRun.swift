@@ -106,6 +106,12 @@ final class ResearchRun: ObservableObject {
     /// What the Agent's own requests used.
     func add(tokens: Int) { record.summary.tokens += tokens }
 
+    /// The report is written: from now on the notes live as long as the answer does.
+    func finish() {
+        record.isAnswered = true
+        Task { await save() }
+    }
+
     func save() async {
         record.updatedAt = Date(timeIntervalSince1970: now().timeIntervalSince1970.rounded(.down))
         await store.save(record)

@@ -130,6 +130,8 @@ enum DCToolLabel {
         case "notify": running ? String(localized: "Sending notification") : String(localized: "Sent notification")
         case "page_tools_list": running ? String(localized: "Listing page tools") : String(localized: "Listed page tools")
         case "page_tool_call": running ? String(localized: "Running page tool") : String(localized: "Ran page tool")
+        case ResearchTool.plan: running ? String(localized: "Planning the research", comment: "Tool row label while the Agent shows the plan of a research") : String(localized: "Planned the research", comment: "Tool row label after the person answered the plan of a research")
+        case ResearchTool.read: running ? String(localized: "Searching and reading", comment: "Tool row label while a research searches the web or reads pages") : String(localized: "Searched and read", comment: "Tool row label after a research searched the web or read pages")
         default: running ? String(localized: "Using a tool") : String(localized: "Used a tool")
         }
     }

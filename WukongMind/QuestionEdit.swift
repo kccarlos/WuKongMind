@@ -36,7 +36,7 @@ extension BrowserAgentRun {
     private static let lookingTools: Set<String> = [
         "read_page", "screenshot", "scroll", "wait", "wait_for", "navigate", "reload_page", "network_log", "cookies_get", "file_list",
         "file_read", "script_list", "script_read", "page_tools_list", "search_forum", "search_comments", "list_latest", "read_topic",
-        "read_aloud", "summarize_topic"
+        "read_aloud", "summarize_topic", ResearchTool.plan, ResearchTool.read
     ]
 
     /// The tools of steps that may have changed something, those of turns already replaced too, in order, each once.

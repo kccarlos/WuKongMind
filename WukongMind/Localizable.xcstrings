@@ -2550,7 +2550,7 @@
       }
     },
     "Not now" : {
-      "comment" : "Declines the offer of notices when a task ends; Settings has the switch",
+      "comment" : "Declines the offer of notices when a task ends; Settings has the switch\nPlan card of a research: button that leaves it",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -2562,6 +2562,364 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "稍後再說"
+          }
+        }
+      }
+    },
+    "Research plan" : {
+      "comment" : "Small line on top of the plan card of a research",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "研究计划"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "研究計畫"
+          }
+        }
+      }
+    },
+    "Start this research?" : {
+      "comment" : "Title of the plan card of a research, in the audit log and for voice",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始这项研究？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始這項研究？"
+          }
+        }
+      }
+    },
+    "Up to %lld pages with %@" : {
+      "comment" : "Plan card of a research: how many pages it opens at most, and the search engine",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多用 %2$@ 打开 %1$lld 个网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多用 %2$@ 開啟 %1$lld 個網頁"
+          }
+        }
+      }
+    },
+    "About %lld tokens on %@, stops at %lld" : {
+      "comment" : "Plan card of a research: what it will use. Placeholders: a number of tokens, the model's name, the limit",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "约 %1$lld 个 token（%2$@），到 %3$lld 个时停止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "約 %1$lld 個 token（%2$@），到 %3$lld 個時停止"
+          }
+        }
+      }
+    },
+    "Each search asks you again first." : {
+      "comment" : "Plan card of a research: before each search goes to the search engine, a card asks",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次搜索前都会再问你一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次搜尋前都會再問你一次。"
+          }
+        }
+      }
+    },
+    "Keep WukongMind open. It pauses when you leave." : {
+      "comment" : "Plan card of a research: it goes on only while the app is on screen",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请保持 WukongMind 打开。你离开时研究会暂停。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請保持 WukongMind 開啟。你離開時研究會暫停。"
+          }
+        }
+      }
+    },
+    "Remove the search %@" : {
+      "comment" : "VoiceOver: takes one search out of the plan of a research",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除搜索“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除搜尋「%@」"
+          }
+        }
+      }
+    },
+    "Start" : {
+      "comment" : "Plan card of a research: button that starts it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始"
+          }
+        }
+      }
+    },
+    "Not started" : {
+      "comment" : "Tool row: the person said no to the plan of a research",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未开始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未開始"
+          }
+        }
+      }
+    },
+    "Planning the research" : {
+      "comment" : "Tool row label while the Agent shows the plan of a research",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在制订研究计划"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在制訂研究計畫"
+          }
+        }
+      }
+    },
+    "Planned the research" : {
+      "comment" : "Tool row label after the person answered the plan of a research",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已制订研究计划"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已制訂研究計畫"
+          }
+        }
+      }
+    },
+    "Searching and reading" : {
+      "comment" : "Tool row label while a research searches the web or reads pages",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在搜索和阅读"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在搜尋和閱讀"
+          }
+        }
+      }
+    },
+    "Searched and read" : {
+      "comment" : "Tool row label after a research searched the web or read pages",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已搜索并阅读"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已搜尋並閱讀"
+          }
+        }
+      }
+    },
+    "%lld searches" : {
+      "comment" : "Tool row: how many searches the plan of a research has",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld search"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld searches"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 次搜索"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 次搜尋"
+          }
+        }
+      }
+    },
+    "%lld of %lld pages" : {
+      "comment" : "How many pages a research has opened, and how many it may open",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld/%2$lld 个网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld/%2$lld 個網頁"
+          }
+        }
+      }
+    },
+    "Search %@ for this too?" : {
+      "comment" : "Confirmation card of a research: more searches than the plan had. The placeholder is the search engine; the words are listed under it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也用 %@ 搜索这些吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也用 %@ 搜尋這些嗎？"
+          }
+        }
+      }
+    },
+    "%@ asks whether you are a person. Open the Research tab and answer it" : {
+      "comment" : "Your step card heading: the search engine shows a robot check. The placeholder is the search engine",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 要确认你是真人。请打开“研究”标签页并完成验证"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 要確認你是真人。請開啟「研究」分頁並完成驗證"
+          }
+        }
+      }
+    },
+    "Off during a research" : {
+      "comment" : "Tool row: the Agent wanted something a research may not do",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "研究期间不可用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "研究期間不可用"
+          }
+        }
+      }
+    },
+    "The research used all its tokens. Its notes are kept." : {
+      "comment" : "Shown when a research stops at its token limit before its report is written",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这项研究的 token 已用完。笔记已保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這項研究的 token 已用完。筆記已保留。"
+          }
+        }
+      }
+    },
+    "Research" : {
+      "comment" : "Name of the tab a research reads its pages in",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "研究"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "研究"
           }
         }
       }
