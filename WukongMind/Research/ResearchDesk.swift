@@ -8,6 +8,8 @@ final class ResearchDesk: ObservableObject {
     /// Why no more pages are opened.
     enum End: Equatable {
         case pageLimit, tokenLimit, tabClosed
+        /// The person pressed Write now.
+        case person
     }
 
     enum Phase: Equatable {
@@ -49,6 +51,8 @@ final class ResearchDesk: ObservableObject {
     private let makePages: () -> ResearchPaging
     private let scrub: @MainActor (String, URL) async -> String
     private var turn: Turn?
+    /// Ends the page or search under way, for Write now.
+    private var cancelStep: (() -> Void)?
     /// Tokens of the Agent's last request: the report needs about two more like it.
     private var lastRequest = 0
     /// Estimates the request now under way.
@@ -74,6 +78,8 @@ final class ResearchDesk: ObservableObject {
     }
 
     var isGoing: Bool { phase != .none }
+    /// A card of this tab waits for the person.
+    var isAsking: Bool { confirmations.current != nil }
 
     // MARK: The run around it
 
@@ -98,6 +104,64 @@ final class ResearchDesk: ObservableObject {
         sent = nil
         refused = []
         hasUsedTools = false
+    }
+
+    // MARK: Write now, and Continue
+
+    /// The report comes from what is there; the page being opened is left.
+    func writeNow() {
+        guard phase == .reading else { return }
+        phase = .writing(.person)
+        cancelStep?()
+    }
+
+    /// Runs one page or one search so that Write now can end it. Nil when it did.
+    private func untilWriteNow<Value: Sendable>(_ work: @escaping @MainActor () async throws -> Value) async throws -> Value? {
+        let task = Task { try await work() }
+        cancelStep = task.cancel
+        defer { cancelStep = nil }
+        do {
+            return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+        } catch let error as CancellationError {
+            if !Task.isCancelled, phase == .writing(.person) { return nil }
+            throw error
+        }
+    }
+
+    /// Goes on with the research of run `id` in the run that `begin` named: its pages are not opened again. Gives what the
+    /// Agent has to know, or nil when the notes are gone; then it has to plan anew.
+    func resume(_ id: String) async -> String? {
+        guard let turn, !isBusyElsewhere(), var record = await store.move(id, to: turn.id, earlier: turn.earlier), self.turn?.id == turn.id else { return nil }
+        let isSpent = record.summary.tokens + ResearchFeature.reportTokens >= record.summary.tokenLimit
+        // The person asks for the report: it gets its tokens, also when all were used.
+        record.summary.tokenLimit = max(record.summary.tokenLimit, record.summary.tokens + 2 * ResearchFeature.reportTokens)
+        let tab = makePages()
+        let hasTab = (try? tab.open()) != nil
+        let run = makeRun(record, pages: tab, turn: turn)
+        self.run = run
+        phase = hasTab ? .reading : .writing(.tabClosed)
+        if record.summary.pages.count >= record.summary.pageLimit { phase = .writing(.pageLimit) }
+        if isSpent { phase = .writing(.tokenLimit) }
+        crossSite()?.offer(addresses: record.given)
+        await run.save()
+        onChange?(record.summary)
+        return Self.resumed(record)
+    }
+
+    /// The notes again: older tool results may have left the chat, and the last ones may never have reached it.
+    private static func resumed(_ record: ResearchRecord) -> String {
+        let pages = record.summary.pages.map { text(of: $0, notes: record.notes[$0.asked]) }
+        let searches = record.searches.map { "- \($0)" }.joined(separator: "\n")
+        return "The research goes on: \(record.question)\nThe searches the user agreed to:\n\(searches)\n"
+            + "\(record.summary.pages.count) of \(record.summary.pageLimit) pages are opened already. Do not open them again. Their notes:\n"
+            + UntrustedWebContent.wrap(pages.isEmpty ? "None yet." : pages.joined(separator: "\n\n"), toolName: ResearchTool.read)
+    }
+
+    private func makeRun(_ record: ResearchRecord, pages: ResearchPaging, turn: Turn) -> ResearchRun {
+        ResearchRun(
+            record: record, pages: pages, store: store,
+            notes: ResearchNoteTaker(textLimit: turn.isLocalModel ? ResearchNoteTaker.localTextLimit : ResearchNoteTaker.textLimit, ask: turn.ask), scrub: scrub
+        )
     }
 
     // MARK: What the run may do
@@ -126,6 +190,7 @@ final class ResearchDesk: ObservableObject {
         switch end {
         case .pageLimit: "The page limit of this research is reached."
         case .tokenLimit: "The token limit of this research is reached."
+        case .person: "The user wants the report now."
         case .tabClosed: "The user closed the Research tab, so no more pages are read."
         }
     }
@@ -196,10 +261,7 @@ final class ResearchDesk: ObservableObject {
             id: turn.id, earlier: turn.earlier, question: question, createdAt: now, updatedAt: now, pageURL: turn.pageURL, searches: plan.searches,
             summary: ResearchSummary(pageLimit: plan.pages, tokenLimit: plan.tokenLimit)
         )
-        let run = ResearchRun(
-            record: record, pages: tab, store: store,
-            notes: ResearchNoteTaker(textLimit: turn.isLocalModel ? ResearchNoteTaker.localTextLimit : ResearchNoteTaker.textLimit, ask: turn.ask), scrub: scrub
-        )
+        let run = makeRun(record, pages: tab, turn: turn)
         self.run = run
         phase = .reading
         await run.save()
@@ -220,14 +282,14 @@ final class ResearchDesk: ObservableObject {
         if !searches.isEmpty {
             try await askTogether(for: searches)
             for search in searches where phase == .reading {
-                let (text, url) = try await self.search(search, run: run)
+                guard let (text, url) = try await untilWriteNow({ try await self.search(search, run: run) }) else { break }
                 parts.append("Search: \(search)\n\(text)")
                 if let url { touched.append(url) }
             }
         }
         for url in urls {
             guard phase == .reading else { parts.append("\(url)\nNot opened."); continue }
-            let (text, landed) = try await page(url, run: run)
+            guard let (text, landed) = try await untilWriteNow({ try await self.page(url, run: run) }) else { parts.append("\(url)\nNot opened."); continue }
             parts.append(text)
             touched += landed
         }
