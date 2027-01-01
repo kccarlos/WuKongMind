@@ -848,10 +848,13 @@ class AIService: @unchecked Sendable {
         switch provider {
         case .gemini, .vertexAI:
             thinks = ["gemini-2.5", "gemini-3", "gemini-4"].contains { model.contains($0) }
-        case .anthropic, .ollama, .appleIntelligence:
+        case .anthropic:
+            // From Claude 5 on they think without being asked.
+            thinks = ["-haiku-5", "-sonnet-5", "-opus-5", "-fable-5", "-mythos-5"].contains { model.contains($0) }
+        case .ollama, .appleIntelligence:
             thinks = false
         default:
-            thinks = ["o1", "o3", "o4", "gpt-5"].contains { model.hasPrefix($0) }
+            thinks = ["o1", "o3", "o4", "gpt-5", "gpt-6", "gpt-oss", "grok-4", "kimi-k3"].contains { model.hasPrefix($0) }
                 || ["reasoner", "-r1", "thinking"].contains { model.contains($0) }
         }
         return thinks ? maxTokens + thinkingRoom : maxTokens
@@ -877,7 +880,7 @@ class AIService: @unchecked Sendable {
             url = endpoint
             body = [
                 "model": configuration.model,
-                "max_tokens": maxTokens,
+                "max_tokens": Self.outputLimit(maxTokens, model: configuration.model, provider: provider),
                 "system": system,
                 "stream": true,
                 "messages": messages.map {
@@ -910,10 +913,7 @@ class AIService: @unchecked Sendable {
                         "parts": [["text": $0.content]]
                     ]
                 },
-                "generationConfig": [
-                    "temperature": 0.2,
-                    "maxOutputTokens": Self.outputLimit(maxTokens, model: configuration.model, provider: provider)
-                ]
+                "generationConfig": Self.geminiSettings(maxTokens: maxTokens, model: configuration.model, provider: provider)
             ]
 
         case .ollama:
@@ -938,14 +938,14 @@ class AIService: @unchecked Sendable {
             url = endpoint
             body = [
                 "model": configuration.model,
-                "temperature": 0.2,
                 "stream": true,
-                "max_tokens": Self.outputLimit(maxTokens, model: configuration.model, provider: provider),
                 "messages": [["role": "system", "content": system]]
                     + messages.map {
                         ["role": $0.role.rawValue, "content": $0.content]
                     }
             ]
+            let settings = Self.chatSettings(maxTokens: maxTokens, model: configuration.model, provider: provider, hasTools: false)
+            body.merge(settings) { $1 }
         }
 
         var request = URLRequest(url: url)
@@ -1175,7 +1175,7 @@ class AIService: @unchecked Sendable {
             Self.markCacheBreakpoint(onLastBlockOf: &anthropicTurns)
             body = [
                 "model": configuration.model,
-                "max_tokens": maxTokens,
+                "max_tokens": Self.outputLimit(maxTokens, model: configuration.model, provider: provider),
                 "system": [["type": "text", "text": system, "cache_control": ["type": "ephemeral"]]],
                 "messages": anthropicTurns
             ]
@@ -1207,10 +1207,7 @@ class AIService: @unchecked Sendable {
             body = [
                 "systemInstruction": ["parts": [["text": system]]],
                 "contents": Self.geminiContents(from: messages),
-                "generationConfig": [
-                    "temperature": 0.2,
-                    "maxOutputTokens": Self.outputLimit(maxTokens, model: configuration.model, provider: provider)
-                ]
+                "generationConfig": Self.geminiSettings(maxTokens: maxTokens, model: configuration.model, provider: provider)
             ]
             if !tools.isEmpty {
                 body["tools"] = [
@@ -1248,10 +1245,10 @@ class AIService: @unchecked Sendable {
             url = endpoint
             body = [
                 "model": configuration.model,
-                "temperature": 0.2,
-                "max_tokens": Self.outputLimit(maxTokens, model: configuration.model, provider: provider),
                 "messages": Self.openAIMessages(system: system, turns: messages, ollamaMode: false)
             ]
+            let settings = Self.chatSettings(maxTokens: maxTokens, model: configuration.model, provider: provider, hasTools: !tools.isEmpty)
+            body.merge(settings) { $1 }
             if !tools.isEmpty {
                 body["tools"] = Self.openAIToolDefinitions(from: tools)
             }

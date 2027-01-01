@@ -773,6 +773,18 @@ final class GMAiTests: XCTestCase {
         XCTAssertTrue(decoded.browserScriptsAIEnabled)
         XCTAssertEqual(decoded.effectiveModel(for: .scripts), ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"))
 
+        // New defaults are for who has chosen nothing: a stored model stays, a former default too.
+        var stored = AppSettings()
+        XCTAssertEqual(stored.assistantModel, ModelSelection(provider: .openRouter, model: "moonshotai/kimi-k3.2-flash"))
+        let former = ModelSelection(provider: .openRouter, model: "moonshotai/kimi-k2")
+        stored.assistantModel = former
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(stored)).assistantModel, former)
+        let defaults: [AIProvider: String] = [
+            .openAI: "gpt-6-luna", .anthropic: "claude-haiku-5-5", .groq: "openai/gpt-oss-20b", .gemini: "gemini-3.5-flash-lite",
+            .vertexAI: "gemini-3.5-flash-lite", .xAI: "grok-4.3", .deepSeek: "deepseek-flash"
+        ]
+        for (provider, model) in defaults { XCTAssertEqual(provider.defaultModel, model) }
+
         let app = AppModel(
             store: PersistentStore(
                 fileURL: tempDir.appendingPathComponent("state-\(UUID().uuidString).json"),
