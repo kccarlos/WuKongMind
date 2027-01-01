@@ -2515,6 +2515,23 @@
         }
       }
     },
+    "(There is code here; see the answer.)" : {
+      "comment" : "Read aloud: said instead of a code block in an Agent answer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（这里有代码，请看回答。）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（這裡有程式碼，請看回答。）"
+          }
+        }
+      }
+    },
     "1 error" : {
       "comment" : "Singular error count in context chip",
       "localizations" : {

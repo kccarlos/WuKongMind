@@ -1,0 +1,44 @@
+import XCTest
+
+/// Listen, Copy and Share on Agent answers, with the silent speech engine (`-dc-podcast-fake`).
+final class AnswerActionsUITests: DCUITestCase {
+    private func listenButton(in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'readAloud-answer-'")).firstMatch
+    }
+
+    func testAnAnswerInTheChatIsReadAloud() throws {
+        let app = launch([
+            "-dc-sample", "-dc-podcast-fake", "-dc-browser-agent-fixture-page", "-dc-browser-agent-demo", "next-steps",
+            "-dc-drawer-detent", "large"
+        ])
+        showAssistant(in: app)
+        XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 30, in: app), "No answer.")
+        let listen = listenButton(in: app)
+        XCTAssertTrue(reveal(listen, in: app), "The answer has no Listen button.")
+        XCTAssertEqual(listen.label, "Read aloud")
+        listen.tap()
+        XCTAssertTrue(wait(timeout: 20) { listen.label == "Pause" }, "Listen did not start: \(listen.label).")
+        XCTAssertTrue(app.buttons["agentAnswerMenu"].firstMatch.isHittable)
+    }
+
+    func testASavedAnswerIsReadAloudCopiedAndShared() throws {
+        let app = launch(["-dc-sample", "-dc-podcast-fake", "-dc-open-saved-answer"])
+        XCTAssertTrue(waitOrDump(any(app, "savedAnswerView"), timeout: 20, in: app), "The saved answer did not open.")
+        let listen = listenButton(in: app)
+        XCTAssertTrue(waitForHittable(listen), "The saved answer has no Listen button.")
+        listen.tap()
+        XCTAssertTrue(wait(timeout: 20) { listen.label == "Pause" }, "Listen did not start: \(listen.label).")
+
+        app.buttons["savedAnswerMenu"].tap()
+        XCTAssertTrue(waitOrDump(app.buttons["Copy"], timeout: 5, in: app), "No Copy.")
+        XCTAssertTrue(app.buttons["Share"].exists, "No Share.")
+        app.buttons["Copy"].tap()
+        XCTAssertTrue(waitForGone(app.buttons["Copy"], timeout: 5))
+
+        XCTAssertTrue(waitForHittable(app.buttons["savedAnswerMenu"]))
+        app.buttons["savedAnswerMenu"].tap()
+        XCTAssertTrue(waitForHittable(app.buttons["Share"]), "No Share.")
+        app.buttons["Share"].tap()
+        XCTAssertTrue(waitOrDump(app.otherElements["ActivityListView"], timeout: 20, in: app), "No share sheet.")
+    }
+}

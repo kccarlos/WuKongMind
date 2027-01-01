@@ -705,7 +705,11 @@ private struct AgentRunSectionView: View, Equatable {
                         }
                         Spacer(minLength: 0)
                         if !run.state.isRunning {
-                            answerMenu(run: run, reply: reply)
+                            HStack(spacing: 2) {
+                                AnswerTranslateButton(app: app, question: run.prompt, answer: reply)
+                                AnswerListenButton(app: app, id: run.id, question: run.prompt, answer: reply)
+                                answerMenu(run: run, reply: reply)
+                            }
                         }
                     }
                 }
@@ -800,7 +804,7 @@ private struct AgentRunSectionView: View, Equatable {
             Image(systemName: "ellipsis")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .frame(minWidth: 32, minHeight: 28)
+                .frame(minWidth: DCTheme.controlHeight, minHeight: DCTheme.controlHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
