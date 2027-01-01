@@ -107,11 +107,12 @@ extension AppModel {
     /// Home's Remove, on every record behind the tile, or a twin would take its place.
     func removeSite(siteURL: String, deleteData: Bool) {
         let key = HomeSites.tileKey(siteURL)
-        for forum in forums where HomeSites.tileKey(forum.siteURL) == key {
-            removeForum(forum, deleteData: deleteData)
-        }
+        let forums = forums.filter { HomeSites.tileKey($0.siteURL) == key }
+        for forum in forums { removeForum(forum, deleteData: deleteData) }
         for visit in siteVisits.visits where HomeSites.tileKey(visit.siteURL) == key {
             forgetSite(siteURL: visit.siteURL)
+            // Only a forum's dialog offers to keep its data.
+            if deleteData || forums.isEmpty { deleteTaskRecords(ofSite: visit.siteURL) }
         }
     }
 

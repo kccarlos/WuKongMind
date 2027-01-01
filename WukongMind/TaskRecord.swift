@@ -39,15 +39,20 @@ struct TaskRecordEvent: Codable, Equatable, Sendable {
     }
 
     /// Opens the record: what an export needs to know about the run (design-m3.md "Task export").
+    /// `question` and `earlier` are for `TaskRecordMatch`: what a continued run answers, its prompt being only
+    /// "Continue…"; and the ids of the runs and saved answers in the chat it started from, always written: a record
+    /// without them is from before a saved answer had its run's id.
     static func task(
-        prompt: String, provider: String, model: String, stepLimit: Int, truncationLimit: Int,
-        pageURL: String, time: Date
+        prompt: String, question: String? = nil, earlier: [String] = [], provider: String, model: String,
+        stepLimit: Int, truncationLimit: Int, pageURL: String, time: Date
     ) -> TaskRecordEvent {
-        TaskRecordEvent(type: "task", time: time, fields: [
+        var fields: [String: JSONValue] = [
             "prompt": .string(String(prompt.prefix(500))), "provider": .string(provider), "model": .string(model),
             "stepLimit": .int(Int64(stepLimit)), "truncationLimit": .int(Int64(truncationLimit)),
-            "pageURL": .string(pageURL)
-        ])
+            "pageURL": .string(pageURL), "earlier": .array(earlier.map(JSONValue.string))
+        ]
+        if let question, question != prompt { fields["question"] = .string(String(question.prefix(500))) }
+        return TaskRecordEvent(type: "task", time: time, fields: fields)
     }
 
     /// `raw_request` and `raw_response` for one turn, from the captured HTTP exchange.
@@ -285,6 +290,8 @@ actor TaskRecordStore {
     private var hosts: [String: Set<String>] = [:]
     private var seen: [String: Set<KnownCookie>] = [:]
     private var writtenHashes: [String: Set<String>] = [:]
+    /// Records a person deleted: a line that a stopped run still sends does not bring one back.
+    private var deleted: Set<String> = []
 
     init(
         directory: URL,
@@ -389,6 +396,7 @@ actor TaskRecordStore {
     }
 
     private func write(line: String, taskID: String) {
+        guard !deleted.contains(taskID) else { return }
         let fm = FileManager.default
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("\(taskID).jsonl")
@@ -480,6 +488,26 @@ actor TaskRecordStore {
                 delete(file)
             }
         }
+    }
+
+    /// The records `match` names, without the ones of `running` runs: those go on writing theirs.
+    func count(_ match: TaskRecordMatch, running: Set<String>) -> Int {
+        files(match, running: running).count
+    }
+
+    /// Deletes them with their `results/` folders.
+    func delete(_ match: TaskRecordMatch, running: Set<String>) {
+        for file in files(match, running: running) {
+            deleted.insert(file.id)
+            delete(file)
+        }
+    }
+
+    private func files(_ match: TaskRecordMatch, running: Set<String>) -> [RecordFile] {
+        let files = recordFiles()
+        return match.ids(in: files.map { file in
+            TaskRecordHead(id: file.id, url: file.url, modified: file.modified)
+        }).subtracting(running).compactMap { id in files.first { $0.id == id } }
     }
 
     private func delete(_ file: RecordFile) {

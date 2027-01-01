@@ -53,6 +53,8 @@ struct ClearBrowsingDataPlan: Equatable {
     let runningWork: Bool
     /// Recently closed tabs the history box takes, whatever the range; they are not in the counts of the alert.
     var closedTabs = 0
+    /// The Agent's records of its runs in the range. Most runs leave no AI item, so they can be all there is to delete.
+    var taskRecords = 0
 
     /// Counts what the boxes would delete. The history boxes are counted on a current index.
     @MainActor
@@ -61,7 +63,8 @@ struct ClearBrowsingDataPlan: Equatable {
         let kinds = boxes.historyKinds
         let history = kinds.isEmpty ? nil : await app.historyClearPlan(from: start, to: now, kinds: kinds)
         return ClearBrowsingDataPlan(boxes: boxes, range: range, start: start, end: now, history: history, runningWork: app.tabs.runningTabCount > 0,
-                                     closedTabs: boxes.contains(.history) ? app.recentlyClosedRows.count : 0)
+                                     closedTabs: boxes.contains(.history) ? app.recentlyClosedRows.count : 0,
+                                     taskRecords: boxes.contains(.ai) ? await app.taskRecordCount(from: start, to: now) : 0)
     }
 
     var countFailed: Bool { !boxes.historyKinds.isEmpty && history == nil }
@@ -69,8 +72,8 @@ struct ClearBrowsingDataPlan: Equatable {
     var aiItems: Int { history?.itemKeys.count ?? 0 }
     var items: Int { pageVisits + aiItems }
 
-    /// "Clear data" has nothing to do: only history boxes are checked, they count 0 and no closed tab is listed.
-    var isEmpty: Bool { boxes.isDisjoint(with: [.siteData, .cache]) && !countFailed && items == 0 && closedTabs == 0 }
+    /// "Clear data" has nothing to do: only history boxes are checked, they count 0, and no closed tab or record is left.
+    var isEmpty: Bool { boxes.isDisjoint(with: [.siteData, .cache]) && !countFailed && items == 0 && closedTabs == 0 && taskRecords == 0 }
 
     // MARK: Alert
 
@@ -82,6 +85,7 @@ struct ClearBrowsingDataPlan: Equatable {
         }
         if items > 0 { return String(localized: "Delete \(items) items?", comment: "Alert title; the argument is a count") }
         if countFailed { return String(localized: "Delete items?") }
+        if taskRecords > 0 { return String(localized: "Delete the Agent’s run records?", comment: "Alert title: no AI item is in the range, only the records of Agent runs go") }
         if !boxes.contains(.cache) { return String(localized: "Clear recently closed tabs?", comment: "Alert title: no page visit is in the range, only the list of closed tabs goes") }
         return String(localized: "Clear cache?")
     }
@@ -90,19 +94,20 @@ struct ClearBrowsingDataPlan: Equatable {
         var parts: [String] = []
         let deletesItems = items > 0 || countFailed
         if deletesItems { parts.append(itemsSentence) }
+        else if taskRecords > 0 { parts.append(String(localized: "This deletes what the Agent read and sent in its runs, as recorded on this device.", comment: "Clear browsing data alert: no AI item is in the range, only the records of Agent runs go")) }
         if boxes.contains(.siteData) {
             parts.append(deletesItems
                 ? String(localized: "It also removes cookies and site data, which signs you out of most sites.")
                 : String(localized: "This removes cookies and site data, which signs you out of most sites."))
             if runningWork, range == .allTime { parts.append(String(localized: "Running work may stop.")) }
         }
-        if deletesItems || boxes.contains(.siteData) { parts.append(String(localized: "It can’t be undone.")) }
+        if deletesItems || taskRecords > 0 || boxes.contains(.siteData) { parts.append(String(localized: "It can’t be undone.")) }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     /// Cache alone is not destructive: nothing to lose but load time.
     var confirmTitle: String {
-        items > 0 || countFailed || boxes.contains(.siteData) ? String(localized: "Delete") : String(localized: "Clear")
+        items > 0 || countFailed || taskRecords > 0 || boxes.contains(.siteData) ? String(localized: "Delete") : String(localized: "Clear")
     }
 
     private var itemsSentence: String {
@@ -128,7 +133,7 @@ struct ClearBrowsingDataPlan: Equatable {
 
     /// Deletes what the boxes name and nothing else. Website data goes by the client; history and AI items by
     /// `AppModel.clearHistory` (which skips Kept, the open topic, followed topics and running work, and saves
-    /// once). All time with AI conversations also clears saved podcasts; All time with history also compacts.
+    /// once, and deletes the Agent's run records of the range). All time with AI conversations also clears saved podcasts; All time with history also compacts.
     /// Returns false, with nothing deleted, when the history boxes could not be counted even on a second try.
     @MainActor
     @discardableResult

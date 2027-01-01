@@ -76,6 +76,9 @@ extension AppModel {
         // A delete also reaches the archived copy, listed here or not.
         for change in changes.runs where change.value == nil
             && !skipped.contains(SyncRecord.recordKey(kind: .run, id: change.id)) {
+            if let run = agentRuns.first(where: { $0.id.uuidString == change.id }) ?? archivedEntry(key: "a:" + change.id)?.run {
+                deleteTaskRecords(.init(answer: run))
+            }
             dropArchived(key: "a:" + change.id)
         }
 

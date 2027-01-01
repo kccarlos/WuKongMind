@@ -2040,7 +2040,7 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertTrue(app.recentlyClosed.isEmpty)
     }
 
-    func testCloseReopenCloseAgainCarriesTheNewRunIDsAndClearKeepsHistory() async throws {
+    func testCloseReopenCloseAgainFilesTheRunOnceAndClearKeepsHistory() async throws {
         let tab = try await openTabWithConversation("/tall/1", reply: "Summary.")
         XCTAssertTrue(app.closeTabWithUndo(id: tab.id))
         let firstIDs = try XCTUnwrap(app.recentlyClosed.first).addedHistoryRunIDs
@@ -2051,7 +2051,7 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertTrue(app.closeTabWithUndo(id: tab.id))
         let secondIDs = try XCTUnwrap(app.recentlyClosed.first).addedHistoryRunIDs
         XCTAssertEqual(app.agentRuns.map(\.id), secondIDs)
-        XCTAssertNotEqual(firstIDs, secondIDs, "The second close archives anew.")
+        XCTAssertEqual(firstIDs, secondIDs, "A saved run keeps its id, which its task record has too.")
 
         app.clearRecentlyClosed()
         XCTAssertTrue(app.recentlyClosed.isEmpty)
