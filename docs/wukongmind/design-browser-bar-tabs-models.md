@@ -179,6 +179,10 @@ Tabs are a milestone of their own: design-m3 moved them out of M3 ("Not in M3").
   - WebKit throttles timers and JavaScript in a WKWebView that isn't in a window.
   - So a tab with a running Agent keeps its web view attached to the window, hidden behind the current tab (`isHidden` false, alpha 0, user interaction off), until the run ends.
   - At most **3** runs go at once. Starting a fourth (by sending in a fourth tab) shows "3 runs are going. Wait for one or stop it" under the input box and doesn't send.
+- **Tab groups** (`TabGroups.swift`, 2027-01): a group is a name that tabs carry; the tabs stay one list, and the browser shows the group of the tab in front.
+  - The count in the overview's bar is the menu of the groups: show one, New Group, New Group from N Tabs, Rename, Delete (asks first). Tabs without a group are in **Tabs**.
+  - New tabs, links and pop-ups join the group of the tab they come from. ⌃Tab and ⌘1 to ⌘9 stay in the group shown. Closing its last tab leaves a Home tab there.
+  - At most 20 groups; the 30 tabs are for all groups together. Groups are not synced.
 - **Undo after closing a tab** brings back the tab, its page and its conversation. A run that closing stopped stays stopped: its last turn reads "Stopped", and Undo doesn't resume it.
 
 ### Accessibility (tabs)

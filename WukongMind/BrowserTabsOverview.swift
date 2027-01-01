@@ -484,7 +484,7 @@ struct BrowserTabsButton: UIViewRepresentable {
 
         let topSection = UIMenu(title: "", options: .displayInline, children: [newTabAction, closeTabAction])
 
-        let tabItems: [UIMenuElement] = tabs.tabs.map { tab in
+        let tabItems: [UIMenuElement] = tabs.shownTabs.map { tab in
             let subtitle = menuSubtitle(for: tab, isWorking: tabs.runningTabIDs.contains(tab.id))
             return UIAction(
                 title: tab.title,
@@ -641,7 +641,7 @@ struct TabOverviewView: View {
         let grid = grid
         let words = searchWords
         let isFiltering = !words.isEmpty
-        let shown = isFiltering ? tabs.tabs.filter { TabSearch.matches(title: $0.title, url: $0.url, words: words) } : tabs.tabs
+        let shown = isFiltering ? tabs.tabs.filter { TabSearch.matches(title: $0.title, url: $0.url, words: words) } : tabs.shownTabs
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVGrid(columns: gridColumns, alignment: .leading, spacing: grid.rowSpacing) {
@@ -654,7 +654,7 @@ struct TabOverviewView: View {
                             isAgentWorking: tabs.runningTabIDs.contains(tab.id),
                             // Among search results there is no order to change.
                             index: isFiltering ? 0 : index,
-                            totalCount: isFiltering ? 1 : tabs.tabs.count,
+                            totalCount: isFiltering ? 1 : shown.count,
                             previewHeight: grid.previewHeight,
                             reduceTransparency: reduceTransparency,
                             increasedContrast: colorSchemeContrast == .increased,
@@ -723,6 +723,7 @@ struct TabOverviewView: View {
                     proxy.scrollTo(tabs.currentTabID, anchor: .center)
                 }
             }
+            .onChange(of: tabs.currentGroupID) { proxy.scrollTo(tabs.currentTabID, anchor: .center) }
         }
     }
 
@@ -751,8 +752,7 @@ struct TabOverviewView: View {
     }
 
     private var overviewButtons: some View {
-        let count = tabs.tabs.count
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             Button {
                 DCHaptics.tap()
                 _ = app.openNewTabFromUI(reduceMotion: reduceMotion)
@@ -781,12 +781,7 @@ struct TabOverviewView: View {
 
             Spacer(minLength: 4)
 
-            Text("\(count) tabs", comment: "Tab overview bar count of open tabs")
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(DCTheme.ink)
-                .lineLimit(1)
-                .accessibilityShowsLargeContentViewer()
-                .accessibilityIdentifier("tabOverviewCount")
+            TabGroupMenu(app: app, tabs: tabs)
 
             Spacer(minLength: 4)
 

@@ -7240,7 +7240,7 @@
       }
     },
     "Delete “%@”?" : {
-      "comment" : "Question before a bookmark folder is deleted; the placeholder is its name",
+      "comment" : "Question before a bookmark folder is deleted; the placeholder is its name\nTab overview: question before a tab group is deleted; its name",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -18046,7 +18046,7 @@
       }
     },
     "Name" : {
-      "comment" : "Section header for the script's name field\nVersion history changed field name: script name",
+      "comment" : "Section header for the script's name field\nTab group alert: placeholder of the name field\nVersion history changed field name: script name",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -27399,6 +27399,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分頁"
+          }
+        }
+      }
+    },
+    "Group deleted. Nothing was sent." : {
+      "comment" : "Toast after deleting a tab group while a card in one of its tabs asked to send something: the request is void",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页组已删除。没有发送任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分頁群組已刪除。沒有傳送任何內容。"
+          }
+        }
+      }
+    },
+    "Group deleted." : {
+      "comment" : "Toast after deleting a tab group and closing its tabs",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页组已删除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分頁群組已刪除。"
+          }
+        }
+      }
+    },
+    "Delete Group" : {
+      "comment" : "Tab overview menu and its question: close the group's tabs and take the group away",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除标签页组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除分頁群組"
+          }
+        }
+      }
+    },
+    "New Group" : {
+      "comment" : "Tab overview menu: make an empty tab group",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建标签页组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增分頁群組"
+          }
+        }
+      }
+    },
+    "Rename Group" : {
+      "comment" : "Tab overview menu, and the title of the alert it opens",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名标签页组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名分頁群組"
+          }
+        }
+      }
+    },
+    "New Group from %lld Tabs" : {
+      "comment" : "Tab overview menu: make a tab group of all tabs without a group",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "New Group from %lld Tab"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "New Group from %lld Tabs"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 %lld 个标签页新建组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 %lld 個分頁新增群組"
+          }
+        }
+      }
+    },
+    "This closes its %lld tabs. You can reopen the newest ones from Recently Closed." : {
+      "comment" : "Tab overview: under the question before a tab group is deleted",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This closes its %lld tab. You can reopen it from Recently Closed."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This closes its %lld tabs. You can reopen the newest ones from Recently Closed."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会关闭其中的 %lld 个标签页。最近的几个可以从“最近关闭”重新打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會關閉其中的 %lld 個分頁。最近的幾個可以從「最近關閉」重新打開。"
           }
         }
       }

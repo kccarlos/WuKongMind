@@ -1646,39 +1646,7 @@ final class AppModel: ObservableObject {
         id: String,
         toastDuration: Duration = .seconds(5)
     ) -> Bool {
-        guard let closingIndex = tabs.index(of: id) else { return false }
-        let closingTab = tabs.tabs[closingIndex]
-        closingTab.agentSession.loadConversationIfNeeded()
-        let voidsSend = closingTab.confirmations.pending.contains { $0.isSend }
-        if closingTab.agentSession.isRunning {
-            closingTab.agentSession.stop()
-        }
-        let hadConversation = closingTab.agentSession.hasConversation
-        let savedTab = closingTab.exportSavedTab()
-        let savedSnapshot = closingTab.snapshot
-        let savedConversation = closingTab.agentSession.exportConversation()
-        let wasCurrent = tabs.isCurrent(closingTab)
-        let wasOnlyTab = wasCurrent && tabs.shownTabs.count == 1
-        let addedHistoryRunIDs = hadConversation ? archiveTabConversationToHistory(closingTab) : []
-
-        guard tabs.closeTab(id: id) else { return false }
-        let replacementHomeID = wasOnlyTab ? tabs.currentTabID : nil
-
-        let entry = ClosedBrowserTabSnapshot(
-            savedTab: savedTab,
-            index: closingIndex,
-            wasCurrent: wasCurrent,
-            snapshot: savedSnapshot,
-            conversation: savedConversation,
-            hadConversation: hadConversation,
-            addedHistoryRunIDs: addedHistoryRunIDs,
-            replacementHomeTabID: replacementHomeID
-        )
-        recentlyClosed.insert(entry, at: 0)
-        if recentlyClosed.count > Self.recentlyClosedLimit {
-            recentlyClosed.removeLast(recentlyClosed.count - Self.recentlyClosedLimit)
-        }
-
+        guard let (voidsSend, hadConversation) = closeTabKeepingIt(id: id) else { return false }
         let toastMessage = voidsSend
             ? String(
                 localized: "Tab closed. Nothing was sent.",
@@ -1705,6 +1673,44 @@ final class AppModel: ObservableObject {
             duration: toastDuration
         )
         return true
+    }
+
+    /// Closes the tab, its chat kept in History and the tab in Recently Closed, without a toast. Nil when there is no
+    /// such tab. `voidsSend`: a card in it was asking to send something.
+    func closeTabKeepingIt(id: String) -> (voidsSend: Bool, hadConversation: Bool)? {
+        guard let closingIndex = tabs.index(of: id) else { return nil }
+        let closingTab = tabs.tabs[closingIndex]
+        closingTab.agentSession.loadConversationIfNeeded()
+        let voidsSend = closingTab.confirmations.pending.contains { $0.isSend }
+        if closingTab.agentSession.isRunning {
+            closingTab.agentSession.stop()
+        }
+        let hadConversation = closingTab.agentSession.hasConversation
+        let savedTab = closingTab.exportSavedTab()
+        let savedSnapshot = closingTab.snapshot
+        let savedConversation = closingTab.agentSession.exportConversation()
+        let wasCurrent = tabs.isCurrent(closingTab)
+        let wasOnlyTab = wasCurrent && tabs.shownTabs.count == 1
+        let addedHistoryRunIDs = hadConversation ? archiveTabConversationToHistory(closingTab) : []
+
+        guard tabs.closeTab(id: id) else { return nil }
+        let replacementHomeID = wasOnlyTab ? tabs.currentTabID : nil
+
+        let entry = ClosedBrowserTabSnapshot(
+            savedTab: savedTab,
+            index: closingIndex,
+            wasCurrent: wasCurrent,
+            snapshot: savedSnapshot,
+            conversation: savedConversation,
+            hadConversation: hadConversation,
+            addedHistoryRunIDs: addedHistoryRunIDs,
+            replacementHomeTabID: replacementHomeID
+        )
+        recentlyClosed.insert(entry, at: 0)
+        if recentlyClosed.count > Self.recentlyClosedLimit {
+            recentlyClosed.removeLast(recentlyClosed.count - Self.recentlyClosedLimit)
+        }
+        return (voidsSend, hadConversation)
     }
 
     /// How a toast waits out its duration; tests replace it to see the duration asked for.
