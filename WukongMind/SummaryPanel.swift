@@ -1224,10 +1224,10 @@ private struct TopicPanelBody: View, Equatable {
 
     /// The footer's send, after it has closed the microphone: provider and run-limit
     /// checks, then the run. The footer empties the box when this says `.sent`.
-    private func submitPrompt(_ prompt: String, attachedBlock: String?, quote: PageQuote?, pickedTabs: PickedTabs?) -> ComposerSendOutcome {
+    private func submitPrompt(_ prompt: String, attachedBlock: String?, quote: PageQuote?, pickedTabs: PickedTabs?, replacing: UUID?) -> ComposerSendOutcome {
         if browserAgent.isRunning {
             // It joins the run that is going: nothing starts, so nothing is checked. A page report, a passage or a tab is a request of its own.
-            guard attachedBlock == nil, quote == nil, pickedTabs == nil, browserAgent.add(prompt) else { return .blocked }
+            guard attachedBlock == nil, quote == nil, pickedTabs == nil, replacing == nil, browserAgent.add(prompt) else { return .blocked }
             sendAccepted()
             return .sent
         }
@@ -1239,6 +1239,11 @@ private struct TopicPanelBody: View, Equatable {
         guard browserAgent.checkRunStartGate() else {
             announceRunLimitNoticeIfPresent()
             return .blocked
+        }
+        if let replacing {
+            guard browserAgent.replace(question: replacing, with: prompt) else { return .blocked }
+            sendAccepted()
+            return .sent
         }
         sendAccepted()
         browserAgent.send(prompt, context: nil, attachedBlock: attachedBlock, quote: quote, pickedTabs: pickedTabs)
@@ -1265,7 +1270,7 @@ private struct FooterSectionObserver: View {
     let scriptMatchesCache: PageScriptMatchesCache
     let onFocusChange: (Bool) -> Void
     let onSuggestion: (RowSuggestion) -> Void
-    let onSend: (String, String?, PageQuote?, PickedTabs?) -> ComposerSendOutcome
+    let onSend: (String, String?, PageQuote?, PickedTabs?, UUID?) -> ComposerSendOutcome
 
     var body: some View {
         let s = slice.value
@@ -1288,7 +1293,7 @@ private struct EquatableFooter: View, Equatable {
     let app: AppModel; let sessionID: ObjectIdentifier; let suggestions: [RowSuggestion]
     let isKeyboardVisible: Bool; let canTalk: Bool; let developerMode: Bool
     let onFocusChange: (Bool) -> Void; let onSuggestion: (RowSuggestion) -> Void
-    let onSend: (String, String?, PageQuote?, PickedTabs?) -> ComposerSendOutcome
+    let onSend: (String, String?, PageQuote?, PickedTabs?, UUID?) -> ComposerSendOutcome
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         ObjectIdentifier(lhs.app) == ObjectIdentifier(rhs.app) && lhs.sessionID == rhs.sessionID
@@ -3069,6 +3074,11 @@ private struct TranscriptSessionEvents: View {
         let toolCalls: Int
         let state: BrowserAgentRunState
     }
+    private struct LastRun: Equatable {
+        let session: ObjectIdentifier
+        let id: UUID?
+        let count: Int
+    }
     let session: BrowserAgentSession
     let voiceRowCount: Int
     let follow: TranscriptFollowPlumbing
@@ -3086,6 +3096,10 @@ private struct TranscriptSessionEvents: View {
         Color.clear.frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
             .onChange(of: runsCount) { oldCount, newCount in
                 if newCount > oldCount { onEvent(.runAdded) }
+            }
+            // An edited question takes the place of others: the count does not grow.
+            .onChange(of: LastRun(session: ObjectIdentifier(session), id: runs.last?.id, count: runsCount)) { old, new in
+                if new.session == old.session, new.id != old.id, new.count <= old.count, session.isRunning { onEvent(.runAdded) }
             }
             .onChange(of: voiceRows) { oldCount, newCount in
                 if newCount > oldCount { onEvent(.voiceTurnAdded) }

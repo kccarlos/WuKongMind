@@ -40,15 +40,15 @@ struct AssistantFooter: View {
     let onFocusChange: (Bool) -> Void
     let onSuggestion: (RowSuggestion) -> Void
     /// Provider and run-limit checks, then the send.
-    let onSend: (_ prompt: String, _ attachedBlock: String?, _ quote: PageQuote?, _ pickedTabs: PickedTabs?) -> ComposerSendOutcome
+    let onSend: (_ prompt: String, _ attachedBlock: String?, _ quote: PageQuote?, _ pickedTabs: PickedTabs?, _ replacing: UUID?) -> ComposerSendOutcome
 
     @StateObject private var draft = ComposerDraft()
     /// The composer's microphone: speech to text in `draft`, nothing else.
     @State private var dictation = DictationController(backend: DictationBackends.make())
     /// Dictation paused the podcast and owes it a resume.
     @State private var dictationSuspendedPodcast = false
-    /// The spoken sentence being edited in the box, and what the box held before.
-    @State private var correcting: (id: UUID, kept: String)?
+    /// The spoken sentence or the sent question being edited in the box.
+    @State private var correcting: BoxEdit?
     /// The list of tabs is open; `atSign`: where the "@" that opened it stands.
     @State private var tabPicker: (atSign: Int?, hadFocus: Bool)?
     @Environment(\.scenePhase) private var scenePhase
@@ -71,7 +71,7 @@ struct AssistantFooter: View {
 
     /// While the box is empty and the Agent is idle; it hides once you type, and for a quoted passage or picked tabs.
     private var showsSuggestionRow: Bool {
-        draft.isEmpty && quotes.quote == nil && picks.ids.isEmpty && !session.isRunning && !rowSuggestions.isEmpty
+        draft.isEmpty && correcting == nil && quotes.quote == nil && picks.ids.isEmpty && !session.isRunning && !rowSuggestions.isEmpty
     }
 
     var body: some View {
@@ -105,19 +105,20 @@ struct AssistantFooter: View {
                     .transition(.opacity)
             }
 
-            if correcting != nil {
-                CorrectionBanner { endCorrection() }
+            if let correcting {
+                BoxEditBanner(edit: correcting, isWaiting: session.isRunning) { endCorrection() }
                     .modifier(WukongClearance())
                     .transition(.opacity)
             }
 
-            if let quote = quotes.quote {
+            // An edited question keeps its own passage and tabs; what waits here comes back after it.
+            if let quote = quotes.quote, !isEditingQuestion {
                 PageQuoteBanner(quote: quote, isWaiting: session.isRunning) { quotes.clear() }
                     .modifier(WukongClearance())
                     .transition(.opacity)
             }
 
-            if !picks.ids.isEmpty {
+            if !picks.ids.isEmpty, !isEditingQuestion {
                 PickedTabChips(app: app, tabs: app.tabs, picks: picks, isWaiting: session.isRunning)
                     .modifier(WukongClearance())
                     .transition(.opacity)
@@ -139,7 +140,7 @@ struct AssistantFooter: View {
                     draft.isFocused = false
                     voice.toggle()
                 },
-                onAdd: app.firstRun == nil ? { openTabPicker(atSign: nil) } : nil
+                onAdd: app.firstRun == nil && !isEditingQuestion ? { openTabPicker(atSign: nil) } : nil
             )
             // His feet on the box's top edge; his head may stand out over the strip, which keeps its height.
             .overlay(alignment: .topLeading) {
@@ -205,6 +206,10 @@ struct AssistantFooter: View {
                 draft.set(ComposerDrafts.joined(returned, draft.text))
             }
         }
+        // The chat was cleared, or the question replaced, under the edit.
+        .onChange(of: isEditingQuestion && !session.runs.contains { $0.id == correcting?.id }) { _, isGone in
+            if isGone { endCorrection() }
+        }
         // Another tab's chat has another sentence.
         .onChange(of: ObjectIdentifier(session)) { endCorrection() }
         .onAppear {
@@ -213,7 +218,7 @@ struct AssistantFooter: View {
                 if dictation.isBusy { dictation.toggle(voiceBusy: false) }
             }
             draft.onAtSign = { place in
-                if app.firstRun == nil, !app.pickableTabs.isEmpty { openTabPicker(atSign: place) }
+                if app.firstRun == nil, !isEditingQuestion, !app.pickableTabs.isEmpty { openTabPicker(atSign: place) }
             }
             takeWaitingText()
             drafts.handler = { perform($0) }
@@ -285,11 +290,10 @@ struct AssistantFooter: View {
             draft.set(text)
             draft.isFocused = true
         case .correct(let message):
-            endCorrection()
-            stopDictation(keepingText: true)
-            correcting = (message.id, draft.text)
-            draft.set(message.text)
-            draft.isFocused = true
+            beginEdit(message.id, .spoken, text: message.text)
+        case .edit(let run):
+            guard run.question != nil, !session.isRunning else { return }
+            beginEdit(run.id, .question(note: session.editNote(for: run)), text: run.prompt)
         case .focus:
             draft.isFocused = true
         case .blur:
@@ -309,7 +313,7 @@ struct AssistantFooter: View {
         guard !prompt.isEmpty else { return }
         // Sending takes what is in the box; the microphone closes.
         stopDictation(keepingText: false)
-        switch onSend(prompt, attachedBlock, quote, withPickedTabs ? app.pickedTabs() : nil) {
+        switch onSend(prompt, attachedBlock, quote, withPickedTabs ? app.pickedTabs() : nil, nil) {
         case .sent:
             if quote != nil { quotes.clear() }
             if withPickedTabs { picks.clear() }
@@ -323,11 +327,28 @@ struct AssistantFooter: View {
         }
     }
 
-    // MARK: Correcting a spoken sentence
+    // MARK: Editing what was said
+
+    private var isEditingQuestion: Bool { correcting?.isQuestion == true }
+
+    private func beginEdit(_ id: UUID, _ subject: BoxEdit.Subject, text: String) {
+        endCorrection()
+        stopDictation(keepingText: true)
+        correcting = BoxEdit(id: id, subject: subject, kept: draft.text)
+        draft.set(text)
+        draft.isFocused = true
+    }
 
     private func sendCorrection() {
         guard let id = correcting?.id else { return }
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isEditingQuestion {
+            guard !text.isEmpty else { return }
+            stopDictation(keepingText: false)
+            // Not sent: the edit stays in the box.
+            if onSend(text, nil, nil, nil, id) == .sent { endCorrection() } else { draft.isFocused = false }
+            return
+        }
         // Sent as it was: nothing to correct.
         let isChanged = session.messages.first { $0.id == id }?.text != text
         DCHaptics.tap()
@@ -389,32 +410,5 @@ struct AssistantFooter: View {
             draft.endDictation()
             dictation.cancel()
         }
-    }
-}
-
-/// Over the box while it holds a spoken sentence: what an edit does, and the way out.
-private struct CorrectionBanner: View {
-    let onCancel: () -> Void
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: DCTheme.space2) {
-            Text("Editing what you said", comment: "Over the composer while the user corrects a sentence voice misheard")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(DCTheme.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("correctionBanner")
-            Spacer(minLength: 0)
-            Button(action: onCancel) {
-                Text("Cancel")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(DCTheme.goldInk)
-                    .frame(minWidth: DCTheme.controlHeight, minHeight: DCTheme.controlHeight, alignment: .trailing)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("correctionCancel")
-        }
-        // The box and the keyboard need the room at the largest sizes.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }

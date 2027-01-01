@@ -956,6 +956,8 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     var quote: String? = nil
     /// Titles of the other tabs the user picked for the question.
     var pickedTabs: [String]? = nil
+    /// Set on a question the user can edit (`QuestionEdit.swift`).
+    var question: RunQuestion? = nil
 
     init(
         id: UUID, prompt: String, toolCalls: [BrowserAgentToolCallRow], assistantText: String,
@@ -1852,7 +1854,7 @@ final class BrowserAgentSession {
     private var followUp = ""
     /// The sentence just spoken, which the user can correct. Nil once something was typed after it.
     private(set) var spokenMessageID: UUID?
-    /// Tells the next run that the sentence behind the last one was misheard.
+    /// Tells the next run that the sentence behind the last one was misheard, or what an edited question had already done.
     private var correctionNote: String?
     private var lastRepairTarget: ScriptRepairTarget?
     private var activeRepairState: ScriptRepairRunState?
@@ -1918,6 +1920,25 @@ final class BrowserAgentSession {
             quote: quote,
             pickedTabs: pickedTabs
         )
+    }
+
+    /// Sends an edited question in place of an earlier one: that turn and all after it leave the chat and the model's
+    /// history. What its steps did is not undone, and History keeps its saved answers. False when nothing was replaced.
+    @discardableResult
+    func replace(question id: UUID, with prompt: String) -> Bool {
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isRunning, let index = runs.firstIndex(where: { $0.id == id }),
+              let question = runs[index].question, question.historyCount <= history.count, question.messageCount <= messages.count,
+              checkRunStartGate() else { return false }
+        var replaced = runs[index]
+        replaced.question?.earlierTools = BrowserAgentRun.changingTools(in: runs[index...])
+        correctionNote = BrowserAgentRun.replacedNote(for: runs[index...])
+        runs.removeSubrange(index...)
+        history.removeSubrange(question.historyCount...)
+        messages.removeSubrange(question.messageCount...)
+        lastContextURL = question.contextURL
+        startTurn(userPrompt: trimmed, appendUserMessage: true, modelPrompt: question.modelPrompt(trimmed), origin: replaced.origin, replacing: replaced)
+        return true
     }
 
     /// Awaits a full agent turn from start to completion; convenient for tests
@@ -2332,7 +2353,8 @@ final class BrowserAgentSession {
         repairTarget: ScriptRepairTarget? = nil,
         resumption: RunResumption? = nil,
         quote: PageQuote? = nil,
-        pickedTabs: PickedTabs? = nil
+        pickedTabs: PickedTabs? = nil,
+        replacing: BrowserAgentRun? = nil
     ) {
         guard checkRunStartGate() else { return }
         takeOverConversation()
@@ -2355,6 +2377,14 @@ final class BrowserAgentSession {
         } else if activeRepairState == nil, let repairTarget {
             activeRepairState = ScriptRepairRunState(target: repairTarget)
         }
+
+        let sourceURLs = (quote?.sourceURLs ?? []) + (pickedTabs?.sourceURLs ?? []) + (replacing?.question?.sourceURLs ?? [])
+        let editable = appendUserMessage && origin != .voice && repairTarget == nil && visiblePrompt == userPrompt
+            ? RunQuestion(
+                historyCount: history.count, messageCount: messages.count, contextURL: lastContextURL,
+                preface: RunQuestion.preface(of: modelPrompt, before: userPrompt), sourceURLs: sourceURLs,
+                earlierTools: replacing?.question?.earlierTools
+            ) : nil
 
         if appendUserMessage {
             if origin != .voice { spokenMessageID = nil }
@@ -2397,8 +2427,9 @@ final class BrowserAgentSession {
         runRecord.origin = origin
         runRecord.repairTarget = repairTarget
         runRecord.resumption = resumption
-        runRecord.quote = quote?.excerpt
-        runRecord.pickedTabs = pickedTabs?.titles
+        runRecord.quote = quote?.excerpt ?? replacing?.quote
+        runRecord.pickedTabs = pickedTabs?.titles ?? replacing?.pickedTabs
+        runRecord.question = editable
         let continued = runs.compactMap(\.continuedFrom)
         let earlier = runs.map(\.id.uuidString) + continued.map(\.savedID.uuidString)
         runs.append(runRecord)
@@ -2461,8 +2492,7 @@ final class BrowserAgentSession {
             // A continued or retried run keeps what it read: its history still holds it. Any other run starts clean.
             let crossSite = (appendUserMessage ? nil : self.crossSite)
                 ?? AgentRunCrossSiteState(prompt: question, pageURL: pageMeta.url, readEverything: !appendUserMessage)
-            if let quote { crossSite.noteRead(quote.sourceURLs) }
-            if let pickedTabs { crossSite.noteRead(pickedTabs.sourceURLs) }
+            crossSite.noteRead(sourceURLs)
             self.crossSite = crossSite
 
             let matchingScripts = runtime.allScripts.filter {
@@ -2515,7 +2545,7 @@ final class BrowserAgentSession {
                     stepLimit: stepLimit, truncationLimit: truncationLimit, pageURL: pageMeta.url, time: Date()
                 ))
                 // The request holds text of the quoted page, the picked tabs and the continued answers too.
-                let held = (quote?.sourceURLs ?? []) + (pickedTabs?.sourceURLs ?? []) + continued.flatMap { [$0.siteURL] + $0.sources.map(\.url) }
+                let held = sourceURLs + continued.flatMap { [$0.siteURL] + $0.sources.map(\.url) }
                 for url in [pageMeta.url] + held {
                     await taskRecords.touch(taskID: taskID, url: url)
                 }

@@ -6,6 +6,8 @@ enum ComposerCommand {
     case fill(String)
     /// Edit a spoken sentence in the box; what was in it comes back afterwards.
     case correct(BrowserAgentMessage)
+    /// Edit a question that was sent (`QuestionEdit.swift`), the same way.
+    case edit(BrowserAgentRun)
     case focus
     case blur
     /// Close the microphone and drop the words heard.
