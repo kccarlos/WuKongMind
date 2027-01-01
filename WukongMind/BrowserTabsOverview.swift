@@ -490,7 +490,7 @@ struct BrowserTabsButton: UIViewRepresentable {
         let tabItems: [UIMenuElement] = tabs.shownTabs.map { tab in
             let subtitle = menuSubtitle(for: tab, isWorking: tabs.runningTabIDs.contains(tab.id))
             return UIAction(
-                title: tab.title,
+                title: tab.shownTitle,
                 subtitle: subtitle,
                 image: UIImage(systemName: tab.showsHome ? "square.grid.2x2" : "globe"),
                 state: tabs.isCurrent(tab) ? .on : .off
@@ -934,7 +934,7 @@ private struct TabOverviewCard: View {
     private static let webPreviewPaper = Color(light: 0xFBFAF7, dark: 0x121212)
 
     private var titleText: String {
-        tab.title
+        tab.shownTitle
     }
 
     private var hostText: String? {

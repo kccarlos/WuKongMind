@@ -1,7 +1,10 @@
 import Foundation
 
 enum ResearchTool {
+    static let plan = "research_plan"
     static let read = "research_read"
+
+    static let all: Set<String> = [plan, read]
 }
 
 /// The small request of a research: one page's text goes in, short notes about the question come out. It has no tools, so

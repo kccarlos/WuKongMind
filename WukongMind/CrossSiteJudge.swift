@@ -36,7 +36,9 @@ enum CrossSiteJudge {
     static let pageFreeTools: Set<String> = [
         "file_read", "file_write", "file_list", "notify", "script_list", "script_read", "script_save", "script_update", "script_delete",
         "navigate", "tabs", "http_request", "cookies_get", YourStep.askTool,
-        BrowseToolName.findSite, BrowseToolName.showCards, BrowseToolName.openChat
+        BrowseToolName.findSite, BrowseToolName.showCards, BrowseToolName.openChat,
+        // `ResearchDesk` takes each address it opens through the gate itself, as a `navigate`.
+        ResearchTool.plan, ResearchTool.read
     ]
     /// Stands for every site, for scripts that match all URLs or connect anywhere.
     private static let everySite = "*"

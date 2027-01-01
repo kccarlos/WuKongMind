@@ -744,6 +744,8 @@ struct ToolRegistry: Sendable {
     var redactedSecrets: [String]
     /// Asks before a call that could send page data to another site; nil: no cross-site ask (tests, a registry without a run).
     var crossSite: CrossSiteGate?
+    /// A research that goes on turns off what only reading does not need.
+    var research: ResearchDesk?
     /// Returns cookies whose values must be redacted from tool results while
     /// "Give cookie values to the model" is off.
     var cookieRedactionSource: (@Sendable () async -> [KnownCookie])?
@@ -1056,6 +1058,13 @@ struct ToolRegistry: Sendable {
         }
 
         let argSummary = tool.summarizeArguments(arguments)
+
+        if let refusal = await research?.check(toolName) {
+            return await makeResult(
+                toolName: toolName, argumentSummary: argSummary, argumentsJSON: argsJSON, rawOutput: "Error: \(refusal)",
+                summary: String(localized: "Off during a research", comment: "Tool row: the Agent wanted something a research may not do"), isError: true, duration: Self.secondsElapsed(since: started)
+            )
+        }
 
         do {
             try validateArguments(arguments, for: toolName)
@@ -3514,6 +3523,8 @@ struct AgentToolContext: Sendable {
     var learningRunState: SiteLearningRunState
     /// Open browser tabs and this conversation's bound tab (`tabs` tool).
     var tabs: TabsToolContext?
+    /// The research tools; nil while `ResearchFeature` is off.
+    var research: ResearchDesk?
     /// The run's cross-site state; with it (and `confirmations`) the registry asks before a send to another site.
     var crossSite: (@MainActor @Sendable () -> AgentRunCrossSiteState?)?
     /// Whether the run read content from another site than the page (Your step's cross-site GET rule).
@@ -3540,6 +3551,7 @@ struct AgentToolContext: Sendable {
         siteToolStateStore: SiteToolStateStore? = nil,
         learningRunState: SiteLearningRunState = SiteLearningRunState(),
         tabs: TabsToolContext? = nil,
+        research: ResearchDesk? = nil,
         crossSite: (@MainActor @Sendable () -> AgentRunCrossSiteState?)? = nil,
         readBeyondPage: (@MainActor @Sendable (String) -> Bool)? = nil
     ) {
@@ -3563,6 +3575,7 @@ struct AgentToolContext: Sendable {
         self.siteToolStateStore = siteToolStateStore ?? learnedSite?.stateStore
         self.learningRunState = learningRunState
         self.tabs = tabs
+        self.research = research
         self.crossSite = crossSite
         self.readBeyondPage = readBeyondPage
     }
@@ -3658,6 +3671,11 @@ extension ToolRegistry {
                 bridge: context.bridge, confirmations: gate, confirmBeforeWrites: context.settings.confirmBeforeWrites, state: state
             )
             pageActionTools().forEach { registry.register($0) }
+        }
+        // Without the gate every address would open unasked.
+        if surface == .text, let research = context.research, let gate = registry.crossSite {
+            registry.research = research
+            researchTools(desk: research, gate: gate).forEach { registry.register($0) }
         }
         if context.forum == nil, let learned = context.learnedSite {
             registry.learnedSite = learned

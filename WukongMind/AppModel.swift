@@ -524,7 +524,8 @@ final class AppModel: ObservableObject {
         forumService: ForumService,
         aiService: AIService,
         auditLog: AuditLog,
-        taskRecordStore: TaskRecordStore
+        taskRecordStore: TaskRecordStore,
+        researchStore: ResearchStore
     ) -> BrowserTab {
         tabBrowser.agentBridge.workspace = agentWorkspace
         let pageToolBridge = PageToolBridge(
@@ -721,6 +722,7 @@ final class AppModel: ObservableObject {
                         tabs: app.tabs, sourceTabID: id,
                         prompt: { [weak sessionBox] in sessionBox?.value?.lastUserPrompt ?? "" }, confirmations: confirmations
                     ),
+                    research: ResearchFeature.isOn ? sessionBox?.value?.research : nil,
                     crossSite: { [weak sessionBox] in sessionBox?.value?.crossSite },
                     readBeyondPage: { [weak sessionBox] pageURL in
                         sessionBox?.value?.crossSite?.readBeyondPage(pageURL: pageURL) ?? false
@@ -734,6 +736,7 @@ final class AppModel: ObservableObject {
             taskRecords: taskRecordStore
         )
         sessionBox.value = agentSession
+        agentSession.research = makeResearchDesk(tabID: id, app: appBox, session: sessionBox, confirmations: confirmations, httpClient: httpClient, store: researchStore)
         agentSession.authorizeProvider = { [weak appBox, weak sessionBox] provider, baseURL in
             guard let app = appBox?.value else { throw AssistantError.aiConsentRequired(provider) }
             let session = sessionBox?.value
@@ -756,6 +759,8 @@ final class AppModel: ObservableObject {
         agentSession.onAnswer = { [weak appBox, weak agentSession] answer in
             guard let app = appBox?.value else { return }
             let saved = app.saveAgentAnswer(answer) != nil
+            // Notes live as long as their answer: none is in History, none stays.
+            if !saved, answer.research != nil { Task { await app.researchStore.remove([answer.runID.uuidString]) } }
             agentSession?.noteAnswer(startedAt: answer.startedAt, savedToHistory: saved)
         }
         agentSession.onRunEndedWithError = { [weak appBox] taskID, _ in
@@ -1059,7 +1064,8 @@ final class AppModel: ObservableObject {
                 forumService: forumService,
                 aiService: aiService,
                 auditLog: auditLog,
-                taskRecordStore: taskRecordStore
+                taskRecordStore: taskRecordStore,
+                researchStore: researchStore
             )
         }
 
@@ -2778,7 +2784,8 @@ final class AppModel: ObservableObject {
         let siteURL = forumURL ?? Self.origin(ofPage: answer.pageURL) ?? ""
 
         // Only cited Markdown links count; topics read but not linked are listed, not "sources".
-        guard Self.shouldSaveAnswer(text: text, shapes: answer.shapes) else { return nil }
+        // A research cost pages and tokens: its report is kept however short.
+        guard answer.research != nil || Self.shouldSaveAnswer(text: text, shapes: answer.shapes) else { return nil }
 
         var run = AgentRun(
             id: answer.runID, siteURL: siteURL, goal: answer.question, provider: answer.provider, model: answer.model, origin: answer.origin
@@ -2806,6 +2813,7 @@ final class AppModel: ObservableObject {
                 run.remember(found, links: links)
             }
         }
+        run.research = answer.research
         run.createdAt = answer.startedAt
         run.completedAt = Date()
         insertAgentRun(run)

@@ -31,6 +31,8 @@ struct AgentConfirmation: Identifiable, Equatable, Sendable {
     /// Set for an `ask_user_step`: the model's own instruction, cleaned. It is the card's heading and the tool row's second
     /// line, but never the audit line (that holds `question`, the kind heading).
     var label: String?
+    /// Set for the plan of a research: its own card, where searches can be taken out.
+    var research: ResearchPlan?
 
     /// These cards come up over the page by themselves (`ApprovalCardRise`); the ordinary one waits in the conversation.
     var risesOverPage: Bool { kind != nil || isSend }
@@ -193,6 +195,12 @@ final class AgentConfirmationGate {
         _ = try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: kind.heading, detail: nil, kind: kind, label: label))
     }
 
+    /// The plan of a research. True for Start; `plan` then holds the searches the person left in.
+    func askResearch(_ plan: ResearchPlan) async throws -> Bool {
+        let question = String(localized: "Start this research?", comment: "Title of the plan card of a research, in the audit log and for voice")
+        return try await enqueue(AgentConfirmation(id: UUID(), tool: ResearchTool.plan, question: question, research: plan)) != .deny
+    }
+
     private func enqueue(_ item: AgentConfirmation) async throws -> AgentAnswer {
         try Task.checkCancellation()
         return try await withTaskCancellationHandler {
@@ -332,6 +340,8 @@ struct AgentRequestCard: View {
             AgentActCard(confirmation: confirmation, gate: gate)
         } else if confirmation.sendsTo != nil {
             AgentCrossSiteCard(confirmation: confirmation, gate: gate)
+        } else if let plan = confirmation.research {
+            ResearchPlanCard(confirmation: confirmation, plan: plan, gate: gate)
         } else {
             AgentConfirmationCard(confirmation: confirmation, gate: gate)
         }

@@ -12,7 +12,7 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
     /// Results that carry no content from another page back to the model.
     private static let nonReading: Set<String> = [
         "navigate", "reload_page", "inject_css", "notify", "read_aloud", "file_write", "script_save", "script_update", "script_delete", "watch_topic", YourStep.askTool,
-        BrowseToolName.findSite, BrowseToolName.showCards, BrowseToolName.openChat
+        BrowseToolName.findSite, BrowseToolName.showCards, BrowseToolName.openChat, ResearchTool.plan
     ]
     /// Reads whose URLs the Agent may use as given (not other tools, which may echo a URL the Agent wrote itself).
     private static let urlSources: Set<String> = ["read_page", "tabs", "navigate", "search_forum", "search_comments", "list_latest", "read_topic"]
@@ -78,6 +78,14 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
     func readBeyondPage(pageURL: String) -> Bool {
         let target = Self.site(pageURL)
         return lock.withLock { sources.contains { $0 == Self.everyTab || !Self.sameOwner($0, target) } }
+    }
+
+    /// The run has read something, be it only its own page.
+    var hasRead: Bool { lock.withLock { !sources.isEmpty } }
+
+    /// Addresses the person agreed to, or links a research saw on a search page: real ones, never text of a page.
+    func offer(addresses: [String]) {
+        lock.withLock { addresses.forEach(offerWhole) }
     }
 
     /// The facts the judge needs for a call made while the page is `pageURL`.
@@ -161,11 +169,15 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
 
     private func offer(_ text: String) {
         for raw in Self.urlPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap({ Range($0.range, in: text).map { String(text[$0]) } }) {
-            guard let key = Self.normalized(raw) else { continue }
-            for form in [key, key.firstIndex(where: { "?#".contains($0) }).map { String(key[..<$0]) } ?? key] {
-                urls.removeAll { $0 == form }
-                urls.append(form)
-            }
+            offerWhole(raw)
+        }
+    }
+
+    private func offerWhole(_ raw: String) {
+        guard let key = Self.normalized(raw) else { return }
+        for form in [key, key.firstIndex(where: { "?#".contains($0) }).map { String(key[..<$0]) } ?? key] {
+            urls.removeAll { $0 == form }
+            urls.append(form)
         }
         if urls.count > Self.offeredURLCap { urls.removeFirst(urls.count - Self.offeredURLCap) }
     }
