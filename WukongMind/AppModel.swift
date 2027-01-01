@@ -459,6 +459,8 @@ final class AppModel: ObservableObject {
     /// The agent's on-disk audit log and task records (`AuditLog.swift`, `TaskRecord.swift`).
     let auditLog: AuditLog
     let taskRecordStore: TaskRecordStore
+    /// The notes of its researches (`Research/`).
+    let researchStore: ResearchStore
     /// Per-tab conversation and page-thumbnail sidecar store (`TabConversations/`, `TabSnapshots/`).
     let tabStateStore: TabStateStore
     private var lastPersistedTabsState: SavedBrowserTabsState?
@@ -911,11 +913,16 @@ final class AppModel: ObservableObject {
         let tabStateStore = TabStateStore(baseDirectory: store.directoryURL)
         self.auditLog = auditLog
         self.taskRecordStore = taskRecordStore
+        let researchStore = ResearchStore(directory: store.directoryURL.appendingPathComponent("Research", isDirectory: true))
+        self.researchStore = researchStore
         self.tabStateStore = tabStateStore
         self.recentlyClosedStore = RecentlyClosedStore(baseDirectory: store.directoryURL)
         // Retention runs at launch: the oldest audit days and task records go.
         DispatchQueue.global(qos: .utility).async { auditLog.prune() }
-        Task.detached(priority: .utility) { await taskRecordStore.prune() }
+        Task.detached(priority: .utility) {
+            await taskRecordStore.prune()
+            await researchStore.prune()
+        }
         self.backgroundGrace = backgroundGrace ?? ApplicationBackgroundGrace()
         spotlight = Self.makeSpotlightIndexer(index: spotlightIndex, store: store)
         self.topicActivityDonor = topicActivityDonor ?? Self.makeTopicActivityDonor(store: store)

@@ -44,7 +44,9 @@ enum TaskRecordMatch: Sendable, Equatable {
 /// What a match needs to know of a record, from its first line.
 struct TaskRecordHead: Sendable {
     let id: String
-    let url: URL
+    /// Nil for a research, which knows its hosts.
+    let url: URL?
+    private let hosts: Set<String>
     /// The last line's time.
     let modified: Date
     let start: Date
@@ -52,9 +54,20 @@ struct TaskRecordHead: Sendable {
     /// Nil in a record from before this was written.
     let earlier: [String]?
 
+    init(id: String, start: Date, modified: Date, question: String, earlier: [String], hosts: Set<String>) {
+        self.id = id
+        url = nil
+        self.hosts = hosts
+        self.modified = modified
+        self.start = start
+        self.question = question
+        self.earlier = earlier
+    }
+
     init(id: String, url: URL, modified: Date) {
         self.id = id
         self.url = url
+        hosts = []
         self.modified = modified
         let first = Self.firstLine(of: url).flatMap { try? AuditLog.decoder.decode(TaskRecordEvent.self, from: $0) }
         start = first?.time ?? modified
@@ -72,6 +85,7 @@ struct TaskRecordHead: Sendable {
 
     /// Each touched host is a line of its own (`TaskRecordStore.touch`). A search of the bytes, not a decode.
     func touched(_ host: String) -> Bool {
+        guard let url else { return hosts.contains(host) }
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return false }
         return [host, "www." + host].contains { name in
             let line = Array(#"{"fields":{"host":"\#(name)"}"#.utf8)
@@ -89,14 +103,19 @@ extension AppModel {
     }
 
     func taskRecordCount(from: Date, to: Date) async -> Int {
-        await taskRecordStore.count(.range(from: from, to: to), running: runningTaskIDs)
+        let researches = await researchStore.all().map(\.head)
+        return await taskRecordStore.ids(.range(from: from, to: to), running: runningTaskIDs, researches: researches).count
     }
 
-    /// Deletes the records of what was just deleted, off the main actor.
+    /// Deletes the records of what was just deleted, a research's notes too, off the main actor.
     @discardableResult
     func deleteTaskRecords(_ match: TaskRecordMatch) -> Task<Void, Never> {
-        Task.detached(priority: .utility) { [taskRecordStore, running = runningTaskIDs] in
-            await taskRecordStore.delete(match, running: running)
+        Task.detached(priority: .utility) { [taskRecordStore, researchStore, running = runningTaskIDs] in
+            // Matched together: a chat can hold both, and a research outlives its run's task record.
+            let researches = await researchStore.all().map(\.head)
+            let ids = await taskRecordStore.ids(match, running: running, researches: researches)
+            await taskRecordStore.delete(ids: ids)
+            await researchStore.remove(researches.map(\.id).filter(ids.contains))
         }
     }
 
